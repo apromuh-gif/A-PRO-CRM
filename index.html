@@ -200,7 +200,7 @@ const DEFAULT_EVAL_CONFIG = {
   teknik: {
     threshold:0.70, overCap:1.5, overAccel:1.0, primBase:0,
     criteria:[
-      {kod:'birey_hedef',     label:'Bireysel satış hedefi gerçekleşme',auto:true, weight:0.25},
+      {kod:'servis_hedef',    label:'Bireysel servis hedefi gerçekleşme (servis + bakım cirosu)',auto:true, weight:0.25},
       {kod:'cozum_suresi',    label:'Arıza/çağrı çözüm süresi (SLA)',auto:true, weight:0.15},
       {kod:'periyodik_bakim', label:'Periyodik bakım zamanında',     auto:true, weight:0.20},
       {kod:'acik_servis',     label:'Açık/geciken servis sayısı',    auto:true, weight:0.10},
@@ -765,7 +765,7 @@ function servLinkedProposal(s){
 }
 function servToProposal(s, autoQuote){
   setState({ tab:'proposals', modal:{ type:'proposal', item:null, prefill:{ title:s.jobName||'', customerId:s.customerId||'', preparedBy:s.preparedBy||'',
-    salesRep:s.assignedTo||'', salesType:(s.salesType==='bakim'?'bakim':'servis'), validUntil:s.validUntil||'', notes:s.notes||'', serviceId:s.id, autoQuote:!!autoQuote } } });
+    salesRep:s.assignedTo||'', salesType:'servis', validUntil:s.validUntil||'', notes:s.notes||'', serviceId:s.id, autoQuote:!!autoQuote } } });
 }
 // Servis satırında bağlı teklifin DURUMU (Servis Talepleri'nde "Teklif" sütunu): {t,c,note} ya da null (teklif/talep yok).
 function servQuoteStatus(s){
@@ -1345,7 +1345,8 @@ function projIsClosed(o){ return !!(o && o.execActive===true && o.execClosedAt);
 // ===== FAZ 3a: Arıza servis icra — salt-okuma güvenli erişimciler =====
 function servExecStage(s){ return (s && typeof SERVICE_STAGES!=='undefined' && SERVICE_STAGES.includes(s.execStage)) ? s.execStage : 'talep'; }
 function servIsActive(s){ return !!(s && s.execActive===true && !s.execClosedAt); }
-function servIsAwaiting(s){ return !!(s && s.execActive!==true && (_svcIsWon(s) || s.status==='Randevu')); }
+// Eski "T. Servis Teklif Takip"ten taşınan kayıtlar (source:'serviceOpp') geçmiş işlerdir: icra bekleyen listesine düşmez.
+function servIsAwaiting(s){ return !!(s && s.execActive!==true && s.source!=='serviceOpp' && (_svcIsWon(s) || s.status==='Randevu')); }
 function servIsClosed(s){ return !!(s && s.execActive===true && s.execClosedAt); }
 // Arızanın sorumlusu: servis ilgilisi (fiilen işi yapan), yoksa hazırlayan.
 function servOwner(s){ return (s && (s.serviceContact || s.preparedBy)) || ''; }
@@ -3349,11 +3350,11 @@ function buildPropModal(item) {
   fSentDate.readOnly=true;
   fSentDate.tabIndex=-1;
   fSentDate.title='Teklif "Gönderildi" durumuna alındığında otomatik doldurulur';
-  // Teknik Servis kaydından açılan talep: Satış Türü yalnız servis grubu (Teknik Servis / Periyodik Bakım) olabilir —
-  // satış türü seçilirse servis teklifi A-Pro-T numarası alır, satış cirosuna/primine yazılır ve yanlış süreç başlar.
+  // Teknik Servis kaydından açılan talep: Satış Türü SABİT 'Teknik Servis' (kazanılınca aynı servis kaydı icraya alınır).
+  // Başka tür seçilirse servis teklifi A-Pro-T numarası alır, satış cirosuna/primine yazılır, servis kaydı askıda kalır.
   const _svcLinked = !!f.serviceId;
-  if(_svcLinked && f.salesType!=='servis' && f.salesType!=='bakim') f.salesType='servis';
-  const _stOpts = (_svcLinked ? SALES_TYPES.filter(t=>t.v==='servis'||t.v==='bakim') : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
+  if(_svcLinked) f.salesType='servis';
+  const _stOpts = (_svcLinked ? SALES_TYPES.filter(t=>t.v==='servis') : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
   const fSalesType=sel(_svcLinked ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>f.salesType=v);
   const fSt=sel(PROP_ST.filter(s=>s!=='Gönderildi'||f.status==='Gönderildi'),f.status,v=>{
     f.status=v;
@@ -3370,7 +3371,7 @@ function buildPropModal(item) {
     row(field('Müşteri *',fCust,true),field('Satış Temsilcisi *',fRep,true)),
     dupBox,
     field('Satış Türü *',fSalesType),
-    _svcLinked ? h('div',{style:{fontSize:'11px',color:'#0e7490',margin:'-8px 0 10px',fontWeight:'600'}},'Bu talep bir Teknik Servis kaydından açıldı: yalnız Teknik Servis veya Periyodik Bakım seçilebilir (satış cirosuna girmez, servis hedefine yazılır).') : h('span'),
+    _svcLinked ? h('div',{style:{fontSize:'11px',color:'#0e7490',margin:'-8px 0 10px',fontWeight:'600'}},'Bu talep bir Teknik Servis kaydından açıldı: Satış Türü Teknik Servis olarak sabittir (satış cirosuna girmez, servis hedefine yazılır).') : h('span'),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Ürün-Malzeme: sipariş, sevkiyat, fatura-tahsilat · Sistem: ürün süreci + check list + devreye alma · Anahtar Teslim: proje icrası · Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı (Servis ve Bakım satış cirosuna girmez, servis hedefine yazılır). Kapsam değişirse sonradan değiştirebilirsiniz.'),
     row(field('Hazırlayan *',prepContainer,true),field('Durum',fSt,true)),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'“Gönderildi” durumu elle seçilemez: teklif Teklif Programı’nda gönderilince otomatik atanır ve fırsat otomatik açılır.'),
@@ -3420,15 +3421,17 @@ function buildServModal(item) {
     style:{width:'100%',padding:'9px 12px',background:G,border:`1px solid ${G4}`,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif",outline:'none'}});
   fSrvRef.addEventListener('input',e=>f.tenderRef=e.target.value);
   const fRepSvc = sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v);
-  // Satış Türü: servis kaydı yalnız servis grubunda olabilir (Teknik Servis / Periyodik Bakım); teklif talebine aynen aktarılır.
-  if(f.salesType!=='servis' && f.salesType!=='bakim') f.salesType='servis';
-  const fSvcType = sel(SALES_TYPES.filter(t=>t.v==='servis'||t.v==='bakim').map(t=>({v:t.v,l:t.l})), f.salesType, v=>f.salesType=v);
+  // Satış Türü SABİT 'Teknik Servis' (Aralık 2026 yapı kararı): periyodik bakım teklifi servis kaydından değil,
+  // Periyodik Bakım → "Bakım Teklifi İste"den açılır (servis kaydından açılan bakım teklifi askıda servis kaydı bırakıyordu).
+  f.salesType='servis';
+  const fSvcType = inp('',salesTypeLabel('servis'),()=>{},'text',{background:'#e4ebf3',color:'#0e7490',cursor:'not-allowed',fontWeight:'700'});
+  fSvcType.readOnly=true; fSvcType.tabIndex=-1;
   const servErrBox = h('div',{});
   const content = h('div',{},
     field('İşin Adı *',fJob),
     field('Müşteri *',fCust),
-    field('Satış Türü *',fSvcType),
-    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı. İkisi de satış cirosuna girmez, servis hedefine yazılır.'),
+    field('Satış Türü',fSvcType),
+    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Servis kaydı her zaman Teknik Servis\'tir (satış cirosuna girmez, servis hedefine yazılır). Periyodik bakım teklifi için: Periyodik Bakım → "Bakım Teklifi İste".'),
     row(field('Hazırlayan *',fPrep,true),field('T.Servis İlgilisi',fContact,true)),
     field('Satış Temsilcisi * (servis hedefi için)', fRepSvc),
     row(field('Tutar (€)',fAmt,true),field('Durum',fSt,true)),
@@ -3466,6 +3469,12 @@ function buildServModal(item) {
   return modal(item?'Teknik Servisi Düzenle':'Yeni Teknik Servis', content, ()=>setState({modal:null}), '660px');
 }
 
+// Periyodik bakım TEKLİFİ: standart Teklif Talebi açılır (Satış Türü 'Periyodik Bakım'); kazanılınca taslak bakım sözleşmesi
+// + "bakım kaydını tamamla" görevi otomatik açılır (createMaintFromOpp). Teklifsiz/devralınan sözleşme için "Yeni Bakım Sözleşmesi".
+function maintRequestBtn(isMob){
+  return btn(isMob?'📋 Teklif':'📋 Bakım Teklifi İste',()=>setState({ tab:'proposals', modal:{ type:'proposal', item:null, prefill:{ salesType:'bakim' } } }),
+    '#ecfdf5','#15803d',isMob?'9px 14px':'10px 18px',{fontSize:'14px',borderRadius:'10px',border:'1px solid #86efac'});
+}
 function buildMaintModal(item) {
   const f = item ? JSON.parse(JSON.stringify(item)) : {jobName:'',customerId:'',serviceContact:'',amount:'',status:'Hizmet Henüz Verilmedi',notes:'',mtPeriod:'',mtPeriodDays:'',mtNextDue:'',createdAt:today()};
   const custOpts = [{v:'',l:'Seçin…'},...[...state.customers].sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr')).map(c=>({v:c.id,l:c.firmName}))];
@@ -3545,7 +3554,7 @@ function buildMaintModal(item) {
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
-  return modal((item&&item.id)?'Periyodik Bakımı Düzenle':'Yeni Periyodik Bakım Takip', content, ()=>setState({modal:null}), '660px');
+  return modal((item&&item.id)?'Bakım Sözleşmesini Düzenle':'Yeni Bakım Sözleşmesi', content, ()=>setState({modal:null}), '660px');
 }
 
 // Çok-sistemli periyodik bakım editörü (NFPA iç-içe zamanlama).
@@ -6939,7 +6948,88 @@ function renderProposals() {
 // TEKNİK SERVİS
 // ═══════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════
-// TEKNİK SERVİS FIRSATLARI
+// T.SERVİS İŞ TAKİP → SERVİS TALEPLERİ TAŞIMA (Aralık 2026)
+// "T. Servis Teklif Takip" (serviceOpps) hiçbir ciro/hedef/prim/icra hesabına bağlı değildi ve Servis Talepleri'yle
+// aynı işi ikinci kez takip ettiriyordu. Menüden kaldırıldı; kayıtları yönetici onayıyla Servis Talepleri'ne taşınır.
+// Orijinal kayıt SİLİNMEZ (yedek): yalnız migratedTo/migratedAt işareti alır. Taşınan kayıt için icra başlatılmaz (eski iş).
+// ═══════════════════════════════════════════════════════
+const SO_STAGE_TO_SERV = { 'KAZANILDI':'Kazanıldı', 'KAÇTI':'Kaçtı', 'NO GO':'Kaçtı', 'FIRSAT ÖLDÜ':'Kaçtı' };
+function soPending(){ return (state.serviceOpps||[]).filter(function(o){ return !o.migratedTo; }); }
+function _soNorm(s){ return String(s||'').toLocaleLowerCase('tr').replace(/\s+/g,' ').trim(); }
+// Aynı müşteri + aynı/benzer başlıklı servis kaydı varsa olası mükerrer (varsayılan olarak taşınmaz).
+function soDupOf(o){
+  const t=_soNorm(o.title);
+  return (state.services||[]).find(function(s){ if(s.serviceOppId===o.id) return true; if(!t || s.customerId!==o.customerId) return false; const j=_soNorm(s.jobName); return j===t || (j.length>5 && (j.indexOf(t)>=0 || t.indexOf(j)>=0)); }) || null;
+}
+function soMigrateBanner(){
+  const n=soPending().length;
+  if(!n || !_isAdminUser()) return h('span');
+  return h('div',{style:{background:'#fff7ed',border:'1px solid #fdba74',borderRadius:'10px',padding:'10px 14px',marginBottom:'12px',display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}},
+    h('div',{style:{flex:'1',minWidth:'220px',fontSize:'13px',color:'#9a3412',fontWeight:'600'}},'🗂 Kaldırılan "T. Servis Teklif Takip" listesinde '+n+' kayıt var. Bu kayıtlar hiçbir ciro/hedef/prim hesabına girmiyordu; Servis Talepleri\'ne taşıyın.'),
+    btn('Kayıtları gözden geçir ve taşı →',()=>setState({modal:{type:'somigrate'}}),'linear-gradient(135deg,#ea580c,#c2410c)','#fff','8px 14px',{fontSize:'13px'}));
+}
+function buildSoMigrateModal(){
+  if(!PMOD.soSel){ PMOD.soSel={}; soPending().forEach(function(o){ PMOD.soSel[o.id]=!soDupOf(o); }); }
+  const list=soPending();
+  const custName=function(id){ const c=(state.customers||[]).find(function(x){ return x.id===id; }); return c?c.firmName:'—'; };
+  const rows=list.map(function(o){
+    const dup=soDupOf(o);
+    const cb=h('input',{type:'checkbox'}); cb.checked=!!PMOD.soSel[o.id]; cb.addEventListener('change',function(e){ PMOD.soSel[o.id]=e.target.checked; });
+    return h('label',{style:{display:'flex',gap:'10px',alignItems:'flex-start',padding:'8px 10px',borderBottom:'1px solid #e2e8f0',cursor:'pointer',fontSize:'13px',background:dup?'#fffbeb':'#fff'}},
+      cb,
+      h('div',{style:{flex:'1'}},
+        h('div',{style:{fontWeight:'700',color:'#0f1f35'}},(o.title||'(başlıksız)')+' — '+custName(o.customerId)),
+        h('div',{style:{fontSize:'11.5px',color:'#475569'}},'Aşama: '+(o.stage||'—')+' → '+(SO_STAGE_TO_SERV[o.stage]||'Gönderildi')+' · Değer: '+eur(Number(o.value)||0)+' · Temsilci: '+(o.assignedTo||'—')+' · '+(o.createdAt||'')),
+        dup ? h('div',{style:{fontSize:'11.5px',color:'#b45309',fontWeight:'700',marginTop:'2px'}},'⚠ Servis Talepleri\'nde benzer kayıt var: "'+(dup.jobName||'')+'" — mükerrer olmasın diye işaretsiz geldi.') : h('span')));
+  });
+  const content=h('div',{},
+    h('div',{style:{fontSize:'12.5px',color:'#334155',marginBottom:'10px',lineHeight:'1.5'}},
+      'İşaretli kayıtlar Servis Talepleri\'ne yeni servis kaydı olarak kopyalanır (Satış Türü: Teknik Servis). KAZANILDI olanlar servis cirosuna/hedefine yazılır; eski işler olduğu için icra BAŞLATILMAZ. ',
+      h('b',{},'Orijinal kayıtlar silinmez'),' (yedek olarak saklanır). İşaretsiz bırakılanlar da "taşındı/atlandı" olarak işaretlenir ve listede bir daha görünmez.'),
+    h('div',{style:{maxHeight:'50vh',overflowY:'auto',border:'1px solid #cbd5e1',borderRadius:'10px',marginBottom:'12px'}}, ...(rows.length?rows:[h('div',{style:{padding:'14px',color:'#64748b'}},'Taşınacak kayıt yok.')])),
+    h('div',{style:{display:'flex',gap:'10px'}},
+      btn('Taşımayı başlat',()=>soRunMigration(),'linear-gradient(135deg,#ea580c,#c2410c)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('Vazgeç',()=>{ PMOD.soSel=null; setState({modal:null}); },'#21262d','#8b949e','11px 20px',{fontSize:'14px'})));
+  return modal('T. Servis Teklif Takip → Servis Talepleri', content, ()=>{ PMOD.soSel=null; setState({modal:null}); }, '720px');
+}
+async function soRunMigration(){
+  if(!_isAdminUser()){ showToast('⛔ Taşıma yalnız yönetici tarafından yapılabilir.','#dc2626'); return; }
+  const list=soPending(); const sel=PMOD.soSel||{};
+  if(!confirm(list.filter(o=>sel[o.id]).length+' kayıt Servis Talepleri\'ne taşınacak, '+list.filter(o=>!sel[o.id]).length+' kayıt atlanacak. Devam?')) return;
+  let moved=0, skipped=0, failed=0; const newSvcs=[]; const soUpd={};
+  for(const o of list){
+    try{
+      const at=today(), by=(state.currentUser&&state.currentUser.displayName)||'';
+      if(sel[o.id]){
+        const id='so_'+o.id;
+        const rec={ id:id, jobName:o.title||'Servis', customerId:o.customerId||'', preparedBy:o.assignedTo||by, serviceContact:'', assignedTo:o.assignedTo||'',
+          amount:Number(o.value)||0, status:SO_STAGE_TO_SERV[o.stage]||'Gönderildi', salesType:'servis', createdAt:o.createdAt||at, validUntil:'', appointmentDate:'',
+          notes:[(o.notes||''),'(T. Servis Teklif Takip\'ten taşındı — eski aşama: '+(o.stage||'—')+')'].filter(Boolean).join('\n'),
+          tenderRef:o.tenderRef||'', source:'serviceOpp', serviceOppId:o.id, execActive:false, fiscalYear:o.fiscalYear||activeFiscalYear(), ...stamp() };
+        const created=await _createIfAbsent('services', id, rec);
+        if(created) newSvcs.push(rec);
+        await db.collection('serviceOpps').doc(String(o.id)).set({ migratedTo:id, migratedAt:at, migratedBy:by }, { merge:true });
+        soUpd[o.id]={ migratedTo:id, migratedAt:at, migratedBy:by }; moved++;
+      } else {
+        await db.collection('serviceOpps').doc(String(o.id)).set({ migratedTo:'skipped', migratedAt:at, migratedBy:by }, { merge:true });
+        soUpd[o.id]={ migratedTo:'skipped', migratedAt:at, migratedBy:by }; skipped++;
+      }
+    }catch(e){ console.error('[soRunMigration]', o.id, e); failed++; }
+  }
+  PMOD.soSel=null;
+  setState({ modal:null, services:[...(state.services||[]), ...newSvcs.filter(r=>!(state.services||[]).some(x=>x.id===r.id))],
+    serviceOpps:(state.serviceOpps||[]).map(o=>soUpd[o.id]?{...o,...soUpd[o.id]}:o) });
+  showToast((failed?'⚠ ':'✅ ')+moved+' kayıt taşındı, '+skipped+' atlandı'+(failed?(', '+failed+' HATA — tekrar deneyin'):'')+'.', failed?'#dc2626':'#10b981');
+}
+// Eski "T. Servis Teklif Takip" ekranı (menüden kaldırıldı; kayıtlı sekmeyle gelen kullanıcı için yönlendirme)
+function renderServiceOppsRetired(){
+  return h('div',{style:{padding:'28px',background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',textAlign:'center',color:'#334155'}},
+    h('div',{style:{fontSize:'18px',fontWeight:'800',marginBottom:'8px'}},'🔧 T. Servis Teklif Takip kaldırıldı'),
+    h('div',{style:{fontSize:'13px',marginBottom:'14px'}},'Tüm servis işleri artık tek yerden yürür: Servis Talepleri → "+ Yeni Teknik Servis". Teklif gerekiyorsa "Kaydet ve Teklif Oluştur". Periyodik bakım teklifi için: Periyodik Bakım → "Bakım Teklifi İste".'),
+    btn('Servis Talepleri\'ne git →',()=>setState({tab:'services'}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff','10px 18px',{fontSize:'14px'}));
+}
+// ═══════════════════════════════════════════════════════
+// TEKNİK SERVİS FIRSATLARI (ESKİ — artık menüde yok; yalnız arşiv için duruyor)
 // ═══════════════════════════════════════════════════════
 function renderServiceOpps() {
   const custById = id => state.customers.find(c=>c.id===id);
@@ -7154,12 +7244,13 @@ function renderServices() {
     ...[['bekleyen','⏳ Başlamadı',awaitingS.length],['aktif','🚀 Devam eden',activeS.length],['kapanan','✅ Bitti',closedS.length]].map(x=>
       btn(x[1]+' ('+x[2]+')',()=>{PMOD.arizaTab=x[0];render();},arTab===x[0]?'#0e7490':'#e8eef7',arTab===x[0]?'#fff':'#2a5080','7px 13px',{fontSize:'12px'}))
   );
-  const infoNote = _icra
+  const infoNote = _icra ? _svcInfoNote(true) : h('div',{}, soMigrateBanner(), _svcInfoNote(false));
+  function _svcInfoNote(_icra){ return _icra
     ? h('div',{style:{fontSize:'11px',color:T4,marginBottom:'10px'}},
         h('div',{style:{color:'#0e7490',fontWeight:'600'}},'🧭 Akış: 1) Servis Kazanıldı olunca icra otomatik başlar (başlamadıysa "🚀 İcrayı başlat") → 2) Kartı açıp aşamayı ilerlet → 3) Checklist + Servis Formu (imza) → 4) Kapat'),
         h('div',{style:{marginTop:'3px'}},'Yeni kayıt ve teklif için: Servis ▾ → Servis Talepleri.'))
     : h('div',{style:{fontSize:'11px',color:T4,marginBottom:'10px'}},
-        h('div',{},'ℹ️ Burada servis kaydı ve teklif hazırlanır. Kazanılan servis otomatik icraya alınır ("🚀 İcrayı başlat"); Checklist/Servis Formu için satırdaki "🚀 İcraya git" ya da Servis ▾ → Servis İcra.'));
+        h('div',{},'ℹ️ Burada servis kaydı ve teklif hazırlanır. Kazanılan servis otomatik icraya alınır ("🚀 İcrayı başlat"); Checklist/Servis Formu için satırdaki "🚀 İcraya git" ya da Servis ▾ → Servis İcra.')); }
   const headerRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
     h('h2',{style:{fontSize:isMobSvc?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},_icra?'🚀 Servis İcra ':'🔧 Servis Talepleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},_icra?('('+(awaitingS.length+activeS.length+closedS.length)+')'):('('+svcFiltered.length+'/'+state.services.length+')'))),
     _icra ? h('span') : btn('+ Yeni Teknik Servis',()=>setState({modal:{type:'service',item:null}}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(8,145,178,.3)'})
@@ -8539,7 +8630,7 @@ function renderMaintenances() {
   });
   const maintHeaderRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
     h('h2',{style:{fontSize:isMobM?'16px':'20px',fontWeight:'800',color:'#0f1f35'}},'⚙️ Periyodik Bakım ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},'('+maintFiltered.length+'/'+state.maintenances.length+')')),
-    btn(isMobM?'+ Bakım':'+ Yeni Periyodik Bakım Takip',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
+    maintRequestBtn(isMobM), btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
   );
   if(mTab==='plan'){
     const _ents = maintPlanEntries(90).filter(e=>maintFiltered.indexOf(e.m)>=0);
@@ -8588,7 +8679,7 @@ function renderMaintenances() {
   return h('div',{style:{animation:'fu .3s ease'}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
       h('h2',{style:{fontSize:isMobM?'16px':'20px',fontWeight:'800',color:'#0f1f35'}},'⚙️ Periyodik Bakım ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},'('+maintFiltered.length+'/'+state.maintenances.length+')')),
-      btn(isMobM?'+ Bakım':'+ Yeni Periyodik Bakım Takip',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
+      maintRequestBtn(isMobM), btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
     ),
     maintTabBar,
     maintInfoNote,
@@ -8623,6 +8714,20 @@ function renderMaintenances() {
 // ═══════════════════════════════════════════════════════
 function _pInPeriod(s, period){ return !!s && String(s).slice(0,7)===period; }
 // YTD (yıl başından dönem sonuna): aynı yıl + dönem ayına kadar (dahil).
+// Bireysel SERVİS cirosu (YTD) — Teknik departman primi (servis_hedef) için. Servis hedefi ekranıyla aynı kaynak:
+//  • Kazanılan servis kayıtları (Kazanıldı/Onaylandı), satış temsilcisi = assignedTo, kazanma tarihi dönem içinde
+//  • Bakım sözleşmeleri (tutarı > 0), satış temsilcisi = assignedTo, sözleşme o mali yıla ait ve açılış tarihi dönem içinde
+function _svcRepWonYtd(name, period){
+  const fy=_periodYear(period);
+  const sv=(state.services||[]).filter(s=>s.assignedTo===name && _svcIsWon(s) && recFY(s)===fy
+    && _pYtdInPeriod(s.wonAt||s.execStartedAt||s.createdAt||(fy+'-01-01'), period)).reduce((a,s)=>a+(Number(s.amount)||0),0);
+  const mt=(state.maintenances||[]).filter(m=>{
+    if(m.assignedTo!==name || !(Number(m.amount)>0)) return false;
+    const my=(m.fiscalYear!=null && m.fiscalYear!=='') ? Number(m.fiscalYear) : Number(String(m.createdAt||'').slice(0,4));
+    return my===fy && _pYtdInPeriod(m.createdAt||(fy+'-01-01'), period);
+  }).reduce((a,m)=>a+(Number(m.amount)||0),0);
+  return sv+mt;
+}
 function _pYtdInPeriod(s, period){
   if(!s) return false;
   const ss = String(s).slice(0,7);
@@ -8770,6 +8875,14 @@ function personelAutoMetric(kod, name, period, dept){
       if(!paceTarget) return null;
       const won = O.filter(o=>o.assignedTo===name&&o.stage==='KAZANILDI'&&_pWonYtd(o,period)).reduce((a,o)=>a+(Number(o.value)||0),0);
       return Math.min(won/paceTarget,1.5);
+    }
+    case 'servis_hedef': {
+      // Teknik Servis: kişinin yıllık SERVİS hedefine karşı servis + bakım cirosu (pace = yıllık × geçen ay/12).
+      const annual = Number(T.serviceReps && T.serviceReps[name])||0;
+      if(!annual) return null;
+      const paceTarget = annual * mNum/12;
+      if(!paceTarget) return null;
+      return Math.min(_svcRepWonYtd(name, period)/paceTarget, 1.5);
     }
     case 'karlilik': {
       // YTD kümülatif blended marj (ΣYTD kâr ÷ ΣYTD ciro) ÷ hedef marj %. Aylık %'leri ORTALAMAK yanlıştır.
@@ -8996,6 +9109,11 @@ function projSiteWorkdays(o){
 // Yalnızca hedef (birey/şirket) ve karlılık için anlamlı; diğerlerinde null (bunlar oran×elapsed ile hesaplanır).
 function personelAnnualRatio(kod, name, period){
   const T = targetsForYear(_periodYear(period));
+  if(kod==='servis_hedef'){
+    const annual = Number(T.serviceReps&&T.serviceReps[name])||0;
+    if(!annual) return null;
+    return _svcRepWonYtd(name, period)/annual;
+  }
   if(kod==='birey_hedef' || kod==='sirket_hedef'){
     const annual = kod==='birey_hedef' ? (Number(T.reps&&T.reps[name])||0) : (Number(T.company)||0);
     if(!annual) return null;
@@ -9061,6 +9179,7 @@ async function purgeDuplicateEvaluations(){
 // görev havuzunu farklı paydalarla ölçüyor; kimse ekrana bakıp hangisinin ne olduğunu bilemiyordu.
 const CRIT_METRIC_NOTE = {
   birey_hedef:    'Kazanılan satış cirosu (YTD) ÷ yıllık bireysel hedefin geçen aya düşen payı. Servis/bakım işleri sayılmaz.',
+  servis_hedef:   'Kazanılan servis + bakım sözleşmesi cirosu (YTD, satış temsilcisi olarak) ÷ yıllık bireysel servis hedefinin geçen aya düşen payı.',
   sirket_hedef:   'Şirketin kazanılan cirosu (YTD) ÷ yıllık şirket hedefinin geçen aya düşen payı.',
   karlilik:       'Yıl başından kümülatif kâr marjı % ÷ hedef marj % (Teklif Programı kâr verisi).',
   teklif_takip:   'Teklifleri zamanında gönderme oranı: vadesi geçip gönderilmeyen veya vadeden sonra gönderilen teklifler düşer.',
@@ -9215,8 +9334,8 @@ function personelPrim(person, period){
     : 'Eşik skoru %'+Math.round((sc.skorGate||0)*100)+' — eşik %'+Math.round((cfg.threshold||0)*100));
   const overCap = Math.max(1, Number(cfg.overCap)||1.5);   // Aşım tavanı: oran en çok bu kadar sayılır (örn. 1.5 = %150).
   const overAccel = (cfg.overAccel!=null?Number(cfg.overAccel):1); // İvme: aşımın ödüllendirme çarpanı.
-  const OVER_KODS = ['birey_hedef','karlilik']; // Aşım primi YALNIZCA bireysel hedef ve karlılıkta çalışır.
-  const GOAL_KODS = ['birey_hedef','sirket_hedef']; // Yıllık kümülatif hedef kriterleri (elapsed uygulanmaz).
+  const OVER_KODS = ['birey_hedef','servis_hedef','karlilik']; // Aşım primi YALNIZCA bireysel (satış/servis) hedef ve karlılıkta çalışır.
+  const GOAL_KODS = ['birey_hedef','servis_hedef','sirket_hedef']; // Yıllık kümülatif hedef kriterleri (elapsed uygulanmaz).
   const year = _periodYear(period);
   const quarter = _periodQuarter(period);
   const elapsed = _elapsedFrac(period);       // geçenSüre = ay/12
@@ -9272,6 +9391,16 @@ function personelPrim(person, period){
 function personelCritNumbers(kod, name, period){
   const O=(state.opportunities||[]).filter(_isSalesOpp);
   const T=targetsForYear(_periodYear(period));  // dönemin YILINA ait hedefler
+  if(kod==='servis_hedef'){
+    const annual = Number(T.serviceReps && T.serviceReps[name])||0;
+    if(!annual) return null;
+    const won = _svcRepWonYtd(name, period), kalanVal = annual - won;
+    return {
+      hedef: eur(annual)+' <span style="color:#94a3b8;font-size:10px">/yıl</span>',
+      hedefTable: eur(annual)+' <span style="color:#94a3b8;font-size:10px">/yıl</span>',
+      gerc: eur(won)+' <span style="color:#94a3b8;font-size:10px">YTD</span>',
+      kalan: kalanVal>0 ? eur(kalanVal) : '<span style="color:#16a34a;font-weight:700">✓ Tamamlandı</span>' };
+  }
   if(kod==='birey_hedef' || kod==='sirket_hedef'){
     const annual = kod==='birey_hedef'
       ? Number(T.reps && T.reps[name])||0
@@ -9438,6 +9567,7 @@ function printPersonelReport(person, period, isAdmin){
   const _mName = (()=>{ try { return new Date(Number(_mParts[0]), Number(_mParts[1])-1, 1).toLocaleString('tr-TR',{month:'long'}); } catch(e){ return _mParts[1]; } })();
   const _mYear = _mParts[0];
   const bireyN = personelCritNumbers('birey_hedef', person.displayName, period);
+  const servisN = personelCritNumbers('servis_hedef', person.displayName, period);
   const compN  = personelCritNumbers('sirket_hedef', person.displayName, period);
   const karlN  = personelCritNumbers('karlilik', person.displayName, period);
   const _mCard = (title, n) => n ? `
@@ -9446,7 +9576,7 @@ function printPersonelReport(person, period, isAdmin){
       <div style="font-size:19px;font-weight:800;color:#1e3a8a;line-height:1.2">${n.hedef}</div>
       <div style="font-size:11px;color:#475569;margin-top:5px">Gerçekleşen: <b style="color:#0f172a">${n.gerc}</b> &nbsp;·&nbsp; Kalan: ${n.kalan}</div>
     </div>` : '';
-  const _mCards = [ _mCard('Bireysel Satış Hedefi (Yıllık)', bireyN), _mCard('Şirket Satış Hedefi (Yıllık)', compN), _mCard('Karlılık Marj Hedefi', karlN) ].filter(Boolean).join('');
+  const _mCards = [ _mCard('Bireysel Satış Hedefi (Yıllık)', bireyN), _mCard('Bireysel Servis Hedefi (Yıllık)', servisN), _mCard('Şirket Satış Hedefi (Yıllık)', compN), _mCard('Karlılık Marj Hedefi', karlN) ].filter(Boolean).join('');
   const monthTargetSection = _mCards ? `
   <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:14px 16px;margin-bottom:18px">
     <div style="font-size:14px;font-weight:800;color:#1e3a8a;margin-bottom:10px">🎯 ${escapeHtml(_mYear)} Mali Yılı — Yıllık Hedef <span style="font-size:11px;font-weight:400;color:#64748b">(gerçekleşen: yıl başından ${escapeHtml(_mName)} sonuna kümülatif / YTD)</span></div>
@@ -13521,9 +13651,8 @@ function _renderInner() {
   // TABS
   const SERVICE_TABS = [
     {id:'services',   l:'🔧 Servis Talepleri'},
-    {id:'serviceopps',l:'🔧 T. Servis Teklif Takip'},
     {id:'servisicra', l:'🚀 Servis İcra'},
-    {id:'maintenance',l:'⚙️ Periyodik Bakım Takip'},
+    {id:'maintenance',l:'⚙️ Periyodik Bakım'},
   ];
   const isServiceTab = ['services','serviceopps','servisicra','maintenance'].includes(state.tab);
   const serviceLabel = SERVICE_TABS.find(t=>t.id===state.tab)?.l || '🔧 Servis';
@@ -13628,7 +13757,7 @@ function _renderInner() {
   else if(state.tab==='leads') content=renderLeads();
   else if(state.tab==='proposals') content=renderProposals();
   else if(state.tab==='services' || state.tab==='servisicra') content=renderServices();
-  else if(state.tab==='serviceopps') content=renderServiceOpps();
+  else if(state.tab==='serviceopps') content=renderServiceOppsRetired();
   else if(state.tab==='appointments') content=renderAppointments();
   else if(state.tab==='visits') content=renderVisits();
   else if(state.tab==='maintenance') content=renderMaintenances();
@@ -13670,6 +13799,7 @@ function _renderInner() {
     else if(type==='fieldreport') m=buildFieldReportModal(item);
     else if(type==='opportunity') m=buildOppModal(item);
     else if(type==='serviceopp') m=buildServiceOppModal(item);
+    else if(type==='somigrate') m=buildSoMigrateModal();
     else if(type==='proposal') m=buildPropModal(item);
     else if(type==='trash') m=buildTrashModal();
     else if(type==='lead') m=buildLeadModal(item);
