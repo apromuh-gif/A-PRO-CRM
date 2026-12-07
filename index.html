@@ -1182,6 +1182,23 @@ function setState(patch) {
 
 // Açık bir form/pencere (modal) varken uyarı mesajı YENİDEN ÇİZİM yapmadan gösterilir: yeniden çizim formu kayıtlı (ilk) haline
 // döndürüp girilen bilgileri siliyordu ("... girilmelidir" uyarısından sonra tüm alanlar boşalıyordu). Mesaj 3 sn sonra kendiliğinden kalkar.
+// Form doğrulama: eksik alanların HEPSİ adıyla listelenir (form içi kırmızı kutu + toast), eksik alanlar kırmızı çerçevelenir.
+// checks: [{label, el, ok}] — el bir input/select ya da içinde select olan kapsayıcı. Eksik yoksa true döner.
+function _formMissing(errBox, checks){
+  const miss=[];
+  checks.forEach(function(c){
+    const t=c.el && (c.el.matches && c.el.matches('input,select,textarea') ? c.el : (c.el.querySelector && c.el.querySelector('input,select,textarea')));
+    if(t){ if(!t.dataset.okBorder) t.dataset.okBorder=t.style.borderColor||''; t.style.borderColor = c.ok ? t.dataset.okBorder : '#dc2626'; }
+    if(!c.ok) miss.push(c.label);
+  });
+  if(errBox){
+    errBox.innerHTML='';
+    if(miss.length) errBox.appendChild(h('div',{style:{background:'#fef2f2',border:'1px solid #fecaca',borderRadius:'10px',padding:'10px 12px',marginBottom:'12px',color:'#b91c1c',fontSize:'13px',fontWeight:'600'}},
+      '⚠ Kaydetmek için doldurulması gereken alanlar: '+miss.join(', ')));
+  }
+  if(miss.length){ showToast('⚠ Eksik bilgi: '+miss.join(', '),'#dc2626'); return false; }
+  return true;
+}
 function showToast(msg, color="#10b981") {
   if(toastTimer) clearTimeout(toastTimer);
   if(state.modal){
@@ -3286,7 +3303,7 @@ function buildPropModal(item) {
     [{v:'',l:'Seçin…'}, ...[...allNames].sort((a,b)=>a.localeCompare(b,'tr')).map(n=>({v:n,l:n}))].forEach(opt=>{
       const o = document.createElement('option');
       o.value = opt.v; o.textContent = opt.l;
-      if(opt.v === f.preparedBy || (opt.v==='' && !f.preparedBy && !showCustom)) o.selected = true;
+      if(opt.v === f.preparedBy || (opt.v==='' && !f.preparedBy)) o.selected = true;
       selEl.appendChild(o);
     });
     selEl.addEventListener('change', e=>{
@@ -3347,6 +3364,7 @@ function buildPropModal(item) {
   const fValid=inp('',f.validUntil,v=>f.validUntil=v,'date');
   const fNotes=h('textarea',{placeholder:'Notlar...',style:{width:'100%',padding:'9px 12px',background:G,border:`1px solid ${G4}`,borderRadius:'8px',color:T1,fontSize:'13px',minHeight:'55px',resize:'vertical',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif"}},f.notes||'');
   fNotes.addEventListener('input',e=>f.notes=e.target.value);
+  const propErrBox = h('div',{});
   const content = h('div',{},
     field('Fırsat Başlığı *',fTitle),
     row(field('Müşteri *',fCust,true),field('Satış Temsilcisi *',fRep,true)),
@@ -3362,8 +3380,19 @@ function buildPropModal(item) {
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Son Gönderim Tarihi: teklifin müşteriye gönderilmesi gereken son gün. Hazırlanıp gönderilmezse hazırlayana (ve gecikirse yöneticiye) uyarı gider.'),
     field('Gönderilme Tarihi (otomatik)',fSentDate),
     field('Notlar',fNotes),
+    propErrBox,
     h('div',{style:{display:'flex',gap:'10px'}},
-      btn('Kaydet',()=>{if(f.title&&f.preparedBy){if(!f.customerId && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Müşteri zorunlu — müşteri seçin.','#dc2626');return;}if(!_dupGate(f,item)) return;if(!f.salesType){showToast('⚠ Satış Türü zorunlu — Ürün-Malzeme / Sistem / Anahtar Teslim / Teknik Servis / Periyodik Bakım seçin.','#dc2626');return;}if(!f.validUntil && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Son Gönderim Tarihi zorunlu — teklifin müşteriye gönderilmesi gereken son tarihi girin.','#dc2626');return;}if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(!f.salesRep && (!item || (f.status==='Gönderildi' && !f.opportunityId))){showToast('⚠ Satış Temsilcisi seçin.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('Kaydet',()=>{
+        const _draft = (!item || f.status==='Hazırlanıyor' || f.status==='Revize');
+        if(!_formMissing(propErrBox, [
+          {label:'Fırsat Başlığı', el:fTitle, ok:!!String(f.title||'').trim()},
+          {label:'Müşteri', el:fCust, ok:!!f.customerId || !_draft},
+          {label:'Satış Temsilcisi', el:fRep, ok:!!f.salesRep || !(!item || (f.status==='Gönderildi' && !f.opportunityId))},
+          {label:'Satış Türü', el:fSalesType, ok:!!f.salesType},
+          {label:'Hazırlayan', el:prepContainer, ok:!!f.preparedBy},
+          {label:'Son Gönderim Tarihi', el:fValid, ok:!!f.validUntil || !_draft},
+        ])) return;
+        {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
@@ -3390,20 +3419,25 @@ function buildServModal(item) {
   const fSrvRef=h('input',{placeholder:'REF-2024-001 veya https://sunucu/dosya.pdf',value:f.tenderRef||'',
     style:{width:'100%',padding:'9px 12px',background:G,border:`1px solid ${G4}`,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif",outline:'none'}});
   fSrvRef.addEventListener('input',e=>f.tenderRef=e.target.value);
+  const fRepSvc = sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v);
+  const servErrBox = h('div',{});
   const content = h('div',{},
     field('İşin Adı *',fJob),
     field('Müşteri *',fCust),
     row(field('Hazırlayan *',fPrep,true),field('T.Servis İlgilisi',fContact,true)),
-    field('Satış Temsilcisi * (servis hedefi için)', sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v)),
+    field('Satış Temsilcisi * (servis hedefi için)', fRepSvc),
     row(field('Tutar (€)',fAmt,true),field('Durum',fSt,true)),
     row(field('Talep Tarihi',fCreated,true),field('Son Gönderim Tarihi',fValid,true)),
     field('Randevu Tarihi',fApp),field('Notlar',fNotes),
+    servErrBox,
     h('div',{style:{display:'flex',gap:'10px'}},
       btn('Kaydet',()=>{
-        if(!f.jobName){ showToast('⚠ İşin adı zorunludur.','#dc2626'); return; }
-        if(!f.customerId){ showToast('⚠ Müşteri zorunludur — müşteri seçin.','#dc2626'); return; }
-        if(!f.preparedBy){ showToast('⚠ Hazırlayan zorunludur.','#dc2626'); return; }
-        if(!f.assignedTo){ showToast('⚠ Satış Temsilcisi zorunludur — servis hedefine yazılması için seçin.','#dc2626'); return; }
+        if(!_formMissing(servErrBox, [
+          {label:'İşin Adı', el:fJob, ok:!!String(f.jobName||'').trim()},
+          {label:'Müşteri', el:fCust, ok:!!f.customerId},
+          {label:'Hazırlayan', el:fPrep, ok:!!f.preparedBy},
+          {label:'Satış Temsilcisi', el:fRepSvc, ok:!!f.assignedTo},
+        ])) return;
         // Teklif hazırlanmadan 'Gönderildi/Revize' denemez (Teklif Talepleri ile aynı kural). Onaylandı/Randevu teklifsiz işler için serbest.
         const _linked = !!(servLinkedProposal(f) || f.opportunityId);
         if(['Gönderildi','Revize'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !_linked){
@@ -3412,8 +3446,12 @@ function buildServModal(item) {
         saveServ({...f,amount:Number(f.amount)||0},!!item);
       },'linear-gradient(135deg,#06b6d4,#0284c7)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       (!(servLinkedProposal(f)||f.opportunityId)) ? btn('📋 Kaydet ve Teklif Oluştur →',async()=>{
-        if(!(f.jobName&&f.preparedBy)){ showToast('⚠ İşin adı ve Hazırlayan zorunlu.','#d97706'); return; }
-        if(!f.customerId){ showToast('⚠ Teklif için müşteri seçin.','#d97706'); return; }
+        if(!_formMissing(servErrBox, [
+          {label:'İşin Adı', el:fJob, ok:!!String(f.jobName||'').trim()},
+          {label:'Müşteri', el:fCust, ok:!!f.customerId},
+          {label:'Hazırlayan', el:fPrep, ok:!!f.preparedBy},
+          {label:'Satış Temsilcisi', el:fRepSvc, ok:!!f.assignedTo},
+        ])) return;
         const saved = await saveServ({...f,amount:Number(f.amount)||0, status:(f.status==='Gönderildi'||f.status==='Revize')?'Hazırlanıyor':f.status},!!item);
         if(saved) servToProposal(saved, true);
       },'#ecfdf5','#15803d','11px 16px',{flex:'1',fontSize:'14px',border:'1px solid #86efac'}) : h('span'),
