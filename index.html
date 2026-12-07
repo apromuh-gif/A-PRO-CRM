@@ -3325,7 +3325,12 @@ function buildPropModal(item) {
   fSentDate.readOnly=true;
   fSentDate.tabIndex=-1;
   fSentDate.title='Teklif "Gönderildi" durumuna alındığında otomatik doldurulur';
-  const fSalesType=sel([{v:'',l:'Seçin…'},...SALES_TYPES.map(t=>({v:t.v,l:t.l}))], f.salesType||'', v=>f.salesType=v);
+  // Teknik Servis kaydından açılan talep: Satış Türü yalnız servis grubu (Teknik Servis / Periyodik Bakım) olabilir —
+  // satış türü seçilirse servis teklifi A-Pro-T numarası alır, satış cirosuna/primine yazılır ve yanlış süreç başlar.
+  const _svcLinked = !!f.serviceId;
+  if(_svcLinked && f.salesType!=='servis' && f.salesType!=='bakim') f.salesType='servis';
+  const _stOpts = (_svcLinked ? SALES_TYPES.filter(t=>t.v==='servis'||t.v==='bakim') : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
+  const fSalesType=sel(_svcLinked ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>f.salesType=v);
   const fSt=sel(PROP_ST.filter(s=>s!=='Gönderildi'||f.status==='Gönderildi'),f.status,v=>{
     f.status=v;
     if(v==='Gönderildi'&&!f.sentDate){f.sentDate=today();fSentDate.value=fmtSent(f.sentDate);}
@@ -3340,6 +3345,7 @@ function buildPropModal(item) {
     row(field('Müşteri *',fCust,true),field('Satış Temsilcisi *',fRep,true)),
     dupBox,
     field('Satış Türü *',fSalesType),
+    _svcLinked ? h('div',{style:{fontSize:'11px',color:'#0e7490',margin:'-8px 0 10px',fontWeight:'600'}},'Bu talep bir Teknik Servis kaydından açıldı: yalnız Teknik Servis veya Periyodik Bakım seçilebilir (satış cirosuna girmez, servis hedefine yazılır).') : h('span'),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Ürün-Malzeme: sipariş, sevkiyat, fatura-tahsilat · Sistem: ürün süreci + check list + devreye alma · Anahtar Teslim: proje icrası · Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı (Servis ve Bakım satış cirosuna girmez, servis hedefine yazılır). Kapsam değişirse sonradan değiştirebilirsiniz.'),
     row(field('Hazırlayan *',prepContainer,true),field('Durum',fSt,true)),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'“Gönderildi” durumu elle seçilemez: teklif Teklif Programı’nda gönderilince otomatik atanır ve fırsat otomatik açılır.'),
@@ -3350,7 +3356,7 @@ function buildPropModal(item) {
     field('Gönderilme Tarihi (otomatik)',fSentDate),
     field('Notlar',fNotes),
     h('div',{style:{display:'flex',gap:'10px'}},
-      btn('Kaydet',()=>{if(f.title&&f.preparedBy){if(!f.customerId && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Müşteri zorunlu — müşteri seçin.','#dc2626');return;}if(!_dupGate(f,item)) return;if(!f.salesType && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Satış Türü zorunlu — Ürün-Malzeme / Sistem / Anahtar Teslim seçin.','#dc2626');return;}if(!f.validUntil && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Son Gönderim Tarihi zorunlu — teklifin müşteriye gönderilmesi gereken son tarihi girin.','#dc2626');return;}if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(!f.salesRep && (!item || (f.status==='Gönderildi' && !f.opportunityId))){showToast('⚠ Satış Temsilcisi seçin.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('Kaydet',()=>{if(f.title&&f.preparedBy){if(!f.customerId && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Müşteri zorunlu — müşteri seçin.','#dc2626');return;}if(!_dupGate(f,item)) return;if(!f.salesType && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Satış Türü zorunlu — Ürün-Malzeme / Sistem / Anahtar Teslim / Teknik Servis / Periyodik Bakım seçin.','#dc2626');return;}if(!f.validUntil && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Son Gönderim Tarihi zorunlu — teklifin müşteriye gönderilmesi gereken son tarihi girin.','#dc2626');return;}if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(!f.salesRep && (!item || (f.status==='Gönderildi' && !f.opportunityId))){showToast('⚠ Satış Temsilcisi seçin.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
@@ -3379,15 +3385,16 @@ function buildServModal(item) {
   fSrvRef.addEventListener('input',e=>f.tenderRef=e.target.value);
   const content = h('div',{},
     field('İşin Adı *',fJob),
-    field('Müşteri',fCust),
+    field('Müşteri *',fCust),
     row(field('Hazırlayan *',fPrep,true),field('T.Servis İlgilisi',fContact,true)),
     field('Satış Temsilcisi * (servis hedefi için)', sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v)),
     row(field('Tutar (€)',fAmt,true),field('Durum',fSt,true)),
-    row(field('Talep Tarihi',fCreated,true),field('Dead Line',fValid,true)),
+    row(field('Talep Tarihi',fCreated,true),field('Son Gönderim Tarihi',fValid,true)),
     field('Randevu Tarihi',fApp),field('Notlar',fNotes),
     h('div',{style:{display:'flex',gap:'10px'}},
       btn('Kaydet',()=>{
         if(!f.jobName){ showToast('⚠ İşin adı zorunludur.','#dc2626'); return; }
+        if(!f.customerId){ showToast('⚠ Müşteri zorunludur — müşteri seçin.','#dc2626'); return; }
         if(!f.preparedBy){ showToast('⚠ Hazırlayan zorunludur.','#dc2626'); return; }
         if(!f.assignedTo){ showToast('⚠ Satış Temsilcisi zorunludur — servis hedefine yazılması için seçin.','#dc2626'); return; }
         // Teklif hazırlanmadan 'Gönderildi/Revize' denemez (Teklif Talepleri ile aynı kural). Onaylandı/Randevu teklifsiz işler için serbest.
