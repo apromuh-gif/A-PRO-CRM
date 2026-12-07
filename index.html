@@ -764,7 +764,7 @@ function servLinkedProposal(s){
   return s && s.proposalId ? (state.proposals||[]).find(function(p){ return p.id===s.proposalId; }) || null : null;
 }
 function servToProposal(s, autoQuote){
-  setState({ tab:'proposals', modal:{ type:'proposal', item:null, prefill:{ title:s.jobName||'', customerId:s.customerId||'', preparedBy:s.preparedBy||'',
+  setState({ modal:{ type:'proposal', item:null, prefill:{ title:s.jobName||'', customerId:s.customerId||'', preparedBy:s.preparedBy||'',
     salesRep:s.assignedTo||'', salesType:'servis', validUntil:s.validUntil||'', notes:s.notes||'', serviceId:s.id, autoQuote:!!autoQuote } } });
 }
 // Servis satırında bağlı teklifin DURUMU (Servis Talepleri'nde "Teklif" sütunu): {t,c,note} ya da null (teklif/talep yok).
@@ -2470,7 +2470,7 @@ async function deleteLead(id){
 }
 // Potansiyelden Teklif Talebi aç (bilgiler taşınır; talep kaydedilince potansiyel "Teklife dönüştü" olur)
 function leadToProposal(l){
-  setState({ tab:'proposals', modal:{ type:'proposal', item:null, prefill:{ title:l.title||'', customerId:l.customerId||'', salesRep:l.salesRep||'', notes:l.notes||'', leadId:l.id } } });
+  setState({ modal:{ type:'proposal', item:null, prefill:{ title:l.title||'', customerId:l.customerId||'', salesRep:l.salesRep||'', notes:l.notes||'', leadId:l.id } } });
 }
 function buildLeadModal(item){
   const me = state.currentUser && state.currentUser.displayName;
@@ -3472,7 +3472,7 @@ function buildServModal(item) {
 // Periyodik bakım TEKLİFİ: standart Teklif Talebi açılır (Satış Türü 'Periyodik Bakım'); kazanılınca taslak bakım sözleşmesi
 // + "bakım kaydını tamamla" görevi otomatik açılır (createMaintFromOpp). Teklifsiz/devralınan sözleşme için "Yeni Bakım Sözleşmesi".
 function maintRequestBtn(isMob){
-  return btn(isMob?'📋 Teklif':'📋 Bakım Teklifi İste',()=>setState({ tab:'proposals', modal:{ type:'proposal', item:null, prefill:{ salesType:'bakim' } } }),
+  return btn(isMob?'📋 Teklif':'📋 Bakım Teklifi İste',()=>setState({ modal:{ type:'proposal', item:null, prefill:{ salesType:'bakim' } } }),
     '#ecfdf5','#15803d',isMob?'9px 14px':'10px 18px',{fontSize:'14px',borderRadius:'10px',border:'1px solid #86efac'});
 }
 function buildMaintModal(item) {
