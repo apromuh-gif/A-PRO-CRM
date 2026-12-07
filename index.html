@@ -1000,6 +1000,13 @@ async function teklifKopyala(o) {
 
 // Aşama 1+2: Teklif oluştur — tür seçimi + mükerrer koruma + CRM'e quotationId kaydet
 async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal) {
+  // Satış Türü zorunlu: türü seçilmemiş talepten teklif oluşturulmaz (eski kayıtlar) — talep düzenleme penceresi açılır.
+  if (proposal && !proposal.salesType) {
+    showToast('⚠ Önce talebin Satış Türü seçilmelidir — talep düzenleme penceresi açıldı.','#dc2626');
+    const _p = (state.proposals||[]).find(function(x){ return x.id===proposal.id; }) || proposal;
+    setState({ modal:{ type:'proposal', item:_p } });
+    return;
+  }
   // Teklif Talebi satırından: talebin teklifi zaten varsa uyar
   if (proposal && proposal.quotationId && !proposal.quotationDeleted) {
     if (confirm('Bu teklif talebi için zaten bir teklif oluşturulmuş:\n"' + (proposal.title || '') + '"\n\nMevcut teklifi açmak ister misiniz?\n\nTamam = Mevcut teklifi aç\nİptal = Yine de yeni oluştur')) {
@@ -3356,7 +3363,7 @@ function buildPropModal(item) {
     field('Gönderilme Tarihi (otomatik)',fSentDate),
     field('Notlar',fNotes),
     h('div',{style:{display:'flex',gap:'10px'}},
-      btn('Kaydet',()=>{if(f.title&&f.preparedBy){if(!f.customerId && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Müşteri zorunlu — müşteri seçin.','#dc2626');return;}if(!_dupGate(f,item)) return;if(!f.salesType && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Satış Türü zorunlu — Ürün-Malzeme / Sistem / Anahtar Teslim / Teknik Servis / Periyodik Bakım seçin.','#dc2626');return;}if(!f.validUntil && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Son Gönderim Tarihi zorunlu — teklifin müşteriye gönderilmesi gereken son tarihi girin.','#dc2626');return;}if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(!f.salesRep && (!item || (f.status==='Gönderildi' && !f.opportunityId))){showToast('⚠ Satış Temsilcisi seçin.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('Kaydet',()=>{if(f.title&&f.preparedBy){if(!f.customerId && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Müşteri zorunlu — müşteri seçin.','#dc2626');return;}if(!_dupGate(f,item)) return;if(!f.salesType){showToast('⚠ Satış Türü zorunlu — Ürün-Malzeme / Sistem / Anahtar Teslim / Teknik Servis / Periyodik Bakım seçin.','#dc2626');return;}if(!f.validUntil && (!item || f.status==='Hazırlanıyor' || f.status==='Revize')){showToast('⚠ Son Gönderim Tarihi zorunlu — teklifin müşteriye gönderilmesi gereken son tarihi girin.','#dc2626');return;}if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(!f.salesRep && (!item || (f.status==='Gönderildi' && !f.opportunityId))){showToast('⚠ Satış Temsilcisi seçin.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
