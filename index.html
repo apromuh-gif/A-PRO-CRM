@@ -14177,7 +14177,13 @@ function renderPerfMe(){
   mine.forEach(g=>acts.push(act('🎯', g.label+' — veriyi aç', g.yap, '+%'+Math.round(g.weight*100)+' ağırlık', '#2563eb', g.go&&g.go!=='eval'&&g.go!=='targets'?()=>gapGo(g, me):null, g.projects)));
   soon.slice(0,5).forEach(t=>acts.push(act('📅','Bu hafta: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — vadesinde kapat, puanın korunsun.', 'Bu hafta', '#d97706', ()=>openTaskModal(t.id))));
   const actsCard = h('div',{style:{marginBottom:'12px'}},
-    h('div',{style:{fontWeight:'800',fontSize:'14.5px',color:'#0f1f35',margin:'4px 0 8px'}},'🎯 Puanını yükselten işler'+(acts.length?' ('+acts.length+')':'')),
+    h('div',{style:{display:'flex',alignItems:'center',gap:'12px',flexWrap:'wrap',margin:'4px 0 10px',padding:'14px 18px',borderRadius:'14px',
+        background:acts.length?'linear-gradient(135deg,#f97316,#ec4899 55%,#8b5cf6)':'linear-gradient(135deg,#16a34a,#0d9488)',color:'#fff',boxShadow:'0 6px 18px rgba(236,72,153,.25)'}},
+      h('div',{style:{fontSize:'30px',lineHeight:'1'}},acts.length?'🎯':'🏆'),
+      h('div',{style:{flex:'1',minWidth:'180px'}},
+        h('div',{style:{fontWeight:'900',fontSize:'19px',letterSpacing:'.01em',textShadow:'0 1px 2px rgba(0,0,0,.15)'}},'PUANINI YÜKSELTEN İŞLER'),
+        h('div',{style:{fontSize:'12.5px',opacity:'.95',marginTop:'2px'}}, acts.length ? 'Bunları tamamla, puanın ve prim kapın yükselsin 🚀' : 'Şu an bekleyen iş yok — böyle devam!')),
+      acts.length ? h('div',{style:{background:'#fff',color:'#db2777',fontWeight:'900',fontSize:'20px',minWidth:'44px',height:'44px',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'0 2px 6px rgba(0,0,0,.15)'}},String(acts.length)) : h('span')),
     acts.length ? h('div',{},...acts) : h('div',{style:{padding:'14px',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',fontSize:'12.5px',color:'#166534',fontWeight:'700'}},'✅ Şu an senden bekleyen iş yok — harika!'),
     others.length ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'4px',lineHeight:'1.5'}},'ℹ Yönetici / Teklif Programı tarafında beklenen: '+others.map(g=>g.label).join(', ')) : h('span'));
   // ── 3) KRİTERLER (kısa; tıklayınca ipucu) ──
