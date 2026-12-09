@@ -12250,7 +12250,7 @@ function renderGorevlerStandalone(){
   // Yönetici: silinen görevler (kim/ne zaman/neden) → ortak "Silinenler" penceresi
   _trashInit();
   const delTasks = (state.trash.tasks||[]).length;
-  const trashRow = (isAdmin && delTasks) ? h('div',{style:{marginBottom:'10px'}}, btn('🗑 Silinen görevler ('+delTasks+')',()=>setState({modal:{type:'trash'}}),'#fff7ed','#c2410c','6px 12px',{fontSize:'12px',border:'1px solid #fed7aa'})) : h('span');
+  const trashRow = isAdmin ? h('div',{style:{marginBottom:'10px'}}, btn('🗑 Silinen görevler ('+delTasks+')',()=>setState({modal:{type:'trash'}}),'#fff7ed','#c2410c','6px 12px',{fontSize:'12px',border:'1px solid #fed7aa'})) : h('span');
   return h('div',{}, headRow, trashRow, renderPersonelGorevler(null, isAdmin, cu));
 }
 function renderPersonel(){
