@@ -192,7 +192,8 @@
 - [ ] Bakım programı **en fazla 12 ay** üretir; 2+ yıllık sözleşmelerde yıl sonunda "Programı Yenile" kullanılmalı
 - [ ] **TİCARİ CRM & TEKLİF** A-PRO `default-org` anahtarı kullanıyor mu? (anahtar dönüşü bozabilir)
 - [x] Görev **yumuşak silme** (9 Aralık): elle silme → `softDeleteTask` (`deletedAt/deletedBy/deletedByEmail/deletedAtTs/deleteReason`, sebep zorunlu); yönetici "Silinenler"de görür, 30 gün geri yükler, sonra otomatik kalıcı silinir. Personel vadesi geçmiş kendi görevini silemez (`canDeleteTask`). Silinen otomatik görev (aynı `dedupeKey`) yeniden doğmaz. Sistem temizlikleri (bağlı kayıt silinince otomatik görevler, sevk talebi iptali) kalıcı silmeye devam eder.
-- [ ] **firestore.rules (görev yumuşak silme: `taskDelMarkOk`, kalıcı silme yalnız yönetici/otomatik görev) Console'da YAYINLANMADI** — yayınlanmazsa eski geniş silme izni sürer (uygulama yine çalışır).
+- [x] **firestore.rules (görev yumuşak silme: `taskDelMarkOk`, kalıcı silme yalnız yönetici/otomatik görev) Console'da YAYINLANDI** (9 Aralık 15:46).
+- [ ] Görev yumuşak silme / Silinenler ve hedeflerin e-posta taşıması tarayıcıda **elle test edilmedi** (9 Aralık).
 - [x] **Hedefler e-posta anahtarlı** (9 Aralık): `settings/targets` depoda e-posta; bellekte güncel ada çevrilir (`_tgtFromStore`/`_tgtToStore`), ekran okuyucuları değişmedi. Yönetici girişinde eski ad anahtarları tek sefer taşınır (`targetsEmailBackfill`). Eşleşmeyen ad anahtarı olduğu gibi korunur.
 
 ### Performans/Prim (Onay Bekleyen)
