@@ -1356,6 +1356,69 @@ function targetsForYear(y){
 }
 function _currentFY(){ return Number(state.fiscalYear) || new Date().getFullYear(); }
 
+// ── Kişi hedefleri E-POSTA anahtarlı saklanır (9 Ara 2026) ──
+// Firestore'da settings/targets → {yıl:{reps:{e-posta:tutar}, ...}}. Bellekte (state.targetsByYear) ekranlar
+// mevcut haliyle AD ile okur: açılışta e-posta → kullanıcının GÜNCEL görünen adı çevrilir. Ad değişse de hedef kaybolmaz.
+// Kullanıcıya bağlanamayan anahtar (eski ad / silinmiş kullanıcı e-postası) olduğu gibi korunur.
+const TARGET_REP_MAPS = ['reps','serviceReps','profitReps','activityReps'];
+function _tgtUserByEmail(em, users){ const e=String(em||'').trim().toLowerCase(); return (users||[]).find(u=>String(u.email||'').trim().toLowerCase()===e) || null; }
+function _tgtUserByName(n, users){ return (users||[]).find(u=>_sameName(u.displayName, n)) || null; }
+// Depo → bellek (e-posta → ad). E-posta kaydı aynı kişinin eski ad kaydına üstün gelir.
+function _tgtFromStore(byYear, users){
+  const out = {};
+  Object.keys(byYear||{}).forEach(y=>{
+    const src = byYear[y] || {}; const dst = Object.assign({}, src);
+    TARGET_REP_MAPS.forEach(m=>{
+      const map = src[m] || {}; const res = {}; const fromEmail = {};
+      Object.keys(map).forEach(k=>{
+        if(k.indexOf('@')<0) return;
+        const u = _tgtUserByEmail(k, users); const nm = (u && u.displayName) || k;
+        res[nm] = map[k]; fromEmail[nm] = true;
+      });
+      Object.keys(map).forEach(k=>{
+        if(k.indexOf('@')>=0) return;
+        const u = _tgtUserByName(k, users); const nm = (u && u.displayName) || k;
+        if(!fromEmail[nm]) res[nm] = map[k];
+      });
+      dst[m] = res;
+    });
+    out[y] = dst;
+  });
+  return out;
+}
+// Bellek → depo (ad → e-posta). Kullanıcıya bağlanamayan ad olduğu gibi yazılır.
+function _tgtToStore(byYear, users){
+  const out = {};
+  Object.keys(byYear||{}).forEach(y=>{
+    const src = byYear[y] || {}; const dst = Object.assign({}, src);
+    TARGET_REP_MAPS.forEach(m=>{
+      const map = src[m] || {}; const res = {};
+      Object.keys(map).forEach(k=>{
+        let key = k;
+        if(k.indexOf('@')<0){ const u=_tgtUserByName(k, users); if(u && u.email) key = String(u.email).trim().toLowerCase(); }
+        else key = k.trim().toLowerCase();
+        res[key] = map[k];
+      });
+      dst[m] = res;
+    });
+    out[y] = dst;
+  });
+  return out;
+}
+// Depoda hâlâ AD anahtarlı (kullanıcıya bağlanabilen) hedef var mı → yönetici oturumunda tek sefer e-postaya taşınır.
+function _tgtNeedsEmailMigration(rawByYear, users){
+  return Object.keys(rawByYear||{}).some(y=>TARGET_REP_MAPS.some(m=>Object.keys((rawByYear[y]||{})[m]||{}).some(k=>k.indexOf('@')<0 && !!_tgtUserByName(k, users))));
+}
+async function targetsEmailBackfill(rawByYear){
+  try{
+    if(state.testMode || !_isAdminUser() || !Object.keys(rawByYear||{}).length) return;
+    if(!(state.users||[]).length || !_tgtNeedsEmailMigration(rawByYear, state.users)) return;
+    const mem = _tgtFromStore(rawByYear, state.users);
+    await db.collection('settings').doc('targets').set(_tgtToStore(mem, state.users));
+    console.log('[targetsEmailBackfill] kişi hedefleri e-posta anahtarına taşındı');
+  }catch(e){ console.warn('[targetsEmailBackfill]', e && e.message); }
+}
+
 // ════════ MALİ YIL ALTYAPISI (global aktif yıl + yıl merceği) ════════
 // GLOBAL aktif mali yıl: tüm yıla-ait ekranlar bu yıla göre süzülür; yeni kayıtlar bu yıla damgalanır.
 function activeFiscalYear(){ return Number(state.activeFiscalYear) || new Date().getFullYear(); }
@@ -1853,7 +1916,7 @@ async function saveTargets(targets) {
     const byYear = JSON.parse(JSON.stringify(state.targetsByYear||{}));
     byYear[fy] = clean;
     if(state.testMode){ state.targetsByYear = byYear; if(isCurrentCalendarYear) state.targets = clean; showToast('🧪 Test modu — hedefler kaydedilmedi'); return; }
-    await db.collection('settings').doc('targets').set(byYear);
+    await db.collection('settings').doc('targets').set(_tgtToStore(byYear, state.users));   // depoya E-POSTA anahtarlı
     state.targetsByYear = byYear;
     if(isCurrentCalendarYear) state.targets = clean;
     showToast('✅ '+fy+' hedefleri kaydedildi!');
@@ -2161,8 +2224,8 @@ async function loadAllData() {
   ]);
   // Yumuşak silinenler (deletedAt dolu) ana listelere alınmaz → ekranlar, prim, hedef, karlılık hesabı onları görmez; yalnız "Silinenler" ekranında durur.
   const _live = x => !x.deletedAt;
-  setState({customers, opportunities: opportunities.filter(_live), proposals: proposals.filter(_live), services, maintenances, suppliers, serviceOpps, visits, appointments, tasks, evaluations, checklists, serviceForms, fieldReports,
-    trash:{ opportunities: opportunities.filter(x=>!_live(x)), proposals: proposals.filter(x=>!_live(x)) }});
+  setState({customers, opportunities: opportunities.filter(_live), proposals: proposals.filter(_live), services, maintenances, suppliers, serviceOpps, visits, appointments, tasks: tasks.filter(_live), evaluations, checklists, serviceForms, fieldReports,
+    trash:{ opportunities: opportunities.filter(x=>!_live(x)), proposals: proposals.filter(x=>!_live(x)), tasks: tasks.filter(x=>!_live(x)) }});
   if(Array.isArray(state.tasks)) setState({ tasks: state.tasks.map(normTask) });
   state.leadsError = false; setState({ leads: await loadLeads() });
 }
@@ -2935,7 +2998,7 @@ async function saveMaint(form, isEdit) {
 // Yetki: Fırsat → yalnız yönetici (KAZANILDI/icralı fırsat hiç silinmez). Talep → yönetici; talebi giren/hazırlayan/satış temsilcisi yalnız
 // "Hazırlanıyor" + fırsatsız taslağını silebilir. Teklif Programı'ndaki teklif ASLA otomatik silinmez (mali belge).
 const TRASH_DAYS = 30;
-function _trashInit(){ if(!state.trash) state.trash = { opportunities:[], proposals:[] }; }
+function _trashInit(){ if(!state.trash) state.trash = { opportunities:[], proposals:[], tasks:[] }; if(!state.trash.tasks) state.trash.tasks = []; }
 function _isAdminUser(){ return !!(state.currentUser && state.currentUser.isAdmin); }
 async function _softMark(col, rec, reason, extra){
   _trashInit();
@@ -3006,10 +3069,39 @@ async function deleteOpportunityFlow(id){
     showToast('🗑 Fırsat silindi ('+TRASH_DAYS+' gün içinde "Silinenler"den geri yüklenebilir).');
   }catch(e){ showToast('❌ Silinemedi: '+((e&&e.message)||e),'#dc2626'); }
 }
+// ═══ GÖREV YUMUŞAK SİLME (9 Ara 2026) ═══
+// Elle silinen görev yok edilmez: deletedAt/deletedBy/deletedByEmail/deleteReason (zorunlu) yazılır, listelerden ve
+// prim/performans hesaplarından çıkar; yönetici "Silinenler"de kim/ne zaman/neden sildiğini görür, 30 gün içinde geri yükler.
+// Yetki: yönetici her görevi; diğerleri yalnız KENDİ oluşturduğu/atadığı görevi. Vadesi geçmiş, kendisine atanmış açık görevi
+// personel SİLEMEZ (gecikme silinerek prim/görev disiplini puanı yükseltilemesin) → tamamlamalı ya da yöneticiden istemeli.
+// Sistem temizlikleri (bağlı kayıt silinince otomatik görevler, sevk talebi iptali) kalıcı silmeye devam eder.
+function canDeleteTask(t){
+  if(!t) return { ok:false, msg:'Görev bulunamadı.' };
+  if(_isAdminUser()) return { ok:true };
+  const me = (state.currentUser && state.currentUser.displayName) || '';
+  if(!(_sameName(t.createdBy, me) || _sameName(t.assignedBy, me))) return { ok:false, msg:'Bu görevi yalnız oluşturan/atayan kişi veya yönetici silebilir.' };
+  const overdue = !taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < today();
+  if(overdue && _sameName(t.assignedTo, me)) return { ok:false, msg:'Vadesi geçmiş kendi görevinizi silemezsiniz. Görevi tamamlayın ya da silinmesi için yöneticiye başvurun.' };
+  return { ok:true };
+}
+async function softDeleteTask(id){
+  const t = (state.tasks||[]).map(normTask).find(x=>x.id===id); if(!t) return;
+  const c = canDeleteTask(t);
+  if(!c.ok){ showToast('⛔ '+c.msg,'#d97706'); return; }
+  if(!confirm('"'+(t.title||'Görev')+'" görevi silinsin mi?\n\nSilen kişi, tarih ve sebep kaydedilir; yönetici '+TRASH_DAYS+' gün içinde "Silinenler"den geri yükleyebilir.')) return;
+  const reason = (prompt('Silme sebebi (zorunlu):','')||'').trim();
+  if(!reason){ showToast('⚠ Silme sebebi zorunlu — görev silinmedi.','#dc2626'); return; }
+  if(state.testMode){ showToast('🧪 Test modu — görev silinmedi.','#d97706'); return; }
+  try{
+    const raw = (state.tasks||[]).find(x=>x.id===id) || t;
+    await _softMark('tasks', raw, reason, { deletedByEmail: String((state.currentUser&&state.currentUser.email)||'').toLowerCase(), deletedAtTs: new Date().toISOString() });
+    showToast('🗑 Görev silindi (yönetici '+TRASH_DAYS+' gün içinde geri yükleyebilir).');
+  }catch(e){ showToast('❌ Silinemedi: '+((e&&e.message)||e),'#dc2626'); }
+}
 async function restoreTrashItem(col, id){
   if(!_isAdminUser()) return; _trashInit();
   const rec = (state.trash[col]||[]).find(x=>x.id===id); if(!rec) return;
-  const clear = { deletedAt:'', deletedBy:'', deleteReason:'' };
+  const clear = col==='tasks' ? { deletedAt:'', deletedBy:'', deletedByEmail:'', deletedAtTs:'', deleteReason:'' } : { deletedAt:'', deletedBy:'', deleteReason:'' };
   try{
     await db.collection(col).doc(String(id)).set(Object.assign({}, clear, col==='opportunities'?{deletedLinks:[]}:{}), { merge:true });
     const back = Object.assign({}, rec, clear); if(col==='opportunities') back.deletedLinks=[];
@@ -3028,12 +3120,12 @@ async function restoreTrashItem(col, id){
 async function purgeAllTrash(){
   if(!_isAdminUser()) return; _trashInit();
   if(state.sandbox===true || state.testMode){ showToast('🧪 Deneme/test modunda kalıcı silme yapılmaz.','#d97706'); return; }
-  const props = (state.trash.proposals||[]).slice(), opps = (state.trash.opportunities||[]).slice();
-  const total = props.length + opps.length;
+  const props = (state.trash.proposals||[]).slice(), opps = (state.trash.opportunities||[]).slice(), tsk = (state.trash.tasks||[]).slice();
+  const total = props.length + opps.length + tsk.length;
   if(!total){ showToast('Silinen kayıt yok.','#0891b2'); return; }
   const liveQ = props.filter(function(p){ return p.quotationId && !p.quotationDeleted; }).length + opps.filter(function(o){ return o.quotationId && !o.quotationDeleted; }).length;
   const msg = 'SİLİNENLERİN TAMAMI KALICI OLARAK SİLİNECEK:\n\n'
-    + '• '+props.length+' Teklif Talebi\n• '+opps.length+' Fırsat\n\n'
+    + '• '+props.length+' Teklif Talebi\n• '+opps.length+' Fırsat\n• '+tsk.length+' Görev\n\n'
     + (liveQ ? ('• '+liveQ+' kaydın Teklif Programı\'nda canlı teklifi var: teklif orada KALIR, yalnız CRM bağlantısı kopar.\n\n') : '')
     + 'Bu işlem GERİ ALINAMAZ (kayıtların kopyası yalnızca gece yedeklerinde ~30 gün durur).\n\nDevam edilsin mi?';
   if(!confirm(msg)) return;
@@ -3043,6 +3135,7 @@ async function purgeAllTrash(){
   let ok=0, fail=0;
   for(const r of props){ try{ await purgeTrashItem('proposals', r.id, true); ok++; }catch(e){ fail++; console.error('[purgeAllTrash] proposals', r.id, e); } }
   for(const r of opps){  try{ await purgeTrashItem('opportunities', r.id, true); ok++; }catch(e){ fail++; console.error('[purgeAllTrash] opportunities', r.id, e); } }
+  for(const r of tsk){   try{ await purgeTrashItem('tasks', r.id, true); ok++; }catch(e){ fail++; console.error('[purgeAllTrash] tasks', r.id, e); } }
   showToast('✅ '+ok+' kayıt kalıcı silindi'+(fail?(' · ⚠ '+fail+' başarısız (konsola bakın)'):'.'), fail?'#d97706':'#16a34a');
   render();
 }
@@ -3061,7 +3154,7 @@ async function trashAutoPurge(){
     const key='trashPurge_'+today(); if(localStorage.getItem(key)) return; localStorage.setItem(key,'1');
     Object.keys(localStorage).forEach(function(k){ if(k.indexOf('trashPurge_')===0 && k!==key) localStorage.removeItem(k); });
     const lim = today();
-    for(const col of ['opportunities','proposals']){
+    for(const col of ['opportunities','proposals','tasks']){
       const old = (state.trash[col]||[]).filter(x=>x.deletedAt && _addDays(String(x.deletedAt).slice(0,10), TRASH_DAYS) <= lim);
       for(const r of old){ await purgeTrashItem(col, r.id, true); }
     }
@@ -3071,7 +3164,7 @@ function _addDays(iso, n){ const d=_toDate(iso); if(!d) return ''; d.setDate(d.g
 // (Tek seferlik temizlik aracı 14.11.2026'da kaldırıldı; QUOTELESS_CUTOFF yalnız proposalStaleSweep için kalır.) 10.11.2026'DAN ÖNCE oluşturulmuş ve Teklif Programı'nda canlı teklifi OLMAYAN tüm talepler (durumu ne olursa olsun).
 // Bu tarihten itibaren açılan talepler (teklifi henüz hazırlanmamış taslaklar dahil) bu temizliğe ASLA girmez.
 const QUOTELESS_CUTOFF = '2026-11-10';
-function trashCount(){ _trashInit(); return (state.trash.opportunities||[]).length + (state.trash.proposals||[]).length; }
+function trashCount(){ _trashInit(); return (state.trash.opportunities||[]).length + (state.trash.proposals||[]).length + (state.trash.tasks||[]).length; }
 function trashLink(){
   if(!_isAdminUser() || trashCount()===0) return h('span');   // boşken gizli; bir kayıt silinince görünür
   return h('div',{style:{marginBottom:'10px'}}, btn('🗑 Silinenler ('+trashCount()+')',()=>setState({modal:{type:'trash'}}),'#fff7ed','#c2410c','6px 12px',{fontSize:'12px',border:'1px solid #fed7aa'}));
@@ -3079,20 +3172,21 @@ function trashLink(){
 function buildTrashModal(){
   _trashInit();
   const rows = [];
-  [['opportunities','🎯 Fırsat'],['proposals','📄 Teklif Talebi']].forEach(function(pair){
+  [['opportunities','🎯 Fırsat'],['proposals','📄 Teklif Talebi'],['tasks','✅ Görev']].forEach(function(pair){
     (state.trash[pair[0]]||[]).slice().sort(function(a,b){return String(b.deletedAt||'').localeCompare(String(a.deletedAt||''));}).forEach(function(r){
       const left = Math.max(0, TRASH_DAYS - Math.round((_toDate(today()) - _toDate(String(r.deletedAt).slice(0,10)))/86400000));
       rows.push(h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',padding:'9px 10px',border:'1px solid #e2e8f0',borderRadius:'10px',marginBottom:'6px',background:'#fff'}},
         h('div',{style:{flex:'1',minWidth:'200px'}},
           h('div',{style:{fontWeight:'700',fontSize:'13px',color:'#0f1f35'}},pair[1]+' · '+(r.title||'(başlıksız)')),
-          h('div',{style:{fontSize:'11px',color:T3}},'Silen: '+(r.deletedBy||'-')+' · '+_toTR(r.deletedAt)+' · '+left+' gün kaldı'+(r.deleteReason?(' · Sebep: '+r.deleteReason):''))),
+          h('div',{style:{fontSize:'11px',color:T3}},'Silen: '+(r.deletedBy||'-')+' · '+_toTR(r.deletedAt)+(r.deletedAtTs?(' '+String(new Date(r.deletedAtTs).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}))):'')+' · '+left+' gün kaldı'+(r.deleteReason?(' · Sebep: '+r.deleteReason):'')),
+          pair[0]==='tasks' ? h('div',{style:{fontSize:'11px',color:T4}},'Atanan: '+(r.assignedTo||'-')+(r.dueDate?(' · Vade: '+_toTR(r.dueDate)):'')+(r.status?(' · Durum: '+r.status):'')) : h('span')),
         btn('♻️ Geri yükle',function(){restoreTrashItem(pair[0],r.id);},'#ecfdf5','#15803d','6px 12px',{fontSize:'12px',border:'1px solid #86efac'}),
         btn('Kalıcı sil',function(){purgeTrashItem(pair[0],r.id,false);},'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca'})));
     });
   });
   const body = h('div',{style:{maxHeight:'65vh',overflowY:'auto'}},
     (trashCount()>0 ? h('div',{style:{marginBottom:'10px'}}, btn('🔥 Tümünü kalıcı sil ('+trashCount()+')',function(){purgeAllTrash();},'#fef2f2','#b91c1c','8px 14px',{fontSize:'12px',fontWeight:'800',border:'1px solid #fca5a5'})) : h('span')),
-    h('div',{style:{fontSize:'12px',color:T3,marginBottom:'10px'}},'Silinen kayıtlar '+TRASH_DAYS+' gün saklanır, sonra otomatik kalıcı silinir. Geri yüklenen fırsatın bağlı talepleri yeniden bağlanır. Teklif Programı\'ndaki teklifler etkilenmez.'),
+    h('div',{style:{fontSize:'12px',color:T3,marginBottom:'10px'}},'Silinen kayıtlar '+TRASH_DAYS+' gün saklanır, sonra otomatik kalıcı silinir. Elle silinen görevler de burada (kim, ne zaman, neden). Geri yüklenen fırsatın bağlı talepleri yeniden bağlanır. Teklif Programı\'ndaki teklifler etkilenmez.'),
     ...(rows.length?rows:[h('div',{style:{padding:'24px',textAlign:'center',color:T4}},'Silinen kayıt yok.')]));
   return modal('🗑 Silinenler', body, ()=>setState({modal:null}), '720px');
 }
@@ -5012,7 +5106,7 @@ async function openTargetsModal() {
       const keys = Object.keys(raw);
       const looksYearly = keys.length>0 && keys.every(k=>/^\d{4}$/.test(k));
       // Yıl bazlı yapı → doğrudan; eski düz yapı → içinde bulunulan yıla sar (geriye dönük uyum).
-      state.targetsByYear = looksYearly ? raw : { [String(new Date().getFullYear())]: { ..._emptyTargets(), ...raw } };
+      state.targetsByYear = _tgtFromStore(looksYearly ? raw : { [String(new Date().getFullYear())]: { ..._emptyTargets(), ...raw } }, state.users);
     }
     // NOT: state.targets'a dokunma — dashboard onu içinde bulunulan takvim yılı için okur.
     // Hedef modalı düzenlenecek yılı targetsForYear() ile buildTargetsModal içinde taze alır.
@@ -10784,8 +10878,22 @@ function taskLiveStart(){
       let changed = false; const events = [];
       snap.docChanges().forEach(ch=>{
         const id = ch.doc.id;
-        if(ch.type==='removed'){ if(byId.delete(id)) changed = true; return; }
+        if(ch.type==='removed'){
+          if(byId.delete(id)) changed = true;
+          if(state.trash && (state.trash.tasks||[]).some(x=>x.id===id)){ state.trash = Object.assign({}, state.trash, { tasks: state.trash.tasks.filter(x=>x.id!==id) }); changed = true; }
+          return;
+        }
         const nt = normTask(Object.assign({}, ch.doc.data(), { id }));
+        // Yumuşak silinen görev listelerden/hesaplardan çıkar, "Silinenler"e gider; geri yüklenince (başka cihazdan da) listeye döner.
+        _trashInit();
+        const inTrash = (state.trash.tasks||[]).some(x=>x.id===id);
+        if(nt.deletedAt){
+          if(byId.delete(id)) changed = true;
+          state.trash = Object.assign({}, state.trash, { tasks: (state.trash.tasks||[]).filter(x=>x.id!==id).concat([nt]) });
+          if(!inTrash) changed = true;
+          return;
+        }
+        if(inTrash){ state.trash = Object.assign({}, state.trash, { tasks: state.trash.tasks.filter(x=>x.id!==id) }); changed = true; }
         const old = byId.get(id);
         if(old && _stableJson(normTask(old))===_stableJson(nt)) return;
         byId.set(id, nt); changed = true;
@@ -10935,6 +11043,8 @@ async function autoCreateTask(opts){
   if(opts.dedupeKey){
     const existing = (state.tasks||[]).map(normTask).find(t=>t.dedupeKey===opts.dedupeKey);
     if(existing) return null;
+    // Yöneticinin "Silinenler"e attığı otomatik görev yeniden doğmaz (geri yükleme yöneticinin elindedir).
+    if(((state.trash&&state.trash.tasks)||[]).some(t=>t.dedupeKey===opts.dedupeKey)) return null;
   }
   const t = normTask({
     id: opts.id || genId(), title: opts.title, desc: opts.desc||'',
@@ -12136,7 +12246,11 @@ function renderGorevlerStandalone(){
   const cu = state.currentUser; const isAdmin = !!(cu && cu.isAdmin);
   const mob = window.innerWidth<=768;
   const headRow = h('div',{style:{marginBottom:'12px'}}, h('h2',{style:{fontSize:mob?'17px':'20px',fontWeight:'800',color:'#0f1f35',margin:'0'}},'✅ Görevler'));
-  return h('div',{}, headRow, renderPersonelGorevler(null, isAdmin, cu));
+  // Yönetici: silinen görevler (kim/ne zaman/neden) → ortak "Silinenler" penceresi
+  _trashInit();
+  const delTasks = (state.trash.tasks||[]).length;
+  const trashRow = (isAdmin && delTasks) ? h('div',{style:{marginBottom:'10px'}}, btn('🗑 Silinen görevler ('+delTasks+')',()=>setState({modal:{type:'trash'}}),'#fff7ed','#c2410c','6px 12px',{fontSize:'12px',border:'1px solid #fed7aa'})) : h('span');
+  return h('div',{}, headRow, trashRow, renderPersonelGorevler(null, isAdmin, cu));
 }
 function renderPersonel(){
   const cu = state.currentUser; const isAdmin = !!(cu && cu.isAdmin);
@@ -12714,7 +12828,7 @@ function taskCard(t, isAdmin, myName, hideProj){
   cardEl.addEventListener('click',()=>openTaskModal(t.id));
   return h('div',{style:{display:'flex',gap:'8px',alignItems:'flex-start'}},
     h('div',{style:{flex:'1',minWidth:'0'}}, cardEl),
-    canDel?btn('🗑️',(e)=>{ if(confirm('Görev silinsin mi?')) personelDeleteDoc('tasks',t.id).then(()=>showToast('✅ Silindi.')); },'#fef2f2','#dc2626','6px 10px',{fontSize:'12px',border:'1px solid #fecaca',flexShrink:'0',marginTop:'4px'}):h('span')
+    canDel?btn('🗑️',(e)=>{ if(e&&e.stopPropagation) e.stopPropagation(); softDeleteTask(t.id); },'#fef2f2','#dc2626','6px 10px',{fontSize:'12px',border:'1px solid #fecaca',flexShrink:'0',marginTop:'4px'}):h('span')
   );
 }
 
@@ -14773,7 +14887,8 @@ function _renderInner() {
     loadUsers(), loadTargets(), loadActiveFiscalYear(), loadPrimLedger(), loadStrategy(), loadEvalConfig(), loadApiKey()
   ]);
   state.users = users;
-  state.targetsByYear = targetsByYear;                 // { '2026': {...}, ... } yıl bazlı
+  state.targetsByYear = _tgtFromStore(targetsByYear, users);   // { '2026': {...}, ... } yıl bazlı; depoda e-posta → bellekte güncel ad
+  state._targetsRaw = targetsByYear;                   // yönetici girişinde ad → e-posta taşıması için (targetsEmailBackfill)
   state.activeFiscalYear = activeFY;                   // GLOBAL aktif mali yıl (settings, 1 Ocak otomatik ilerler)
   state.fiscalYear = state.activeFiscalYear;           // eski okuyucularla uyum (mercek = aktif yıl)
   state.targets = targetsForYear(state.fiscalYear);    // seçili yılın hedef işaretçisi (mevcut okuyucular bozulmaz)
@@ -15304,6 +15419,7 @@ function checkAllNotifications() {
   monthlyAccountingSync();
   evalManagerScoreSync();
   evalEmailBackfill();
+  targetsEmailBackfill(state._targetsRaw);
   evalPerfBandSync();
   projectMonthlySync();
   projectScheduleSync();

@@ -178,7 +178,7 @@
 ### Teknik / Tasarım
 - [ ] Teklif Programı "Hazırla" düzeltmesi (Limak ATY teklifi) **kullanıcı tarafından test edilmedi** (7 Aralık)
 - [ ] 7 Aralık CRM form değişiklikleri (eksik alan uyarısı, Satış Türü kilidi, Bakım Teklifi İste) tarayıcıda **elle test edilmedi**
-- [ ] Servis Talepleri satırındaki "Dead Line" sütun başlığı listede hâlâ eski adla duruyor (formda "Son Gönderim Tarihi")
+- [x] Servis Talepleri listesindeki "Dead Line" sütun başlığı → "Son Gönderim Tarihi" (9 Aralık, canlı — `91ead13`)
 - [ ] PDF indirme canlı tarayıcıda kullanıcı tarafından **henüz teyit edilmedi** (html2canvas + jsPDF, cdnjs)
 - [ ] Dinî bayram tarihleri **2028+** için tanımlı değil (iş programı tatilleri — özel tatil ekle kullanılır)
 - [ ] Canlı veritabanındaki **eski görevler** (Sipariş formu / Mobilizasyon / İSG) elle silinebilir
@@ -191,7 +191,9 @@
 - [ ] **The Bodrum Edition Hotel** bakım kaydı: müşteri/sistem/vade yok
 - [ ] Bakım programı **en fazla 12 ay** üretir; 2+ yıllık sözleşmelerde yıl sonunda "Programı Yenile" kullanılmalı
 - [ ] **TİCARİ CRM & TEKLİF** A-PRO `default-org` anahtarı kullanıyor mu? (anahtar dönüşü bozabilir)
-- [ ] Görev **silme logu** yok (kim/ne zaman sildi) + Firestore kuralı herkese silme izni veriyor
+- [x] Görev **yumuşak silme** (9 Aralık): elle silme → `softDeleteTask` (`deletedAt/deletedBy/deletedByEmail/deletedAtTs/deleteReason`, sebep zorunlu); yönetici "Silinenler"de görür, 30 gün geri yükler, sonra otomatik kalıcı silinir. Personel vadesi geçmiş kendi görevini silemez (`canDeleteTask`). Silinen otomatik görev (aynı `dedupeKey`) yeniden doğmaz. Sistem temizlikleri (bağlı kayıt silinince otomatik görevler, sevk talebi iptali) kalıcı silmeye devam eder.
+- [ ] **firestore.rules (görev yumuşak silme: `taskDelMarkOk`, kalıcı silme yalnız yönetici/otomatik görev) Console'da YAYINLANMADI** — yayınlanmazsa eski geniş silme izni sürer (uygulama yine çalışır).
+- [x] **Hedefler e-posta anahtarlı** (9 Aralık): `settings/targets` depoda e-posta; bellekte güncel ada çevrilir (`_tgtFromStore`/`_tgtToStore`), ekran okuyucuları değişmedi. Yönetici girişinde eski ad anahtarları tek sefer taşınır (`targetsEmailBackfill`). Eşleşmeyen ad anahtarı olduğu gibi korunur.
 
 ### Performans/Prim (Onay Bekleyen)
 - [x] **Stok departmanı** oluşturuldu; Emrah TOPTAŞ departmanı CRM'den güncellendi (25 Kasım)
@@ -229,7 +231,7 @@
     - Son Gönderim Tarihi formda zaten zorunluydu (taslak); otomatik açılan taleplerde boşsa ölçüm talep+7 gün sayar.
     - **İSG kapatma (karar A, 9 Aralık):** proje → Saha Raporu → "🦺 İSG Uygunsuzlukları": saha sorumlusu notla kapatır (`frIsgClose`, `safetyClosures.iN` + `safetyLastClosure`, sunucu saati `atTs`); yönetici geri alır (`frIsgReopen`). Kural `frClosureOk`: yalnız yeni kapatma eklenir, başka alan değişmez, kapatan = saha sorumlusu. Puan: rapor tarihinden ≤7 gün içinde kaydedilen kapatma; açık ve 7 günü dolmamış olan hesaba girmez. Fotoğraf eki YOK (yalnız not).
     - **firestore.rules (personEmail okuma + frClosureOk) Console'da YAYINLANDI (9 Aralık 13:05; 159. satırda frClosureOk doğrulandı).** Yayınlanmazsa ad değişen çalışan Performansım'da kaydını göremez (ad eşleşmesi çalışmaya devam eder).
-    - Hedefler (reps/serviceReps/profitReps/activityReps) hâlâ AD anahtarlı — ad değişirse hedef yeniden girilmeli.
+    - Hedefler (reps/serviceReps/profitReps/activityReps) artık E-POSTA anahtarlı (9 Aralık) — ad değişse de hedef korunur.
   - **(3) FAZ 3 (9 Aralık, CRM + Teklif Programı):** kullanıcı kararları: bütçe = teklif net maliyeti vs (onaylı sevk stok maliyeti + saha raporu "Harcama"); sevk süresi = yeni SEVK TALEBİ (istenen gün); revizyon nedeni = açan seçer, yönetici düzeltir; nedenler 4'e indirildi (Müşteri talebi [kapsam dahil] / Fiyat-kur / İç hata / Diğer) — puanı yalnız İç hata düşürür.
     - TP: `QuotationRevision.revisionReason*` + `StockShipmentRequest` (migration `20261209120000_revision_reason_shipment_request`); Revize Et → neden penceresi (zorunlu), Revizyon Geçmişi'nde neden rozeti + yönetici "Nedeni düzelt" (PATCH); `/api/v1/crm/shipment-request` (GET/POST/PATCH), `/api/v1/stock/shipment-requests` (depo sevk ekranında "Açık sevk talepleri"), sevk hazırlanınca en eski açık talep karşılanır (iptal edilen sevk talebi yeniden açar); `/api/v1/crm/perf-kpi?year=`.
     - CRM: `loadPerfKpi`/`perfKpiFor` (yıl bazında; yüklenemezse kriter null + `kpiMissing` → prim kaydı kapalı) · `termin_uyum`/`km_tasi` = `_ipScheduleScore` (İLK PROGRAM temel; süren proje SPI, kapanan proje plan süre ÷ gerçek süre) · `proje_butce` 2027 · `teknik_dogruluk` = 1 − İç hata ÷ teklif · stok: `sayim_dogruluk` (birebir satır oranı), `sevk_sure` (istenen güne kadar hazırlanan), `mal_kabul` (geliş + 2 gün içinde kayıt) — depo bölümü ortak ölçüsü · Proje → Formlar → "📦 Sevk Talepleri" (talep + depoya görev; hazırlanınca görev kendiliğinden kapanır).
