@@ -186,6 +186,7 @@
 - [ ] TP `/api/version` endpoint eklenmedi (onay bekleniyor; `gh` ile doğrulanıyor)
 
 ### Kayıt / Veri
+- [ ] **RİVULİS SULAMA SİSTEMLERİ** (KAZANILDI) fırsatı Teklif Programı'nda bulunmayan teklife bağlı (`cmue2movv…`) → kullanıcı kararı (9 Ara): yeni teklif oluşturulacak; oluşturulup onaylanınca proje bütçesi / sevk talebi çalışır. (TP'deki A-Pro-T-26-0080 "Burdur fabrika depo" ayrı bir teklif — SENT.)
 - [ ] **Vitra Karo Eczacıbaşı** (vade 03.03.2026, ~258 gün gecikmiş) gerçek durumu netleştirilecek
 - [ ] **The Bodrum Edition Hotel** bakım kaydı: müşteri/sistem/vade yok
 - [ ] Bakım programı **en fazla 12 ay** üretir; 2+ yıllık sözleşmelerde yıl sonunda "Programı Yenile" kullanılmalı
