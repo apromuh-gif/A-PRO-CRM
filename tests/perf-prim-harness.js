@@ -71,10 +71,10 @@ function fixture(Y){
   const users=[U('S1','satis',{primBaseByYear:{[Y]:3000}}),U('S2','satis',{evalNA:{[Y]:NA}}),U('H1','saha'),U('T1','teknik'),U('P1','proje'),U('M1','muhasebe'),U('D1','stok')];
   const tg={company:1000000,serviceCompany:0,reps:{[N.S1]:120000,[N.S2]:50000,[N.P1]:280000},serviceReps:{[N.T1]:60000},profitReps:{[N.S1]:20},activityReps:{[N.S1]:2}};
   const kpi={revisions:{[N.P1]:{quotations:4,revisions:3,icHata:1,unknown:0}},
-    stock:{counts:[{approvedAt:d('05-10')+'T10:00:00.000Z',lines:10,exact:8}],
+    stock:{counts:[{approvedAt:d('05-10')+'T10:00:00.000Z',lines:10,exact:8,by:E('D1')},{approvedAt:d('06-10')+'T10:00:00.000Z',lines:10,exact:0,by:'baska@test.local'}],
       requests:[{needBy:d('04-10'),fulfilledAt:d('04-09')+'T10:00:00.000Z',status:'FULFILLED'},{needBy:d('05-10'),fulfilledAt:d('05-12')+'T10:00:00.000Z',status:'FULFILLED'},
         {needBy:d('06-01'),status:'OPEN'},{needBy:d('12-31'),status:'OPEN'},{needBy:d('03-01'),status:'CANCELLED'}],
-      receipts:[{receiptDate:d('02-01')+'T00:00:00.000Z',createdAt:d('02-02')+'T10:00:00.000Z'},{receiptDate:d('03-01')+'T00:00:00.000Z',createdAt:d('03-05')+'T10:00:00.000Z'}]},
+      receipts:[{receiptDate:d('02-01')+'T00:00:00.000Z',createdAt:d('02-02')+'T10:00:00.000Z',by:E('D1')},{receiptDate:d('03-01')+'T00:00:00.000Z',createdAt:d('03-05')+'T10:00:00.000Z',by:E('D1')},{receiptDate:d('04-01')+'T00:00:00.000Z',createdAt:d('04-20')+'T10:00:00.000Z',by:'baska@test.local'}]},
     projects:{QH:{plannedCostEur:10000,shippedCostEur:10000}}};
   const cfg={}; Object.keys(DEFAULT_EVAL_CONFIG).forEach(k=>cfg[k]=Object.assign({},DEFAULT_EVAL_CONFIG[k],{threshold:0.5,primBase:2000,overCap:1.5,overAccel:1}));
   return {users,tasks,opportunities:opps,proposals:props,services,maintenances:mts,visits,appointments:appts,fieldReports:frs,evaluations:evals,

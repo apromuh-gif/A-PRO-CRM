@@ -9342,6 +9342,11 @@ function _teklifKatkiWonYtd(name, period){
 //  • Karlılık: YTD kümülatif blended marj ÷ hedef marj (zaman-bağımsız oran).
 //  • Operasyonel kriterler: YTD penceresinde oran (tek ay değil — kümülatif istikrar).
 // NOT: Prim TUTARI bu oranı DEĞİL, yıllık kümülatif kazanımı kullanır (personelAnnualRatio + personelPrim).
+// 9 Ara 2026 — kişiye göre stok ölçümü: Teklif Programı kaydı GİRENİN e-postası (by) bu kişininki mi?
+function _pIsMine(by, name){
+  const u=(state.users||[]).find(x=>x.displayName===name); const em=String((u&&u.email)||'').toLowerCase();
+  return !!em && String(by||'').toLowerCase()===em;
+}
 function personelAutoMetric(kod, name, period, dept){
   const ytd = s=>_pYtdInPeriod(s,period);              // yıl başından döneme kümülatif pencere
   const mNum = _monthNum(period)||1;
@@ -9531,7 +9536,8 @@ function personelAutoMetric(kod, name, period, dept){
       // Faz 3: onaylı sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç). Depo bölümü ortak ölçüsü.
       const K=perfKpiFor(_periodYear(period)); if(!K) return null;
       const endS=_pEndISO(period); let ln=0, ex=0;
-      ((K.stock||{}).counts||[]).forEach(c=>{ if(c.approvedAt && _ymd(new Date(c.approvedAt))<=endS){ ln+=Number(c.lines)||0; ex+=Number(c.exact)||0; } });
+      // 9 Ara 2026: yalnız bu kişinin oluşturduğu sayımlar (başkasının — örn. yöneticinin deneme — sayımı sayılmaz).
+      ((K.stock||{}).counts||[]).forEach(c=>{ if(c.approvedAt && _ymd(new Date(c.approvedAt))<=endS && _pIsMine(c.by, name)){ ln+=Number(c.lines)||0; ex+=Number(c.exact)||0; } });
       return ln ? ex/ln : null;
     }
     case 'sevk_sure': {
@@ -9552,6 +9558,7 @@ function personelAutoMetric(kod, name, period, dept){
       const endK=_pEndISO(period); let tot=0, ok=0;
       ((K.stock||{}).receipts||[]).forEach(r=>{
         if(!r.receiptDate || !r.createdAt) return;
+        if(!_pIsMine(r.by, name)) return;   // 9 Ara 2026: yalnız bu kişinin girdiği mal kabuller
         const rd=_ymd(new Date(r.receiptDate)); if(rd>endK) return;
         tot++;
         const lag=(_toDate(_ymd(new Date(r.createdAt)))-_toDate(rd))/864e5;
@@ -9828,9 +9835,9 @@ const CRIT_METRIC_NOTE = {
   isg_disiplin:   'Bildirilen İSG uygunsuzluklarının rapor tarihinden itibaren 7 gün içinde kapatılma oranı (saha sorumlusu proje → Saha Raporu → İSG Uygunsuzlukları\'ndan notla kapatır; tarih kayıt günüdür). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
   termin_uyum:    'İş Programı İLK PROGRAMINA göre termin: süren projede gerçek ilerleme ÷ planlanan ilerleme, kapanan projede planlanan süre ÷ gerçekleşen süre (en çok %100).',
   yasal_takvim:   'Beyanname / vergi / rapor takvimi görevlerinin vadesinde kapatılma oranı.',
-  sayim_dogruluk: 'Teklif Programı onaylı sayımlarında sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç).',
+  sayim_dogruluk: 'Kişinin oluşturduğu, Teklif Programı\'nda onaylanan sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç).',
   sevk_sure:      'Saha sorumlusunun açtığı sevk taleplerinden istenen tarihe kadar hazırlananların oranı (tarihi geçmiş açık talep = geç).',
-  mal_kabul:      'Mal kabul kaydının malın geliş tarihinden en geç 2 gün içinde girilme oranı (Teklif Programı).',
+  mal_kabul:      'Kişinin girdiği mal kabul kayıtlarından malın geliş tarihinden en geç 2 gün içinde girilenlerin oranı (Teklif Programı).',
 };
 // Yeni yapıda (EVAL_NEW_FROM_YEAR+) aynı kodu taşıyan ama ölçümü değişen kriterlerin notu (yıl bazlı).
 const CRIT_METRIC_NOTE_2027 = {
@@ -9878,9 +9885,9 @@ const GAP_INFO = {
   faturalama:     {kim:'Y', go:'gorevler',      neden:'Başlığında "Fatura" geçen görev yok.', yap:'Fatura işini görev olarak açın (müşteri onayı / hakedişte otomatik açılır).'},
   siparis_takip:  {kim:'Y', go:'gorevler',      neden:'Başlığında "Sipariş" geçen görev yok.', yap:'Sipariş onay / PO işini görev olarak açın.'},
   yasal_takvim:   {kim:'Y', go:'gorevler',      neden:'Vergi / beyanname takvimi görevi yok.', yap:'Vergi takvimi görevlerini oluşturup kişiye atayın.'},
-  sayim_dogruluk: {kim:'TP',                     neden:'Teklif Programı\'nda bu yıl onaylı sayım yok (açılış sayımı hariç).', yap:'Teklif Programı → Stok → Sayım yapıp onaylatın.'},
+  sayim_dogruluk: {kim:'P',                      neden:'Bu yıl SENİN oluşturduğun onaylı sayım yok (açılış sayımı hariç).', yap:'Teklif Programı → Stok → Sayım: ayda en az bir sayım yapıp onaylatın (onayı başka biri verir).'},
   sevk_sure:      {kim:'TP',                     neden:'Saha sorumlusunun açtığı, tarihi gelmiş sevk talebi yok.', yap:'Saha sorumlusu Proje → "+ Sevk talebi aç"; depo Teklif Programı\'nda sevki hazırlar.'},
-  mal_kabul:      {kim:'TP',                     neden:'Teklif Programı\'nda bu yıl mal kabul kaydı yok.', yap:'Mal gelince Teklif Programı → Stok → Mal kabul girin.'},
+  mal_kabul:      {kim:'P',                      neden:'Bu yıl SENİN girdiğin mal kabul kaydı yok.', yap:'Mal geldiğinde en geç 2 gün içinde Teklif Programı → Stok → Mal kabul girin.'},
   yonetici:       {kim:'Y', go:'eval',          neden:'Yönetici Puanı (1–5) hiç girilmemiş.', yap:'Personel → Performans → kişinin kartında Yönetici Puanı seçin.'},
 };
 const GAP_KIM = { P:'Personel', Y:'Yönetici', TP:'Teklif Programı' };
@@ -14174,6 +14181,14 @@ function renderPerfMe(){
   const acts = [];
   overdue.slice(0,5).forEach(t=>acts.push(act('⏰','Vadesi geçti: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — bugün kapatırsan görev disiplinin korunur.', 'Gecikmiş', '#dc2626', ()=>openTaskModal(t.id))));
   isgOpen.sort((a,b)=>a.left-b.left).slice(0,5).forEach(x=>acts.push(act('🦺','İSG uygunsuzluğunu kapat: '+String(x.inc.desc||x.inc.text||'uygunsuzluk').slice(0,60), x.o.title+' · rapor '+_toTR(x.f.reportDate)+(x.left>=0?' — '+x.left+' gün içinde kapatırsan İSG disiplinine tam puan.':' — 7 gün doldu, yine de kapat.'), x.left>=0?(x.left+' gün kaldı'):'Süre doldu', x.left>=0?'#d97706':'#dc2626', ()=>gapGo({go:'projeler'}, me))));
+  // Depo: açık sevk talepleri (istenen güne göre) — Sevk hazırlama süresi
+  if(me.department==='stok'){
+    const KBs=perfKpiFor(fy);
+    ((KBs&&KBs.stock&&KBs.stock.requests)||[]).filter(r=>r.status==='OPEN' && r.needBy).sort((a,b)=>String(a.needBy).localeCompare(String(b.needBy))).slice(0,6).forEach(r=>{
+      const late=r.needBy<tdy;
+      acts.push(act('📦', 'Sevk talebini hazırla — istenen '+_toTR(r.needBy), 'Teklif Programı → Stok → Sevk ekranında hazırlayın'+(late?' — istenen tarih GEÇTİ, puanı düşürüyor.':' — istenen tarihe kadar hazırlarsan tam puan.'), late?'Gecikmiş':'Açık', late?'#dc2626':'#d97706', null));
+    });
+  }
   mine.forEach(g=>acts.push(act('🎯', g.label+' — veriyi aç', g.yap, '+%'+Math.round(g.weight*100)+' ağırlık', '#2563eb', g.go&&g.go!=='eval'&&g.go!=='targets'?()=>gapGo(g, me):null, g.projects)));
   soon.slice(0,5).forEach(t=>acts.push(act('📅','Bu hafta: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — vadesinde kapat, puanın korunsun.', 'Bu hafta', '#d97706', ()=>openTaskModal(t.id))));
   const actsCard = h('div',{style:{marginBottom:'12px'}},
