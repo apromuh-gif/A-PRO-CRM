@@ -69,7 +69,7 @@ function fixture(Y){
   const NA={}; ['karlilik','sirket_hedef','teklif_takip','aktivite','gorev','gorev_dogruluk','hedefe_yonelim','gorev_disiplin'].forEach(k=>NA[k]={reason:'test',by:'test'});
   const U=(k,dept,x)=>Object.assign({displayName:N[k],email:E(k),department:dept,active:true},x||{});
   const users=[U('S1','satis',{primBaseByYear:{[Y]:3000}}),U('S2','satis',{evalNA:{[Y]:NA}}),U('H1','saha'),U('T1','teknik'),U('P1','proje'),U('M1','muhasebe'),U('D1','stok')];
-  const tg={company:1000000,serviceCompany:0,reps:{[N.S1]:120000,[N.S2]:50000,[N.P1]:(Y>=2027?280000:120000)},serviceReps:{[N.T1]:60000},profitReps:{[N.S1]:20},activityReps:{[N.S1]:2}};
+  const tg={company:1000000,serviceCompany:0,reps:{[N.S1]:120000,[N.S2]:50000,[N.P1]:280000},serviceReps:{[N.T1]:60000},profitReps:{[N.S1]:20},activityReps:{[N.S1]:2}};
   const kpi={revisions:{[N.P1]:{quotations:4,revisions:3,icHata:1,unknown:0}},
     stock:{counts:[{approvedAt:d('05-10')+'T10:00:00.000Z',lines:10,exact:8}],
       requests:[{needBy:d('04-10'),fulfilledAt:d('04-09')+'T10:00:00.000Z',status:'FULFILLED'},{needBy:d('05-10'),fulfilledAt:d('05-12')+'T10:00:00.000Z',status:'FULFILLED'},
