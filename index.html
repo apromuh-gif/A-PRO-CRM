@@ -267,8 +267,8 @@ const EVAL_CRITERIA_2027 = {
     {kod:'yonetici',       label:'Kalite / müşteri / ekip uyumu (Yönetici Puanı)',auto:false,weight:0.10},
   ],
   saha: [
-    {kod:'termin_uyum',    label:'Termin uyumu',                      auto:true,  weight:0.20, phase3:true},
-    {kod:'proje_butce',    label:'Proje bütçe hedefi',                auto:true,  weight:0.25, phase3:true},
+    {kod:'termin_uyum',    label:'Termin uyumu',                      auto:true,  weight:0.20},
+    {kod:'proje_butce',    label:'Proje bütçe hedefi',                auto:true,  weight:0.25},
     {kod:'isg_disiplin',   label:'İSG disiplini',                     auto:true,  weight:0.10},
     {kod:'iscilik_kalite', label:'İşçilik kalitesi',                  auto:true,  weight:0.15, phase3:true},
     {kod:'saha_rapor',     label:'Saha raporu disiplini',             auto:true,  weight:0.05},
@@ -287,9 +287,9 @@ const EVAL_CRITERIA_2027 = {
   ],
   proje: [
     {kod:'teklif_katki',   label:'Teklif katkısı (hazırladığı tekliflerin kazanılan cirosu)',auto:true,weight:0.20},
-    {kod:'km_tasi',        label:'Kilometre taşı zamanında',          auto:true,  weight:0.20, phase3:true},
+    {kod:'km_tasi',        label:'Kilometre taşı zamanında',          auto:true,  weight:0.20},
     {kod:'kesif_sure',     label:'Keşif/teklif hazırlama süresi',     auto:true,  weight:0.15},
-    {kod:'teknik_dogruluk',label:'Teknik doğruluk / revizyon',        auto:false, weight:0.25, phase3:true},
+    {kod:'teknik_dogruluk',label:'Teknik doğruluk / revizyon',        auto:true,  weight:0.25},
     {kod:'gorev_disiplin', label:'Görev disiplini',                   auto:true,  weight:0.10, sub:{tam:0.4,zam:0.4,dog:0.2}},
     {kod:'yonetici',       label:'Kalite / müşteri / ekip uyumu (Yönetici Puanı)',auto:false,weight:0.10},
   ],
@@ -303,9 +303,9 @@ const EVAL_CRITERIA_2027 = {
     {kod:'yonetici',       label:'Kalite / iç-dış ilişki / ekip uyumu (Yönetici Puanı)',auto:false,weight:0.15},
   ],
   stok: [
-    {kod:'sayim_dogruluk', label:'Sayım doğruluğu',                   auto:false, weight:0.25, phase3:true},
-    {kod:'sevk_sure',      label:'Sevk hazırlama süresi',             auto:false, weight:0.20, phase3:true},
-    {kod:'mal_kabul',      label:'Mal kabul zamanında kayıt',         auto:false, weight:0.10, phase3:true},
+    {kod:'sayim_dogruluk', label:'Sayım doğruluğu',                   auto:true,  weight:0.25},
+    {kod:'sevk_sure',      label:'Sevk hazırlama süresi',             auto:true,  weight:0.20},
+    {kod:'mal_kabul',      label:'Mal kabul zamanında kayıt',         auto:true,  weight:0.10},
     {kod:'depo_duzen',     label:'Depo düzeni',                       auto:false, weight:0.10},
     {kod:'gorev_disiplin', label:'Görev disiplini',                   auto:true,  weight:0.10, sub:{tam:0.4,zam:0.4,dog:0.2}},
     {kod:'evrak_duzen',    label:'Evrak & arşiv düzeni',              auto:false, weight:0.05},
@@ -1691,6 +1691,78 @@ async function loadProfitActuals() {
     return (data.marginByRep && typeof data.marginByRep==='object') ? data.marginByRep : {};
   } catch(e) { return {}; }
   finally { if(state.profitStatus!=='ok') state.profitStatus = 'fail'; }   // prim kaydı bu bayrağa bakar (kâr verisi yoksa kayıt kapalı)
+}
+// ═══ FAZ 3 (9 Ara 2026) — Teklif Programı'na bağlı 2027 ölçümleri ═══
+// /api/v1/crm/perf-kpi?year=YYYY: revizyon nedenleri (Teknik doğruluk), stok sayım/mal kabul/sevk talebi, proje maliyetleri (Proje bütçesi).
+// Yıl başına bir kez yüklenir. Yüklenemezse ilgili kriterler null döner VE prim kaydı kapalıdır (kpiMissing) — sessizce 0/eksik sayılmaz.
+const PERF_KPI_KODS = ['proje_butce','teknik_dogruluk','sayim_dogruluk','sevk_sure','mal_kabul'];
+async function loadPerfKpi(year){
+  state.perfKpi = state.perfKpi || {}; state.perfKpiStatus = state.perfKpiStatus || {};
+  state.perfKpiStatus[year] = 'loading';
+  try{
+    const _ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const _to = _ac ? setTimeout(() => { try { _ac.abort(); } catch (_) {} }, 15000) : null;
+    let res;
+    try { res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/perf-kpi?year=${year}`, { signal: _ac ? _ac.signal : undefined }); }
+    finally { if (_to) clearTimeout(_to); }
+    const body = res.ok ? await res.json().catch(()=>null) : null;
+    if(body && body.data){ state.perfKpi[year] = body.data; state.perfKpiStatus[year] = 'ok'; return body.data; }
+  }catch(e){}
+  state.perfKpiStatus[year] = 'fail';
+  return null;
+}
+// Veri hazırsa döner; yoksa (ilk çağrıda) yüklemeyi başlatır ve null döner. Yükleme bitince açık pencere yoksa ekran yenilenir.
+function perfKpiFor(year){
+  const st = (state.perfKpiStatus||{})[year];
+  if(st==='ok') return state.perfKpi[year];
+  if(!st) loadPerfKpi(year).then(function(){ if(!state.modal) render(); });
+  return null;
+}
+// Dönemin ölçüm sonu: ayın son günü (bugünü geçmez).
+function _pEndISO(period){
+  const y=_periodYear(period), m=_monthNum(period)||12;
+  const e=_ymd(new Date(y,m,0));
+  return e<today()?e:today();
+}
+// İş Programı termin skoru (0..1). TEMEL = İLK PROGRAM (Rev 0) anlık görüntüsü — sonraki revizyonlar gecikmeyi silmez.
+//  • Kapanmış proje: planlanan süre ÷ gerçekleşen süre (erken/zamanında = 1).
+//  • Süren proje: son revizyonun fiziksel ilerlemesi ÷ temel programa göre o tarihte olması gereken ilerleme (SPI, en çok 1).
+//    Plan ilerlemesi = boyalı hafta hücrelerinin o tarihe kadar geçen payı (gün oranlı). Plan %5'in altındaysa henüz ölçülmez.
+function _ipScheduleScore(o, endIso){
+  const l=ipList(o); if(!l.length) return null;
+  const base=l[0].plan; if(!base || !Array.isArray(base.rows) || !base.start || !base.end) return null;
+  const bs=_toDate(String(base.start).slice(0,10)), be=_toDate(String(base.end).slice(0,10));
+  if(!bs || !be || be<=bs) return null;
+  if(o.execClosedAt && String(o.execClosedAt).slice(0,10)<=endIso){
+    const ce=_toDate(String(o.execClosedAt).slice(0,10)); if(!ce) return null;
+    const pd=Math.max(1,(be-bs)/864e5), ad=Math.max(1,(ce-bs)/864e5);
+    return Math.min(1, pd/ad);
+  }
+  const revs=l.filter(function(r){ return String(r.date||'').slice(0,10)<=endIso; });
+  if(!revs.length) return null;
+  const last=revs[revs.length-1], d=_toDate(String(last.date).slice(0,10));
+  const weeks=ipWeeks(base); if(!weeks.length || !d) return null;
+  let total=0, done=0;
+  base.rows.forEach(function(r){
+    ipRowWeeks(base, weeks, r).forEach(function(i){
+      const w=weeks[i]; total++;
+      if(d>=w.b) done+=1;
+      else if(d>=w.a) done+=Math.min(1,((d-w.a)/864e5+1)/(((w.b-w.a)/864e5)+1));
+    });
+  });
+  if(!total) return null;
+  const planned=done/total;
+  if(planned<0.05) return null;
+  return Math.min(1, (Number(last.progress)||0)/100/planned);
+}
+function _projInFy(o, fy){
+  const sy = Number(String(o.execStartedAt||o.wonAt||o.createdAt||'').slice(0,4))||0;
+  const cy = o.execClosedAt ? (Number(String(o.execClosedAt).slice(0,4))||0) : 0;
+  return (!sy || sy<=fy) && (!cy || cy>=fy);
+}
+function _avgScores(projs, fn){
+  let t=0,n=0; projs.forEach(function(p){ const v=fn(p); if(v!=null && isFinite(v)){ t+=v; n++; } });
+  return n ? t/n : null;
 }
 // Servis (A-Pro-BT) tekliflerinin AYRI karlılığı: aktif mali yıl içindeki onaylı servis tekliflerinin temsilci bazında ciro/kâr/marjı (Teklif Programı).
 function svcProfitBlock(){
@@ -8142,6 +8214,98 @@ function frListBlock(opts){
     rows.length?h('div',{},...rows):h('div',{style:{fontSize:'12px',color:'#94a3b8'}},'Henüz saha raporu yok.'),
     frIsgBlock(list));
 }
+// ═══ SEVK TALEBİ (9 Ara 2026 — Faz 3, "Sevk hazırlama süresi" kriteri) ═══
+// Saha sorumlusu projeye "malzeme şu tarihte sahada olsun" talebi açar → Teklif Programı'na yazılır (stok sevk ekranında görünür)
+// + depoya (Stok-Sevkiyat) istenen tarihe vadeli görev açılır. Depo sevk hazırlayınca en eski açık talep kendiliğinden karşılanır.
+const SR_STATUS = { OPEN:['Açık','#b45309','#fffbeb'], FULFILLED:['Hazırlandı','#166534','#f0fdf4'], CANCELLED:['İptal','#64748b','#f1f5f9'] };
+async function shipReqLoad(oppId){
+  state.shipReqs = state.shipReqs || {};
+  state.shipReqs[oppId] = { loading:true, rows:(state.shipReqs[oppId]&&state.shipReqs[oppId].rows)||[] };
+  try{
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/shipment-request?opp=${encodeURIComponent(oppId)}`);
+    const body = await res.json().catch(()=>null);
+    state.shipReqs[oppId] = res.ok && body && Array.isArray(body.data) ? { rows:body.data } : { rows:[], error:(body&&body.error&&body.error.message)||('HTTP '+res.status) };
+  }catch(e){ state.shipReqs[oppId] = { rows:[], error:(e&&e.message)||'bağlantı hatası' }; }
+  // Hazırlanan talebin depo görevi kendiliğinden tamamlanır (sevk Teklif Programı'nda hazırlandı).
+  ((state.shipReqs[oppId]||{}).rows||[]).filter(function(r){ return r.status==='FULFILLED'; }).forEach(function(r){
+    const t=(state.tasks||[]).map(normTask).find(function(x){ return x.dedupeKey==='sevk_talebi_'+r.id && !taskIsClosed(x); });
+    if(t) personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:today(), ...stamp() })).catch(function(){});
+  });
+  if(!state.modal) render();
+}
+function shipReqBlock(o, closed){
+  if(!o || o.salesType==='servis' || o.salesType==='bakim') return h('span');
+  const meEmail=((state.currentUser&&state.currentUser.email)||'').toLowerCase();
+  const isAdm=!!(state.currentUser&&state.currentUser.isAdmin);
+  const st=(state.shipReqs||{})[o.id];
+  if(!st && !state.testMode && !state.sandbox) shipReqLoad(o.id);
+  const rows=(st&&st.rows)||[];
+  const list=rows.map(function(r){
+    const s=SR_STATUS[r.status]||[r.status,'#334155','#fff'];
+    const late=r.status==='OPEN' && r.needBy<today();
+    return h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap',padding:'6px 9px',border:'1px solid #e2e8f0',borderRadius:'8px',marginBottom:'6px',background:'#fff',fontSize:'12.5px'}},
+      h('span',{style:{fontWeight:'800',color:'#0f1f35'}},'İstenen: '+_toTR(r.needBy)),
+      h('span',{style:{background:s[2],color:s[1],borderRadius:'20px',padding:'2px 9px',fontSize:'11px',fontWeight:'800'}},s[0]+(r.status==='FULFILLED'&&r.fulfilledAt?(' · '+_toTR(_ymd(new Date(r.fulfilledAt)))):'')),
+      late?h('span',{style:{color:'#dc2626',fontWeight:'800',fontSize:'11px'}},'istenen tarih geçti'):h('span'),
+      h('span',{style:{color:'#64748b',flex:'1'}},(r.requestedByName||r.requestedByEmail||'')+(r.note?(' — '+r.note):'')),
+      (r.status==='OPEN' && (isAdm || (meEmail && r.requestedByEmail===meEmail)))
+        ? btn('İptal',function(){ shipReqCancel(o.id, r.id); },'#fef2f2','#dc2626','4px 10px',{fontSize:'11px',border:'1px solid #fecaca'}) : h('span'));
+  });
+  return h('div',{style:{marginTop:'12px',paddingTop:'12px',borderTop:'1px solid #e2e8f0'}},
+    h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'6px'}},
+      h('div',{style:{fontWeight:'800',fontSize:'14px',flex:'1',color:'#0f1f35'}},'📦 Sevk Talepleri'),
+      closed ? h('span') : btn('+ Sevk talebi aç',function(){ setState({modal:{type:'shipreq', item:{ oppId:o.id, oppTitle:o.title||'Proje', needBy:_addDays(today(),3), note:'' }}}); },'#1e3a5f','#fff','6px 13px',{fontSize:'12px'})),
+    h('div',{style:{fontSize:'11px',color:'#64748b',marginBottom:'6px'}},'Malzemenin sahada olması gereken günü bildirin; depo bu tarihe kadar sevki hazırlar (Stok-Sevkiyat performansı bu tarihe göre ölçülür).'),
+    st&&st.loading&&!rows.length ? h('div',{style:{fontSize:'12px',color:'#94a3b8'}},'Yükleniyor…')
+      : st&&st.error ? h('div',{style:{fontSize:'12px',color:'#dc2626'}},'Sevk talepleri alınamadı: '+st.error)
+      : rows.length ? h('div',{},...list) : h('div',{style:{fontSize:'12px',color:'#94a3b8'}},'Henüz sevk talebi yok.'));
+}
+function buildShipReqModal(item){
+  const it=state.modal.item;   // girilenler doğrudan modal öğesinde tutulur (doğrulama uyarısı formu sıfırlamaz)
+  const content=h('div',{},
+    h('div',{style:{fontSize:'12.5px',color:'#475569',marginBottom:'10px'}},'Proje: ',h('b',{},it.oppTitle||'')),
+    field('Malzemenin sahada olması gereken gün *', h('input',{type:'date',value:it.needBy||'',min:today(),oninput:function(e){ it.needBy=e.target.value; },style:_clInputStyle()})),
+    field('Not (hangi malzeme / teslim yeri)', h('textarea',{rows:3,maxLength:500,value:it.note||'',oninput:function(e){ it.note=e.target.value; },style:Object.assign(_clInputStyle(),{resize:'vertical'})})),
+    h('div',{style:{display:'flex',justifyContent:'flex-end',gap:'8px',marginTop:'12px'}},
+      btn('Vazgeç',function(){ setState({modal:null}); },'#f1f5f9','#334155','8px 14px'),
+      btn('Talebi gönder',function(){ shipReqSave(it); },'#1e3a5f','#fff','8px 14px')));
+  return modal('📦 Sevk Talebi', content, ()=>setState({modal:null}), '520px');
+}
+async function shipReqSave(it){
+  if(it._busy) return;
+  if(!_isSaneISODate(String(it.needBy||''))){ showToast('⚠️ Malzemenin sahada olması gereken gün girilmelidir.','#d97706'); return; }
+  if(String(it.needBy)<today()){ showToast('⚠️ İstenen gün bugünden önce olamaz.','#d97706'); return; }
+  if(state.testMode||state.sandbox){ showToast('🧪 Deneme/test — sevk talebi gönderilmedi.'); setState({modal:null}); return; }
+  it._busy=true;
+  try{
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/shipment-request`, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ crmOpportunityId:it.oppId, needBy:it.needBy, note:String(it.note||'').trim()||null, requestedByName:(state.currentUser&&state.currentUser.displayName)||null }) });
+    const body = await res.json().catch(()=>null);
+    if(!res.ok){ it._busy=false; showToast('❌ Sevk talebi açılamadı: '+((body&&body.error&&body.error.message)||('HTTP '+res.status)),'#dc2626'); return; }
+    const o=(state.opportunities||[]).find(function(x){ return x.id===it.oppId; });
+    try{
+      await autoCreateTask({ dedupeKey:'sevk_talebi_'+body.data.id, title:'📦 Sevk talebi — '+(it.oppTitle||'Proje')+' (sahada: '+_toTR(it.needBy)+')',
+        desc:'Saha sorumlusu malzemenin '+_toTR(it.needBy)+' tarihinde sahada olmasını istiyor.'+(it.note?(' Not: '+String(it.note).trim()):'')+' Teklif Programı → Stok → Projeler → proje sayfasından sevki hazırlayın; hazırlanınca talep kendiliğinden kapanır.',
+        dept:'stok', context:'idari', linkType:'opportunity', linkId:it.oppId, linkLabel:(o&&o.title)||it.oppTitle||'', dueDate:it.needBy, priority:'yuksek' });
+    }catch(e){ console.warn('[shipReq] görev açılamadı', e); }
+    state.shipReqs=state.shipReqs||{}; const cur=(state.shipReqs[it.oppId]&&state.shipReqs[it.oppId].rows)||[];
+    state.shipReqs[it.oppId]={ rows:[body.data].concat(cur) };
+    setState({modal:null});
+    showToast('✅ Sevk talebi gönderildi; depoya görev açıldı.');
+  }catch(e){ it._busy=false; showToast('❌ Sevk talebi açılamadı: '+((e&&e.message)||e),'#dc2626'); }
+}
+async function shipReqCancel(oppId, id){
+  if(!confirm('Sevk talebi iptal edilsin mi?')) return;
+  try{
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/shipment-request`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id:id, action:'cancel' }) });
+    const body = await res.json().catch(()=>null);
+    if(!res.ok){ showToast('❌ İptal edilemedi: '+((body&&body.error&&body.error.message)||('HTTP '+res.status)),'#dc2626'); return; }
+    const t=(state.tasks||[]).map(normTask).find(function(x){ return x.dedupeKey==='sevk_talebi_'+id && !taskIsClosed(x); });
+    if(t){ try{ await personelDeleteDoc('tasks', t.id); }catch(e){} }
+    shipReqLoad(oppId);
+    showToast('↩ Sevk talebi iptal edildi.');
+  }catch(e){ showToast('❌ İptal edilemedi: '+((e&&e.message)||e),'#dc2626'); }
+}
 // ═══ İSG UYGUNSUZLUK KAPATMA (9 Ara 2026 — kullanıcı kararı A) ═══
 // İmzalı rapordaki uygunsuzluğu projenin SAHA SORUMLUSU (veya yönetici) kapatır. Güvenceler:
 //  • Yalnız safetyClosures[iN] eklenir; imza / iş kalemleri / uygunsuzluk metni kilitli (Firestore kuralı frClosureOk).
@@ -9270,9 +9434,52 @@ function personelAutoMetric(kod, name, period, dept){
       }));
       return tot ? good/tot : 1;
     }
-    case 'termin_uyum':
-      // Faz 3'e kadar GEÇİCİ: proje/saha bağlamlı görevlerin vadesinde kapatılması (Faz 3: İş Programı faz bitişleri ↔ aşama geçişleri).
-      return _pTaskOnTimeBy(name, period, t=>t.context==='proje' || t.context==='saha' || t.linkType==='opportunity');
+    case 'termin_uyum': {
+      // Faz 3 (9 Ara 2026): İş Programı İLK PROGRAMINA göre termin (bkz. _ipScheduleScore). Saha sorumlusunun bu yıl sahada olan projeleri.
+      const endT=_pEndISO(period);
+      const pt=siteOwnedProjects(name,false,period).filter(o=>o.salesType!=='servis' && o.salesType!=='bakim');
+      if(!pt.length) return null;
+      return _avgScores(pt, o=>_ipScheduleScore(o,endT));
+    }
+    case 'teknik_dogruluk': {
+      // Faz 3: bu yıl hazırladığı teklif başına "İç hata" nedenli revizyon (Teklif Programı; hazırlayan seçer, yönetici düzeltir).
+      const K=perfKpiFor(_periodYear(period)); if(!K) return null;
+      const r=(K.revisions||{})[name];
+      if(!r || !r.quotations) return null;
+      return Math.max(0, 1 - (Number(r.icHata)||0)/r.quotations);
+    }
+    case 'sayim_dogruluk': {
+      // Faz 3: onaylı sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç). Depo bölümü ortak ölçüsü.
+      const K=perfKpiFor(_periodYear(period)); if(!K) return null;
+      const endS=_pEndISO(period); let ln=0, ex=0;
+      ((K.stock||{}).counts||[]).forEach(c=>{ if(c.approvedAt && _ymd(new Date(c.approvedAt))<=endS){ ln+=Number(c.lines)||0; ex+=Number(c.exact)||0; } });
+      return ln ? ex/ln : null;
+    }
+    case 'sevk_sure': {
+      // Faz 3: saha sorumlusunun açtığı sevk talebine karşılık sevk İSTENEN TARİHE kadar hazırlandı mı?
+      // Karşılanmamış ve istenen tarihi geçmiş talep = geç. Tarihi gelmemiş açık talep henüz sayılmaz.
+      const K=perfKpiFor(_periodYear(period)); if(!K) return null;
+      const endV=_pEndISO(period); let tot=0, ok=0;
+      ((K.stock||{}).requests||[]).forEach(r=>{
+        if(!r.needBy || r.needBy>endV) return;
+        if(r.fulfilledAt){ tot++; if(_ymd(new Date(r.fulfilledAt))<=r.needBy) ok++; }
+        else if(r.status==='OPEN' && r.needBy<today()) tot++;
+      });
+      return tot ? ok/tot : null;
+    }
+    case 'mal_kabul': {
+      // Faz 3: mal kabul kaydı, malın geliş tarihinden en geç 2 gün içinde sisteme girildi mi?
+      const K=perfKpiFor(_periodYear(period)); if(!K) return null;
+      const endK=_pEndISO(period); let tot=0, ok=0;
+      ((K.stock||{}).receipts||[]).forEach(r=>{
+        if(!r.receiptDate || !r.createdAt) return;
+        const rd=_ymd(new Date(r.receiptDate)); if(rd>endK) return;
+        tot++;
+        const lag=(_toDate(_ymd(new Date(r.createdAt)))-_toDate(rd))/864e5;
+        if(lag<=2) ok++;
+      });
+      return tot ? ok/tot : null;
+    }
     case 'yasal_takvim':
       // Yasal & raporlama takvimi: beyanname/vergi görevleri (dedupeKey tax_ / rapor_) vadesinde kapatma.
       return _pTaskOnTimeBy(name, period, t=>t.dedupeKey && (String(t.dedupeKey).startsWith('tax_') || String(t.dedupeKey).startsWith('rapor_')));
@@ -9287,8 +9494,14 @@ function personelAutoMetric(kod, name, period, dept){
     case 'km_tasi':
     case 'raporlama':
       // 2027+ kilometre taşı: Faz 3'e kadar proje bağlamlı görevlerin vadesinde kapatılması (genel görev havuzu Görev disiplini'nde).
-      if(kod==='km_tasi' && _periodYear(period)>=EVAL_NEW_FROM_YEAR)
-        return _pTaskOnTimeBy(name, period, t=>t.context==='proje' || t.context==='saha' || t.linkType==='opportunity');
+      if(kod==='km_tasi' && _periodYear(period)>=EVAL_NEW_FROM_YEAR){
+        // Faz 3: teklifini HAZIRLADIĞI kazanılmış projelerin İş Programı termin skoru (İlk program temel alınır).
+        const fyK=_periodYear(period), endM=_pEndISO(period);
+        const ids=new Set(P.filter(p=>p.preparedBy===name && p.opportunityId).map(p=>p.opportunityId));
+        const pk=(state.opportunities||[]).filter(o=>ids.has(o.id) && o.stage==='KAZANILDI' && o.salesType!=='servis' && o.salesType!=='bakim' && _projInFy(o,fyK));
+        if(!pk.length) return null;
+        return _avgScores(pk, o=>_ipScheduleScore(o,endM));
+      }
       return personelTaskPunctual(name, period, true);
     // Keşif/teklif hazırlama süresi — bu kişiye ait tekliflerin zamanında (gecikmesiz) hazırlanma oranı
     case 'kesif_sure': {
@@ -9336,6 +9549,18 @@ function personelAutoMetric(kod, name, period, dept){
     case 'proje_butce': {
       var projs2=siteOwnedProjects(name,false,period);   // bütçe proje toplamıdır: projenin tüm raporları sayılır, proje yıl filtresinden geçer
       if(!projs2.length) return null;
+      if(_periodYear(period)>=EVAL_NEW_FROM_YEAR){
+        // Faz 3: planlanan = kazanılan teklifin net alış maliyeti (Teklif Programı); gerçek = onaylı sevklerin stok maliyeti + saha raporu harcamaları (€).
+        // Bütçe içinde = 1; aşımda %100 aşım → 0'a doğru düşer.
+        const KB=perfKpiFor(_periodYear(period)); if(!KB) return null;
+        return _avgScores(projs2, function(p){
+          const k=(KB.projects||{})[p.id]; const planned=k?Number(k.plannedCostEur)||0:0;
+          if(!planned) return null;
+          const spentFr=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam';}).reduce(function(a,r){return a+(Number(r.budgetSpent)||0);},0);
+          const ratio=((Number(k.shippedCostEur)||0)+spentFr)/planned;
+          return ratio<=1?1:Math.max(0,2-ratio);
+        });
+      }
       var scored=0,total2=0;
       projs2.forEach(function(p){
         var planned=Number(p.plannedBudget)||0;
@@ -9532,23 +9757,23 @@ const CRIT_METRIC_NOTE = {
   teklif_katki:   'Hazırladığı tekliflerin bağlı olduğu, kazanılan satış fırsatlarının cirosu (YTD) ÷ yıllık bireysel hedefin geçen aya düşen payı.',
   ilk_cozum:      'Kapanan arızadan sonra 30 gün içinde aynı müşteride yeni arıza açılmadıysa ilk seferde çözülmüş sayılır (30 günü dolmayanlar beklemede).',
   isg_disiplin:   'Bildirilen İSG uygunsuzluklarının rapor tarihinden itibaren 7 gün içinde kapatılma oranı (saha sorumlusu proje → Saha Raporu → İSG Uygunsuzlukları\'ndan notla kapatır; tarih kayıt günüdür). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
-  termin_uyum:    'GEÇİCİ (Faz 3\'e kadar): proje/saha görevlerinin vadesinde kapatılması. Faz 3: İş Programı faz bitişleri ↔ aşama geçişleri.',
+  termin_uyum:    'İş Programı İLK PROGRAMINA göre termin: süren projede gerçek ilerleme ÷ planlanan ilerleme, kapanan projede planlanan süre ÷ gerçekleşen süre (en çok %100).',
   yasal_takvim:   'Beyanname / vergi / rapor takvimi görevlerinin vadesinde kapatılma oranı.',
-  sayim_dogruluk: 'Yönetici elle % girer (Faz 3\'te Teklif Programı sayım farkından otomatik).',
-  sevk_sure:      'Yönetici elle % girer (Faz 3\'te sevk talebi → hazırlandı süresinden otomatik).',
-  mal_kabul:      'Yönetici elle % girer (Faz 3\'te mal kabul kayıt süresinden otomatik).',
+  sayim_dogruluk: 'Teklif Programı onaylı sayımlarında sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç).',
+  sevk_sure:      'Saha sorumlusunun açtığı sevk taleplerinden istenen tarihe kadar hazırlananların oranı (tarihi geçmiş açık talep = geç).',
+  mal_kabul:      'Mal kabul kaydının malın geliş tarihinden en geç 2 gün içinde girilme oranı (Teklif Programı).',
 };
 // 2027+ yapıda aynı kodu taşıyan ama ölçümü değişen kriterlerin notu (yıl bazlı).
 const CRIT_METRIC_NOTE_2027 = {
-  km_tasi:        'GEÇİCİ (Faz 3\'e kadar): proje/saha görevlerinin vadesinde kapatılması. Faz 3: İş Programı uyumu.',
+  km_tasi:        'Teklifini hazırladığı kazanılmış projelerin İş Programı termin skoru (İlk program temel alınır; Termin uyumu ile aynı ölçü).',
   aktivite:       'Puan (ziyaret 1 + randevu 1 + yeni fırsat 2) ÷ (kişinin aylık aktivite hedefi × geçen ay). Hedef Hedefler ekranından; boşsa 20.',
   hedefe_yonelim: 'Fırsat puanı = hedef sektör 0,5 + asgari proje büyüklüğü 0,5; fırsat tutarıyla ağırlıklı ortalama.',
   teklif_takip:   'Teklifi Son Gönderim Tarihinde gönderme oranı (yalnız bu yılın teklifleri; tarih boşsa talep + 7 gün).',
   kesif_sure:     'Teklifi Son Gönderim Tarihinde gönderme oranı (yalnız bu yılın teklifleri; tarih boşsa talep + 7 gün).',
-  proje_butce:    'Saha raporlarındaki toplam harcama ÷ planlanan bütçe (Faz 3: gerçek maliyet — sevk + taşeron faturası).',
+  proje_butce:    '(Onaylı sevklerin stok maliyeti + saha raporu harcamaları) ÷ kazanılan teklifin net alış maliyeti. Bütçe içi %100; aşımda düşer. Stok dışı alınan malzeme/taşeron saha raporuna "Harcama" olarak girilmelidir.',
   iscilik_kalite: '1 − (uygulama kaynaklı yeniden-iş ÷ saha raporu). Faz 3: kabul tutanağı eksikleri + garanti arızaları.',
-  malzeme_verim:  'Yönetici elle % girer (Faz 3\'te stok sevk ÷ teklif metrajından otomatik).',
-  teknik_dogruluk:'Yönetici elle % girer (Faz 3\'te Teklif Programı "iç hata" revizyon oranından).',
+  malzeme_verim:  'Yönetici elle % girer. (Otomatik ölçülemez: stok sistemi teklif metrajını aşan sevke izin vermediği için fire sistemde görünmez.)',
+  teknik_dogruluk:'1 − (bu yıl "İç hata" nedenli revizyon ÷ bu yıl hazırladığı teklif). Nedeni revizyonu açan seçer, yönetici Teklif Programı\'nda düzeltir.',
 };
 function critMetricNote(c, period){
   if(period && _periodYear(period)>=EVAL_NEW_FROM_YEAR && CRIT_METRIC_NOTE_2027[c.kod]) return CRIT_METRIC_NOTE_2027[c.kod];
@@ -9751,7 +9976,9 @@ function personelPrim(person, period){
   // kapsam ve tutar değişir. Karlılık hedefi olan (N/A değil) kişide veri yüklenmeden prim kaydedilmez.
   const _karRow = sc.rows.find(r=>r.kod==='karlilik');
   const profitMissing = !!(_karRow && !_karRow.na && Number((targetsForYear(year).profitReps||{})[name])>0 && state.profitStatus!=='ok');
-  return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE, profitMissing, base, baseSource,
+  // Faz 3: Teklif Programı ölçüm verisi (perf-kpi) gerekiyor ama yüklenemediyse prim kaydı kapalı (kriterler sessizce düşmesin).
+  const kpiMissing = year>=EVAL_NEW_FROM_YEAR && sc.rows.some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0 && !r.na) && (state.perfKpiStatus||{})[year]!=='ok';
+  return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE, profitMissing, kpiMissing, base, baseSource,
     accel:1, name, year, quarter, month, elapsed, isQ4, overDue, overForecastOnly, overForecast,
     primRatio, overRatio, baseAmount, overAmount, breakdown,
     earnedToDate, paidBefore, thisQuarterPayable, carry, primAmount };
@@ -13386,7 +13613,8 @@ function buildProjeModal(oppId, tabOverride){
     body=h('div',{},
       clListBlock({ linkType:'project', linkId:o.id, newOpts:{ formType:'devreye', customerId:o.customerId||'', siteName:o.title||((cust&&cust.firmName)||''), projectId:o.id, linkType:'project', linkId:o.id } }),
       sfListBlock({ linkType:'project', linkId:o.id, newOpts:{ docType:'devreye', customerId:o.customerId||'', siteName:o.title||((cust&&cust.firmName)||''), projectId:o.id, linkType:'project', linkId:o.id } }),
-      frListBlock({ linkType:'project', linkId:o.id, newOpts:{ customerId:o.customerId||'', projectId:o.id, linkType:'project', linkId:o.id } }));
+      frListBlock({ linkType:'project', linkId:o.id, newOpts:{ customerId:o.customerId||'', projectId:o.id, linkType:'project', linkId:o.id } }),
+      shipReqBlock(o, closed));
   } else {
     body=tasksBox;
   }
@@ -13737,7 +13965,7 @@ function renderPersonelPrim(period){
     // Eskiden seçili ay (örn. Temmuz) Q3 primi olarak kaydedilebiliyor, Aralık seçilmeden Q4 kaydında aşım primi giremiyordu.
     const _qEndPeriod = pr.year+'-'+String(pr.quarter*3).padStart(2,'0');
     const prQ = (period===_qEndPeriod) ? pr : (personelPrim(u, _qEndPeriod) || pr);
-    const _primSaveOk = Number(pr.base)>0 && _qClosed && !prQ.profitMissing;
+    const _primSaveOk = Number(pr.base)>0 && _qClosed && !prQ.profitMissing && !prQ.kpiMissing;
     const detail = open ? h('div',{style:{marginTop:'10px',borderTop:'1px solid #e2e8f0',paddingTop:'10px'}},
       h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,marginBottom:'6px'}},'Kriter kırılımı (yıl başından hak edilen €)'),
       ...pr.avail.map(r=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
@@ -13767,6 +13995,7 @@ function renderPersonelPrim(period){
           !pr.pass ? h('div',{style:{fontSize:'11px',color:'#b45309',fontWeight:'700',marginTop:'3px'}},'⛔ Prim kapısı kapalı — '+pr.failReason) : h('span'),
           !_qClosed ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'⏳ Q'+pr.quarter+' henüz kapanmadı — kayıt '+_quarterEndTR(pr.year,pr.quarter)+' tarihinden sonra yapılabilir (tutar o güne kadar değişebilir).') : h('span'),
           !(Number(pr.base)>0) ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},pr.baseSource==='kisi' ? '⛔ Kişiye özel Tam Prim 0 € — prim hesaplanamaz; kayıt kapalı.' : '⛔ Bu departman için Tam Prim tutarı tanımlı değil (0 €) — prim hesaplanamaz. ⚙ Ayarlar\'dan girin; kayıt kapalı.') : h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'Tam Prim: '+eur(pr.base)+' /yıl ('+(pr.baseSource==='kisi'?'kişiye özel':'departman')+')'),
+          prQ.kpiMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı ölçüm verisi (bütçe / revizyon / stok) '+(((state.perfKpiStatus||{})[prQ.year])==='fail'?'alınamadı':'henüz yüklenmedi')+' — prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
           prQ.profitMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı kâr verisi '+(state.profitStatus==='fail'?'alınamadı':'henüz yüklenmedi')+' — karlılık hesaplanamıyor; prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
           (period!==_qEndPeriod && _qClosed) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'4px'}},'ℹ Ekrandaki tutar seçili ayın verisidir. Q'+pr.quarter+' kaydı çeyreğin son ayı ('+_qEndPeriod+') verisiyle yapılır: '+(prQ.pass?eur(prQ.thisQuarterPayable):'prim yok — '+prQ.failReason)) : h('span'),
           (pr.missing && pr.missing.length) ? h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'4px'}},
@@ -13782,6 +14011,7 @@ function renderPersonelPrim(period){
         btn(open?'▲ Kırılımı gizle':'▼ Kırılım',()=>{PMOD.primOpen[u.email]=!open;render();},'#e8eef7','#2a5080','7px 12px',{fontSize:'12px',border:'1px solid #b8c8de'}),
         btn('💾 Çeyrek Primini Kaydet', async()=>{
           if(!(Number(pr.base)>0)){ showToast('⚠ '+(DEPT_LABEL[u.department]||u.department)+' için Tam Prim tutarı 0 — önce ⚙ Ayarlar\'dan girin.','#dc2626'); return; }
+          if(prQ.kpiMissing){ showToast('⚠ Teklif Programı ölçüm verisi yok — prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           if(prQ.profitMissing){ showToast('⚠ Teklif Programı kâr verisi yok — karlılık hesaplanamadığı için prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           const year=pr.year, q=pr.quarter;
           // #6 (24 Kas 2026) — ÇEYREK KAPANMADAN KAYIT YOK: çeyrek içindeyken hak ediş henüz
@@ -14194,6 +14424,7 @@ function _renderInner() {
     else if(type==='checklist') m=buildChecklistModal(item);
     else if(type==='serviceform') m=buildServiceFormModal(item);
     else if(type==='fieldreport') m=buildFieldReportModal(item);
+    else if(type==='shipreq') m=buildShipReqModal(item);
     else if(type==='opportunity') m=buildOppModal(item);
     else if(type==='serviceopp') m=buildServiceOppModal(item);
     else if(type==='somigrate') m=buildSoMigrateModal();
@@ -14245,6 +14476,8 @@ function _renderInner() {
     state.profitActuals = pa || {};
     try { if(state.currentUser && !state.loading && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){}
   }).catch(function(){});
+  // Faz 3: Teklif Programı ölçüm verisi (aktif mali yıl ≥ 2027 ise) — prim/performans ekranları bunu bekler.
+  try { const _fyK=activeFiscalYear(); if(_fyK>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[_fyK]) loadPerfKpi(_fyK).then(function(){ try { if(state.currentUser && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){} }); } catch(e){}
   setTimeout(checkMonthlyReport, 3000);
   setTimeout(startNotificationTimer, 5000);
 })();
