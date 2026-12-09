@@ -309,6 +309,8 @@ const NAVY="#1e3a5f",NAVY2="#264875",ACC="#2563eb";
 const TEKLIF_APP_URL  = 'https://apro-teklif.nextaura.tr';
 const TEKLIF_API_URL  = TEKLIF_APP_URL + '/api/v1/crm/open-quotation';
 const TEKLIF_COPY_URL = TEKLIF_APP_URL + '/api/v1/crm/copy-quotation';
+// Teklif Programı'na giden metni alan sınırına kısaltır (boşlukları sadeleştirir; sınır aşımı teklifi engellemesin).
+function _tpCut(v, n){ var s=String(v==null?'':v).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n).trim() : s; }
 const TEKLIF_SYNC_URL = TEKLIF_APP_URL + '/api/v1/crm/customers';
 const TEKLIF_AUTH_URL = TEKLIF_APP_URL + '/api/v1/crm/auth';
 const TEKLIF_USERS_URL      = TEKLIF_APP_URL + '/api/v1/crm/users';
@@ -968,14 +970,14 @@ async function teklifKopyala(o) {
       headers: { 'Content-Type': 'application/json', 'x-crm-key': TEKLIF_API_KEY },
       body: JSON.stringify({
         sourceQuotationId: sel.qid,
-        customerName: customer.firmName || customer.name || 'Bilinmeyen',
-        phone: customer.phone || '',
-        email: customer.email || '',
-        crmCustomerId: customer.id || '',
-        crmOpportunityId: o.id || '',
-        crmOpportunityTitle: o.title || '',
-        salesRep: o.assignedTo || state.currentUser?.displayName || '',
-        preparedBy: (o._prop && o._prop.preparedBy) || state.currentUser?.displayName || '',
+        customerName: _tpCut(customer.firmName || customer.name || 'Bilinmeyen', 200),
+        phone: _tpCut(customer.phone, 200),
+        email: _tpCut(customer.email, 200),
+        crmCustomerId: _tpCut(customer.id, 100),
+        crmOpportunityId: _tpCut(o.id, 100),
+        crmOpportunityTitle: _tpCut(o.title, 300),
+        salesRep: _tpCut(o.assignedTo || state.currentUser?.displayName, 200),
+        preparedBy: _tpCut((o._prop && o._prop.preparedBy) || state.currentUser?.displayName, 200),
       }),
     });
     const body = await res.json().catch(() => null);
@@ -1063,15 +1065,16 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-crm-key': TEKLIF_API_KEY },
       body: JSON.stringify({
-        customerName: customer.firmName || customer.name || 'Bilinmeyen',
+        // Teklif Programı alan sınırları: ad/tel/e-posta/kişi 200, başlık 300 karakter (aşılırsa "Too big" hatası).
+        customerName: _tpCut(customer.firmName || customer.name || 'Bilinmeyen', 200),
         // Deneme modunda gerçek müşteri iletişim bilgisi demo kurumuna GİTMEZ (yalnız ad).
-        phone: state.sandbox===true ? '' : (customer.phone || ''),
-        email: state.sandbox===true ? '' : (customer.email || ''),
-        crmCustomerId: customer.id || '',
-        crmOpportunityId: opportunityId || '',
-        crmOpportunityTitle: opportunityTitle || '',
-        salesRep: salesRepName,
-        preparedBy: preparedByName,
+        phone: state.sandbox===true ? '' : _tpCut(customer.phone, 200),
+        email: state.sandbox===true ? '' : _tpCut(customer.email, 200),
+        crmCustomerId: _tpCut(customer.id, 100),
+        crmOpportunityId: _tpCut(opportunityId, 100),
+        crmOpportunityTitle: _tpCut(opportunityTitle, 300),
+        salesRep: _tpCut(salesRepName, 200),
+        preparedBy: _tpCut(preparedByName, 200),
         format: apiFormat,
         currency: currency,
         language: language,
