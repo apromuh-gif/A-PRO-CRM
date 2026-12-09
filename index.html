@@ -14061,10 +14061,10 @@ function renderPerfMe(){
     const lines = [
       h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
         h('span',{},(cv>=0.70?'✅':'⬜')+' Veri kapsamı %'+Math.round(cv*100)+' (en az %70)'),
-        h('span',{style:{fontWeight:'700',color:cv>=0.70?'#16a34a':'#b45309'}}, cv>=0.70?'tamam':'%'+Math.ceil(covNeed*100)+' kaldı')),
+        h('span',{style:{fontWeight:'700',color:cv>=0.70?'#16a34a':'#b45309'}}, cv>=0.70?'tamam':'%'+Math.ceil(covNeed*100-1e-6)+' kaldı')),
       h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
         h('span',{},(sg>=thr?'✅':'⬜')+' Eşik skoru %'+Math.round(sg*100)+' (eşik %'+Math.round(thr*100)+')'),
-        h('span',{style:{fontWeight:'700',color:sg>=thr?'#16a34a':'#b45309'}}, sg>=thr?'tamam':'%'+Math.ceil(skNeed*100)+' kaldı'))
+        h('span',{style:{fontWeight:'700',color:sg>=thr?'#16a34a':'#b45309'}}, sg>=thr?'tamam':'%'+Math.ceil(skNeed*100-1e-6)+' kaldı'))
     ];
     gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:pr.pass?'#f0fdf4':'#fffbeb',border:'1px solid '+(pr.pass?'#bbf7d0':'#fde68a')}},
       h('div',{style:{fontWeight:'800',fontSize:'13px',color:pr.pass?'#166534':'#92400e'}}, pr.pass?'🔓 Prim kapısı AÇIK — böyle devam!':'🔒 Prim kapısı henüz kapalı'),
