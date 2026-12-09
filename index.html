@@ -3004,7 +3004,8 @@ async function _softMark(col, rec, reason, extra){
   _trashInit();
   const patch = Object.assign({ deletedAt:today(), deletedBy:(state.currentUser&&state.currentUser.displayName)||'', deleteReason:reason||'' }, extra||{});
   await db.collection(col).doc(String(rec.id)).set(patch, { merge:true });
-  const trash = Object.assign({}, state.trash); trash[col] = (trash[col]||[]).concat([Object.assign({}, rec, patch)]);
+  // Canlı dinleyici (görevler) kaydı yazma sırasında zaten Silinenler'e eklemiş olabilir → id ile tekilleştir.
+  const trash = Object.assign({}, state.trash); trash[col] = (trash[col]||[]).filter(x=>x.id!==rec.id).concat([Object.assign({}, rec, patch)]);
   const upd = { trash }; upd[col] = (state[col]||[]).filter(x=>x.id!==rec.id);
   setState(upd);
 }
@@ -3105,7 +3106,7 @@ async function restoreTrashItem(col, id){
   try{
     await db.collection(col).doc(String(id)).set(Object.assign({}, clear, col==='opportunities'?{deletedLinks:[]}:{}), { merge:true });
     const back = Object.assign({}, rec, clear); if(col==='opportunities') back.deletedLinks=[];
-    const upd = {}; upd[col] = (state[col]||[]).concat([back]);
+    const upd = {}; upd[col] = (state[col]||[]).filter(x=>x.id!==id).concat([col==='tasks' ? normTask(back) : back]);   // canlı dinleyici eklemiş olabilir → tekil
     const trash = Object.assign({}, state.trash); trash[col] = trash[col].filter(x=>x.id!==id); upd.trash = trash;
     if(col==='opportunities' && (rec.deletedLinks||[]).length){
       for(const pid of rec.deletedLinks){ if((state.proposals||[]).some(p=>p.id===pid)) await db.collection('proposals').doc(String(pid)).set({ opportunityId:id, oppSkip:false }, { merge:true }); }

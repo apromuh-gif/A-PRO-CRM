@@ -193,7 +193,7 @@
 - [ ] **TİCARİ CRM & TEKLİF** A-PRO `default-org` anahtarı kullanıyor mu? (anahtar dönüşü bozabilir)
 - [x] Görev **yumuşak silme** (9 Aralık): elle silme → `softDeleteTask` (`deletedAt/deletedBy/deletedByEmail/deletedAtTs/deleteReason`, sebep zorunlu); yönetici "Silinenler"de görür, 30 gün geri yükler, sonra otomatik kalıcı silinir. Personel vadesi geçmiş kendi görevini silemez (`canDeleteTask`). Silinen otomatik görev (aynı `dedupeKey`) yeniden doğmaz. Sistem temizlikleri (bağlı kayıt silinince otomatik görevler, sevk talebi iptali) kalıcı silmeye devam eder.
 - [x] **firestore.rules (görev yumuşak silme: `taskDelMarkOk`, kalıcı silme yalnız yönetici/otomatik görev) Console'da YAYINLANDI** (9 Aralık 15:46).
-- [ ] Görev yumuşak silme / Silinenler ve hedeflerin e-posta taşıması tarayıcıda **elle test edilmedi** (9 Aralık).
+- [x] Canlı test (9 Aralık, Chrome, yönetici): hedefler e-postaya taşındı (aktif 5 kişi, değerler birebir; eski çalışan ad kayıtları korundu) · görev sil → Silinenler (silen/saat/sebep) → geri yükle çalıştı · vadesi geçmiş kendi görevi engeli doğrulandı. Bulunan çift satır hatası (canlı dinleyici + yerel ekleme) düzeltildi. Personel hesabıyla (yönetici olmayan) Firestore kuralı denenmedi.
 - [x] **Hedefler e-posta anahtarlı** (9 Aralık): `settings/targets` depoda e-posta; bellekte güncel ada çevrilir (`_tgtFromStore`/`_tgtToStore`), ekran okuyucuları değişmedi. Yönetici girişinde eski ad anahtarları tek sefer taşınır (`targetsEmailBackfill`). Eşleşmeyen ad anahtarı olduğu gibi korunur.
 
 ### Performans/Prim (Onay Bekleyen)
