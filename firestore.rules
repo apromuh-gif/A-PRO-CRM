@@ -153,13 +153,34 @@ service cloud.firestore {
                 && d.get('staffSign', {}).get('dataURL', '').size() > 100
                 && d.get('staffSign', {}).get('dataURL', '').matches('^data:image/.*')));
     }
+    // İSG uygunsuzluk kapatma (9 Ara 2026): imzalı ('tamam') raporda YALNIZ projenin saha sorumlusu,
+    // YALNIZ yeni bir safetyClosures[anahtar] EKLEYEBİLİR (mevcut kapatma değiştirilemez/silinemez; geri alma yalnız yönetici).
+    // Kapatan = oturumdaki kullanıcı, zaman = sunucu saati (geriye tarih atılamaz), not zorunlu. Başka hiçbir alan değişemez.
+    function frClosureOk() {
+      let nd = request.resource.data;
+      let od = resource.data;
+      let k = nd.get('safetyLastClosure', '');
+      let cd = nd.get('safetyClosures', {}).diff(od.get('safetyClosures', {}));
+      let proj = get(/databases/$(database)/documents/opportunities/$(od.get('projectId', '-'))).data;
+      let lead = proj.get('execSiteLead', '') != '' ? proj.get('execSiteLead', '') : proj.get('assignedTo', '');
+      return od.get('status', '') == 'tamam'
+        && nd.diff(od).affectedKeys().hasOnly(['safetyClosures', 'safetyLastClosure'])
+        && cd.removedKeys().size() == 0 && cd.changedKeys().size() == 0
+        && cd.addedKeys().size() == 1 && cd.addedKeys().hasOnly([k])
+        && nd.safetyClosures[k].by == myName()
+        && nd.safetyClosures[k].atTs == request.time
+        && nd.safetyClosures[k].note is string && nd.safetyClosures[k].note.size() >= 3
+        && lead == myName();
+    }
     match /fieldReports/{id} {
       allow read: if signedIn();
       allow create: if signedIn()
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || frTamamOk(request.resource.data));
-      allow update: if signedIn()
-        && (resource.data.status != 'tamam' || isAdmin())
-        && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || frTamamOk(request.resource.data));
+      allow update: if signedIn() && (
+        ((resource.data.status != 'tamam' || isAdmin())
+          && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || frTamamOk(request.resource.data)))
+        || frClosureOk()
+      );
       allow delete: if isAdmin();
     }
 

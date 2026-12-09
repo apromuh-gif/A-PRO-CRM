@@ -8025,8 +8025,7 @@ function buildFieldReportModal(fr){
         h('input',{type:'checkbox',checked:fr.safetyOk,onchange:function(e){fr.safetyOk=e.target.checked;rerender();}}),
         'Uygunsuzluk yok')),
     !fr.safetyOk?arrSection('',fr.safetyIncidents,'Uygunsuzluk',[
-      {k:'desc',p:'Açıklama',flex:'2 1 200px'},{k:'severity',p:'Seviye (dusuk/orta/yuksek)',flex:'1 1 120px'},
-      {k:'closedAt',p:'Kapatma tarihi',type:'date',flex:'1 1 130px'}   // İSG disiplini (2027+): bildirmek cezalandırılmaz, 7 gün içinde kapatmamak düşürür
+      {k:'desc',p:'Açıklama',flex:'2 1 200px'},{k:'severity',p:'Seviye (dusuk/orta/yuksek)',flex:'1 1 120px'}
     ]):h('span')
   );
   // Yeniden-iş: varsayılan "yok" (tek tık); varsa kalem + KAYNAĞI. Yalnız uygulama hatası işçilik kalitesi puanını düşürür.
@@ -8140,7 +8139,95 @@ function frListBlock(opts){
     h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'8px'}},
       h('div',{style:{fontWeight:'800',fontSize:'14px',flex:'1',color:'#0f1f35'}},'📋 Saha Raporu'),
       btn('+ Yeni Saha Raporu',function(){openFieldReport(opts.newOpts);},'#1e3a5f','#fff','6px 13px',{fontSize:'12px'})),
-    rows.length?h('div',{},...rows):h('div',{style:{fontSize:'12px',color:'#94a3b8'}},'Henüz saha raporu yok.'));
+    rows.length?h('div',{},...rows):h('div',{style:{fontSize:'12px',color:'#94a3b8'}},'Henüz saha raporu yok.'),
+    frIsgBlock(list));
+}
+// ═══ İSG UYGUNSUZLUK KAPATMA (9 Ara 2026 — kullanıcı kararı A) ═══
+// İmzalı rapordaki uygunsuzluğu projenin SAHA SORUMLUSU (veya yönetici) kapatır. Güvenceler:
+//  • Yalnız safetyClosures[iN] eklenir; imza / iş kalemleri / uygunsuzluk metni kilitli (Firestore kuralı frClosureOk).
+//  • Kapatma notu zorunlu (ne yapıldı). Kim + kayıt günü otomatik; tarih SUNUCU saatidir (atTs), geriye tarih atılamaz.
+//  • Kapatma sonradan değiştirilemez; yalnız yönetici geri alır (uygunsuzluk yeniden açık sayılır).
+//  • İSG disiplini puanı: rapor tarihinden itibaren ≤7 gün içinde kaydedilen kapatma.
+function frProjectLead(projectId){
+  var o=projectId?(state.opportunities||[]).find(function(x){return x.id===projectId;}):null;
+  return o ? (o.execSiteLead||o.assignedTo||'') : '';
+}
+function frClosureDate(c){
+  if(!c) return null;
+  var ts=c.atTs;
+  var d = ts && typeof ts.toDate==='function' ? ts.toDate() : (ts && ts.seconds ? new Date(ts.seconds*1000) : (ts instanceof Date ? ts : null));
+  if(d) return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return _toDate(String(c.at||'').slice(0,10));
+}
+function frIsgBlock(list){
+  var me=(state.currentUser&&state.currentUser.displayName)||'';
+  var isAdm=!!(state.currentUser&&state.currentUser.isAdmin);
+  var items=[];
+  (list||[]).filter(function(r){return r.status==='tamam';}).forEach(function(r){
+    (r.safetyIncidents||[]).forEach(function(inc,i){ if(inc && String(inc.desc||'').trim()) items.push({fr:r, inc:inc, key:'i'+i}); });
+  });
+  if(!items.length) return h('span');
+  var rowsI=items.map(function(it){
+    var c=(it.fr.safetyClosures||{})[it.key];
+    var head=h('div',{style:{fontSize:'12px',color:'#0f1f35'}},
+      h('b',{},'⚠ '+String(it.inc.desc||'')),
+      h('span',{style:{color:'#64748b'}},' · '+(it.inc.severity||'seviye yok')+' · rapor '+_toTR(it.fr.reportDate)));
+    if(c){
+      var cd=frClosureDate(c), r0=_toDate(String(it.fr.reportDate||'').slice(0,10));
+      var dd=(cd&&r0)?Math.round((cd-r0)/86400000):null;
+      return h('div',{style:{padding:'7px 9px',border:'1px solid #bbf7d0',background:'#f0fdf4',borderRadius:'8px',marginBottom:'6px'}},
+        head,
+        h('div',{style:{fontSize:'11.5px',color:'#166534',marginTop:'3px'}},'✔ Kapatıldı · '+(c.by||'')+' · '+(cd?_toTR(_toISOd(cd)):'')+(dd!=null?' ('+dd+' gün'+(dd>7?' — 7 günü aştı':'')+')':'')+' — '+String(c.note||'')),
+        isAdm?btn('Kapatmayı geri al',function(){frIsgReopen(it.fr,it.key);},'#fef2f2','#dc2626','4px 10px',{fontSize:'11px',marginTop:'5px',border:'1px solid #fecaca'}):h('span'));
+    }
+    var lead=frProjectLead(it.fr.projectId);
+    var canClose=isAdm || (!!me && lead===me);
+    var r0b=_toDate(String(it.fr.reportDate||'').slice(0,10));
+    var openDays=r0b?Math.round((_toDate(today())-r0b)/86400000):null;
+    var noteInp=h('input',{type:'text',placeholder:'Kapatma notu — ne yapıldı? (zorunlu)',style:Object.assign(_clInputStyle(),{flex:'1 1 220px',padding:'6px 8px',fontSize:'12px'})});
+    return h('div',{style:{padding:'7px 9px',border:'1px solid '+(openDays!=null&&openDays>7?'#fecaca':'#fde68a'),background:openDays!=null&&openDays>7?'#fef2f2':'#fffbeb',borderRadius:'8px',marginBottom:'6px'}},
+      head,
+      h('div',{style:{fontSize:'11px',color:openDays!=null&&openDays>7?'#b91c1c':'#92400e',margin:'3px 0'}},'Açık'+(openDays!=null?' · '+openDays+' gün':'')+(openDays!=null&&openDays>7?' — 7 günlük kapatma süresi geçti':'')+(lead?' · Saha sorumlusu: '+lead:' · Saha sorumlusu atanmamış')),
+      canClose ? h('div',{style:{display:'flex',gap:'6px',alignItems:'center',flexWrap:'wrap'}},
+        noteInp,
+        btn('✔ Kapat',function(){frIsgClose(it.fr,it.key,noteInp.value);},'#16a34a','#fff','5px 12px',{fontSize:'12px'})) : h('span'));
+  });
+  return h('div',{style:{marginTop:'10px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#0f1f35',marginBottom:'6px'}},'🦺 İSG Uygunsuzlukları'),
+    h('div',{style:{fontSize:'11px',color:'#64748b',marginBottom:'6px'}},'Uygunsuzluk bildirmek puan düşürmez; 7 gün içinde kapatılması İSG disiplini puanını belirler. Kapatmayı projenin saha sorumlusu yapar.'),
+    ...rowsI);
+}
+function _toISOd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _frPatchLocal(id, fn){
+  var list=(state.fieldReports||[]).map(function(x){ if(x.id!==id) return x; var y=Object.assign({},x); y.safetyClosures=Object.assign({},x.safetyClosures||{}); fn(y); return y; });
+  state.fieldReports=list; render();
+}
+async function frIsgClose(fr, key, note){
+  note=String(note||'').trim();
+  if(note.length<3){ showToast('⚠ Kapatma notu girilmelidir (ne yapıldı).','#d97706'); return; }
+  var me=(state.currentUser&&state.currentUser.displayName)||'';
+  if((fr.safetyClosures||{})[key]){ showToast('Bu uygunsuzluk zaten kapatılmış.','#64748b'); return; }
+  var c={ by:me, note:note, at:today() };
+  if(state.testMode||state.sandbox){ c.atTs=new Date(); _frPatchLocal(fr.id,function(y){ y.safetyClosures[key]=c; }); showToast('🧪 Deneme/test — kaydedilmedi'); return; }
+  try{
+    var upd={ safetyLastClosure:key };
+    upd['safetyClosures.'+key]=Object.assign({}, c, { atTs: firebase.firestore.FieldValue.serverTimestamp() });
+    await db.collection('fieldReports').doc(String(fr.id)).update(upd);
+    c.atTs=new Date();
+    _frPatchLocal(fr.id,function(y){ y.safetyClosures[key]=c; y.safetyLastClosure=key; });
+    showToast('✅ Uygunsuzluk kapatıldı.');
+  }catch(e){ showToast('❌ Kapatılamadı: '+((e&&e.message)||e)+' (yalnız projenin saha sorumlusu kapatabilir)','#dc2626'); }
+}
+async function frIsgReopen(fr, key){
+  if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠ Geri alma yalnız yönetici içindir.','#dc2626'); return; }
+  if(!confirm('Kapatma geri alınsın mı? Uygunsuzluk yeniden AÇIK sayılır ve saha sorumlusu tekrar kapatmalıdır.')) return;
+  if(state.testMode||state.sandbox){ _frPatchLocal(fr.id,function(y){ delete y.safetyClosures[key]; }); showToast('🧪 Deneme/test — kaydedilmedi'); return; }
+  try{
+    var upd={}; upd['safetyClosures.'+key]=firebase.firestore.FieldValue.delete();
+    await db.collection('fieldReports').doc(String(fr.id)).update(upd);
+    _frPatchLocal(fr.id,function(y){ delete y.safetyClosures[key]; });
+    showToast('↩ Kapatma geri alındı.');
+  }catch(e){ showToast('❌ Geri alınamadı: '+((e&&e.message)||e),'#dc2626'); }
 }
 async function clDelete(id){
   const cl = (state.checklists||[]).find(x=>x.id===id);
@@ -9171,10 +9258,14 @@ function personelAutoMetric(kod, name, period, dept){
       const reps5 = (state.fieldReports||[]).filter(r=>r.status==='tamam' && projs5.some(p=>p.id===r.projectId) && ytd(r.reportDate||r.createdAt));
       if(!reps5.length) return null;
       let tot=0, good=0;
-      reps5.forEach(r=>(r.safetyIncidents||[]).forEach(inc=>{
+      const now5=_toDate(today());
+      reps5.forEach(r=>(r.safetyIncidents||[]).forEach((inc,i)=>{
         if(!inc || !String(inc.desc||'').trim()) return;
+        const d0=_toDate(String(r.reportDate||r.createdAt||'').slice(0,10));
+        const d1=frClosureDate((r.safetyClosures||{})['i'+i]);   // kapatma KAYIT günü (sunucu saati)
+        // Açık ve 7 günü dolmamış uygunsuzluk henüz kesinleşmedi → hesaba girmez.
+        if(!d1 && d0 && Math.round((now5-d0)/86400000)<=7) return;
         tot++;
-        const d0=_toDate(String(r.reportDate||r.createdAt||'').slice(0,10)), d1=inc.closedAt?_toDate(String(inc.closedAt).slice(0,10)):null;
         if(d0 && d1 && Math.round((d1-d0)/86400000)<=7) good++;
       }));
       return tot ? good/tot : 1;
@@ -9440,7 +9531,7 @@ const CRIT_METRIC_NOTE = {
   gorev_disiplin: 'Görev disiplini (tek kriter): tamamlama %40 + vadesinde kapatma %40 + revizyonsuz onay %20. Verisi olmayan alt ölçüm düşer.',
   teklif_katki:   'Hazırladığı tekliflerin bağlı olduğu, kazanılan satış fırsatlarının cirosu (YTD) ÷ yıllık bireysel hedefin geçen aya düşen payı.',
   ilk_cozum:      'Kapanan arızadan sonra 30 gün içinde aynı müşteride yeni arıza açılmadıysa ilk seferde çözülmüş sayılır (30 günü dolmayanlar beklemede).',
-  isg_disiplin:   'Bildirilen İSG uygunsuzluklarının 7 gün içinde kapatılma oranı (kapatma tarihi saha raporuna girilir). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
+  isg_disiplin:   'Bildirilen İSG uygunsuzluklarının rapor tarihinden itibaren 7 gün içinde kapatılma oranı (saha sorumlusu proje → Saha Raporu → İSG Uygunsuzlukları\'ndan notla kapatır; tarih kayıt günüdür). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
   termin_uyum:    'GEÇİCİ (Faz 3\'e kadar): proje/saha görevlerinin vadesinde kapatılması. Faz 3: İş Programı faz bitişleri ↔ aşama geçişleri.',
   yasal_takvim:   'Beyanname / vergi / rapor takvimi görevlerinin vadesinde kapatılma oranı.',
   sayim_dogruluk: 'Yönetici elle % girer (Faz 3\'te Teklif Programı sayım farkından otomatik).',
