@@ -187,7 +187,9 @@ service cloud.firestore {
     // kaydını (personName = users/{e-posta}.displayName) — "Performansım" ekranı için (24 Kas 2026).
     // Not: sorgu personName ile filtrelenmelidir (where('personName','==',kendi adı)).
     match /evaluations/{id}   {
+      // 9 Ara 2026: e-posta anahtarı — kayıttaki personEmail giriş e-postasıyla eşleşirse de okunur (ad değişse de).
       allow read: if isAdmin()
+        || (signedIn() && resource.data.personEmail == request.auth.token.email)
         || (signedIn()
             && exists(/databases/$(database)/documents/users/$(request.auth.token.email))
             && get(/databases/$(database)/documents/users/$(request.auth.token.email)).data.displayName == resource.data.personName);
