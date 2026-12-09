@@ -170,6 +170,23 @@ const EXP={2026:E27,2027:E27};
   });
   // Kâr verisi yüklenemedi → prim kaydı kapalı
   run(Y,12,31,()=>{ state.profitStatus='loading'; chk(Y+' kâr verisi yok → S1 profitMissing',1,personelPrim(Uf('S1'),Y+'-12').profitMissing?1:0); });
+  // Proje bütçesi: harcama yoksa ölçülmez
+  run(Y,12,31,()=>{
+    state.perfKpi[Y].projects.QH.shippedCostEur=0; state.fieldReports=state.fieldReports.map(f=>Object.assign({},f,{budgetSpent:0}));
+    chk(Y+' bütçe: harcama yok → null',null,personelScore(Uf('H1'),Y+'-12').rows.find(r=>r.kod==='proje_butce').oran);
+  });
+  // Proje bütçesi: ilerlemeye göre (plan 10000 × %20 = 2000; sevk 1000; saha 1500 → 2500/2000 = 1,25 → 0,75)
+  run(Y,12,31,()=>{
+    state.perfKpi[Y].projects.QH.shippedCostEur=1000;
+    chk(Y+' bütçe: ilerlemeye göre aşım',.75,personelScore(Uf('H1'),Y+'-12').rows.find(r=>r.kod==='proje_butce').oran);
+    const b=projBudgetInfo(state.opportunities.find(o=>o.id==='zt-ph'),Y+'-12-31');
+    chk(Y+' bütçe: beklenen',2000,b.expected); chk(Y+' bütçe: gerçekleşen',2500,b.actual);
+  });
+  // Proje bütçesi: erken malzeme sevki aşım sayılmaz (sevk 8000 > plan×%20 → beklenen = 8000; 8000+1500 → 9500/8000)
+  run(Y,12,31,()=>{
+    state.perfKpi[Y].projects.QH.shippedCostEur=8000;
+    chk(Y+' bütçe: erken sevk tabanı',2-9500/8000,personelScore(Uf('H1'),Y+'-12').rows.find(r=>r.kod==='proje_butce').oran);
+  });
 });
 // Tasarım ağırlıkları toplamı = 1
 Object.keys(DEFAULT_EVAL_CONFIG).forEach(dp=>{

@@ -7821,9 +7821,13 @@ function normFieldReport(fr){
     materialsUsed: Array.isArray(fr.materialsUsed)?fr.materialsUsed:[],
     safetyIncidents: Array.isArray(fr.safetyIncidents)?fr.safetyIncidents:[],
     reworkItems: Array.isArray(fr.reworkItems)?fr.reworkItems:[],
+    // 9 Ara 2026 — kalemli harcama. Eski raporun tek tutarı (budgetSpent) "Diğer" kalemi olarak gösterilir.
+    expenses: Array.isArray(fr.expenses)?fr.expenses:((Number(fr.budgetSpent)||0)>0?[{tur:'diger',tutar:Number(fr.budgetSpent),belge:'',aciklama:'(eski kayıt — toplam tutar)'}]:[]),
     staffSign: Object.assign({name:'',dataURL:'',at:''}, fr.staffSign||{})
   });
 }
+const FR_EXPENSE_TYPES=[{v:'malzeme',l:'Malzeme (depo dışı)'},{v:'taseron',l:'Taşeron'},{v:'nakliye',l:'Nakliye'},{v:'kira',l:'Kiralama (vinç/iskele…)'},{v:'konaklama',l:'Konaklama / yemek'},{v:'diger',l:'Diğer'}];
+function frExpenseTotal(fr){ return ((fr&&fr.expenses)||[]).reduce(function(a,x){ return a+(Number(x.tutar)||0); },0); }
 async function _frPersist(fr, msg){
   fr._editedBy = (state.currentUser&&state.currentUser.displayName)||'';
   fr._editedAt = today();
@@ -7831,6 +7835,8 @@ async function _frPersist(fr, msg){
   setState({saving:true});
   try{ await frPersistPhotos(fr); }
   catch(e){ setState({saving:false}); showToast('❌ Fotoğraflar kaydedilemedi: '+((e&&e.message)||e),'#dc2626'); return; }
+  fr.expenses = (fr.expenses||[]).filter(function(x){ return (Number(x.tutar)||0)>0; }).map(function(x){ return {tur:x.tur||'diger', tutar:Math.round((Number(x.tutar)||0)*100)/100, belge:String(x.belge||'').trim(), aciklama:String(x.aciklama||'').trim()}; });
+  fr.budgetSpent = frExpenseTotal(fr);   // performans (Proje bütçe) ve eski ekranlar bu toplamı okur
   var rec = Object.assign({}, fr);
   ['_newPhotos','_delPhotoIds','_photos','_photosLoaded','_photosLoading'].forEach(function(k){ delete rec[k]; });
   await saveDoc('fieldReports', rec.id, rec);
@@ -7845,6 +7851,8 @@ async function frSave(fr){
   fr.workItems=(fr.workItems||[]).filter(function(w){return (w.desc||'').trim();});
   if(fr.reworkOk) fr.reworkItems=[]; else fr.reworkItems=(fr.reworkItems||[]).filter(function(w){return (w.desc||'').trim();});
   if(!fr.projectId) missing.push('Proje');
+  if((fr.expenses||[]).some(function(x){ return (Number(x.tutar)||0)>0 && !String(x.aciklama||'').trim(); })) missing.push('Harcama kaleminin açıklaması');
+  if((fr.expenses||[]).some(function(x){ return (Number(x.tutar)||0)<0; })) missing.push('Harcama tutarı (negatif olamaz)');
   if(!fr.noWork){
     if(!fr.workItems.length) missing.push('En az 1 iş kalemi');
     if(!(fr.staffSign&&fr.staffSign.dataURL)) missing.push('İmza');
@@ -8121,9 +8129,23 @@ function buildFieldReportModal(fr){
       h('input',{type:'checkbox',checked:!!fr.noWork,onchange:function(e){fr.noWork=e.target.checked;rerender();}}),
       'Bugün sahada çalışma yapılmadı'),
     h('span',{style:{fontSize:'11px',color:'#64748b'}},'(rapor yine de kayıtlı sayılır; iş kalemi ve imza gerekmez)'));
+  var expTotalEl=h('span',{style:{fontWeight:'800',color:'#0f1f35'}},eur(frExpenseTotal(fr)));
+  var expRows=(fr.expenses||[]).map(function(x,idx){
+    return h('div',{style:{display:'flex',gap:'6px',alignItems:'center',marginBottom:'4px',flexWrap:'wrap'}},
+      h('div',{style:{flex:'1 1 150px'}},_clSelect(FR_EXPENSE_TYPES,x.tur||'malzeme',function(v){x.tur=v;})),
+      h('input',{type:'number',min:'0',step:'0.01',value:x.tutar||'',placeholder:'Tutar €',oninput:function(e){x.tutar=Number(e.target.value)||0; expTotalEl.textContent=eur(frExpenseTotal(fr));},style:Object.assign(_clInputStyle(),{flex:'0 0 110px',padding:'6px 8px',fontSize:'12px'})}),
+      h('input',{value:x.belge||'',placeholder:'Belge / fatura no',oninput:function(e){x.belge=e.target.value;},style:Object.assign(_clInputStyle(),{flex:'1 1 120px',padding:'6px 8px',fontSize:'12px'})}),
+      h('input',{value:x.aciklama||'',placeholder:'Açıklama (ne alındı / kim)',oninput:function(e){x.aciklama=e.target.value;},style:Object.assign(_clInputStyle(),{flex:'2 1 200px',padding:'6px 8px',fontSize:'12px'})}),
+      btn('✕',function(){fr.expenses.splice(idx,1);rerender();},'#fef2f2','#dc2626','5px 8px',{fontSize:'11px'}));
+  });
+  var expenseSec=h('div',{style:{marginBottom:'12px'}},
+    h('div',{style:{display:'flex',alignItems:'center',gap:'8px',marginBottom:'6px'}},
+      h('div',{style:{fontWeight:'700',fontSize:'12px',color:'#0f1f35',flex:'1'}},'💶 HARCAMA KALEMLERİ (depo dışı)'),
+      h('span',{style:{fontSize:'12px',color:'#64748b'}},'Toplam: ',expTotalEl),
+      btn('+ Kalem',function(){fr.expenses=fr.expenses||[]; fr.expenses.push({tur:'malzeme',tutar:0,belge:'',aciklama:''});rerender();},'#eef2ff','#4338ca','5px 10px',{fontSize:'11px'})),
+    ...expRows,
+    h('div',{style:{fontSize:'11px',color:'#94a3b8'}},'Depodan sevk edilen malzeme buraya YAZILMAZ (onaylı sevkten otomatik gelir). Piyasadan alınan malzeme, taşeron, nakliye, kiralama, konaklama… kalem kalem girin; proje bütçesine eklenir.'));
   var budgetRow=h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',marginBottom:'12px'}},
-    h('div',{style:{flex:'0 0 160px'}},h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'3px'}},'Günlük Harcama (€)'),
-      h('input',{type:'number',value:fr.budgetSpent||'',placeholder:'0',oninput:function(e){fr.budgetSpent=Number(e.target.value)||0;},style:_clInputStyle()})),
     h('div',{style:{flex:'1 1 200px'}},h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'3px'}},'Genel Notlar'),
       h('input',{value:fr.generalNotes||'',placeholder:'',oninput:function(e){fr.generalNotes=e.target.value;},style:_clInputStyle()})),
     h('div',{style:{flex:'1 1 200px'}},h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'3px'}},'Ertesi Gün Planı'),
@@ -8194,7 +8216,7 @@ function buildFieldReportModal(fr){
     btn('Kapat',function(){setState({modal:null});},'#64748b','#fff','8px 14px'));
   var noteOnly=h('div',{style:{marginBottom:'12px'}},h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'3px'}},'Neden çalışılmadı? (ops.)'),
     h('input',{value:fr.generalNotes||'',placeholder:'Hava koşulları, malzeme bekleniyor, resmi tatil…',oninput:function(e){fr.generalNotes=e.target.value;},style:_clInputStyle()}));
-  var body=fr.noWork ? h('div',{},header,noWorkRow,noteOnly,footer) : h('div',{},header,noWorkRow,persSec,workSec,matSec,safetySec,reworkSec,budgetRow,photoSec,signSec,footer);
+  var body=fr.noWork ? h('div',{},header,noWorkRow,noteOnly,footer) : h('div',{},header,noWorkRow,persSec,workSec,matSec,safetySec,reworkSec,expenseSec,budgetRow,photoSec,signSec,footer);
   return modal('Saha Raporu',body,function(){setState({modal:null});},'860px');
 }
 
@@ -8232,6 +8254,62 @@ async function shipReqLoad(oppId){
     if(t) personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:today(), ...stamp() })).catch(function(){});
   });
   if(!state.modal) render();
+}
+// ── PROJE BÜTÇESİ (9 Ara 2026) ──
+// planlanan = kazanılan teklifin net alış maliyeti (Teklif Programı) · gerçekleşen = onaylı sevklerin stok maliyeti + saha raporu harcama kalemleri (€)
+// • Gerçekleşen 0 ise ÖLÇÜLMEZ (score null): hiç harcama yokken "bütçe içinde" sayılmaz.
+// • Süren projede İş Programı ilerlemesi (%) varsa beklenen = max(plan × ilerleme, sevk edilen malzeme) — malzeme metrajla sınırlı olduğundan erken sevk aşım sayılmaz.
+// • İlerleme yoksa / proje kapandıysa beklenen = planın tamamı. Puan: oran ≤ 1 → 1; aşımda 2 − oran (en az 0).
+function projBudgetInfo(o, endIso, KB){
+  KB = KB || perfKpiFor(_periodYear(endIso||today()));
+  if(!KB) return null;
+  const k=(KB.projects||{})[o.quotationId] || (KB.projects||{})[o.id];
+  const planned=k?Number(k.plannedCostEur)||0:0;
+  if(!planned) return null;
+  const end=String(endIso||today()).slice(0,10);
+  const shipped=Number(k.shippedCostEur)||0;
+  const spentFr=(state.fieldReports||[]).filter(function(r){ return r.projectId===o.id && r.status==='tamam' && String(r.reportDate||'').slice(0,10)<=end; })
+    .reduce(function(a,r){ return a+(Number(r.budgetSpent)||0); },0);
+  const actual=shipped+spentFr;
+  const closed=!!(o.execClosedAt && String(o.execClosedAt).slice(0,10)<=end);
+  let progress=null;
+  if(!closed){
+    const revs=(typeof ipList==='function'?ipList(o):[]).filter(function(r){ return String(r.date||'').slice(0,10)<=end && r.progress!=null && r.progress!==''; });
+    if(revs.length){ const pv=Number(revs[revs.length-1].progress); if(pv>0) progress=Math.min(1,pv/100); }
+  }
+  const expected = closed||progress==null ? planned : Math.max(planned*progress, shipped);
+  const ratio = actual>0 ? actual/expected : null;
+  const score = ratio==null ? null : (ratio<=1?1:Math.max(0,2-ratio));
+  return { planned, shipped, spentFr, actual, progress, expected, ratio, score, closed };
+}
+// Proje → Formlar: harcama / plan / fark özeti (yönetici ve projenin saha sorumlusu görür).
+function projBudgetBlock(o){
+  const cu=state.currentUser||{}; if(!(cu.isAdmin || (o.execSiteLead && o.execSiteLead===cu.displayName))) return h('span');
+  if(o.salesType==='servis' || o.salesType==='bakim') return h('span');
+  const b=projBudgetInfo(o, today());
+  const box=function(l,v,c){ return h('div',{style:{flex:'1 1 120px',background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:'8px',padding:'7px 10px'}},
+    h('div',{style:{fontSize:'10.5px',color:'#64748b'}},l), h('div',{style:{fontSize:'14px',fontWeight:'800',color:c||'#0f1f35'}},v)); };
+  let inner;
+  if(!b){
+    const st=(state.perfKpiStatus||{})[_periodYear(today())];
+    inner=h('div',{style:{fontSize:'12px',color:'#94a3b8'}}, st==='loading'||!st ? 'Bütçe verisi yükleniyor…' : (o.quotationId ? 'Teklif Programı\'nda bu projenin planlanan maliyeti bulunamadı.' : 'Projeye kazanılan teklif bağlı değil — bütçe izlenemiyor.'));
+  } else {
+    const diff=b.planned-b.actual;
+    inner=h('div',{},
+      h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
+        box('Planlanan (teklif net maliyeti)', eur(b.planned)),
+        box('Depodan sevk edilen', eur(b.shipped)),
+        box('Saha harcama kalemleri', eur(b.spentFr)),
+        box('Toplam harcama', eur(b.actual), b.actual>b.planned?'#dc2626':'#0f1f35'),
+        box(diff>=0?'Kalan bütçe':'Aşım', eur(Math.abs(diff)), diff>=0?'#16a34a':'#dc2626')),
+      h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'6px'}},
+        b.actual<=0 ? 'Henüz harcama yok — bütçe kriteri ölçülmüyor.'
+          : (b.progress!=null ? ('İş Programı ilerlemesi %'+Math.round(b.progress*100)+' → bu aşamada beklenen harcama '+eur(b.expected)+' · ')
+                              : (b.closed?'Proje kapandı — toplam plana göre · ':'İş Programı ilerlemesi yok — planın tamamına göre · '))
+            +'Bütçe puanı %'+Math.round((b.score||0)*100)));
+  }
+  return h('div',{style:{marginTop:'12px',paddingTop:'12px',borderTop:'1px solid #e2e8f0'}},
+    h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},'💶 Proje Bütçesi'), inner);
 }
 function shipReqBlock(o, closed){
   if(!o || o.salesType==='servis' || o.salesType==='bakim') return h('span');
@@ -9548,16 +9626,9 @@ function personelAutoMetric(kod, name, period, dept){
       var projs2=siteOwnedProjects(name,false,period);   // bütçe proje toplamıdır: projenin tüm raporları sayılır, proje yıl filtresinden geçer
       if(!projs2.length) return null;
       if(_periodYear(period)>=EVAL_NEW_FROM_YEAR){
-        // Faz 3: planlanan = kazanılan teklifin net alış maliyeti (Teklif Programı); gerçek = onaylı sevklerin stok maliyeti + saha raporu harcamaları (€).
-        // Bütçe içinde = 1; aşımda %100 aşım → 0'a doğru düşer.
+        // 9 Ara 2026: projBudgetInfo — harcama yoksa ölçülmez (null); süren projede İş Programı ilerlemesine göre beklenen harcamayla kıyaslanır.
         const KB=perfKpiFor(_periodYear(period)); if(!KB) return null;
-        return _avgScores(projs2, function(p){
-          const k=(KB.projects||{})[p.quotationId] || (KB.projects||{})[p.id]; const planned=k?Number(k.plannedCostEur)||0:0;   // fırsat teklife quotationId ile bağlı
-          if(!planned) return null;
-          const spentFr=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam';}).reduce(function(a,r){return a+(Number(r.budgetSpent)||0);},0);
-          const ratio=((Number(k.shippedCostEur)||0)+spentFr)/planned;
-          return ratio<=1?1:Math.max(0,2-ratio);
-        });
+        return _avgScores(projs2, function(p){ const b=projBudgetInfo(p, _pEndISO(period), KB); return b ? b.score : null; });
       }
       var scored=0,total2=0;
       projs2.forEach(function(p){
@@ -9768,7 +9839,7 @@ const CRIT_METRIC_NOTE_2027 = {
   hedefe_yonelim: 'Fırsat puanı = hedef sektör 0,5 + asgari proje büyüklüğü 0,5; fırsat tutarıyla ağırlıklı ortalama.',
   teklif_takip:   'Teklif gönderilince satış temsilcisine açılan "📄 Teklif takibi" görevlerinin vadesinde (7 gün) kapatılma oranı.',
   kesif_sure:     'Teklifi Son Gönderim Tarihinde gönderme oranı (yalnız bu yılın teklifleri; tarih boşsa talep + 7 gün).',
-  proje_butce:    '(Onaylı sevklerin stok maliyeti + saha raporu harcamaları) ÷ kazanılan teklifin net alış maliyeti. Bütçe içi %100; aşımda düşer. Stok dışı alınan malzeme/taşeron saha raporuna "Harcama" olarak girilmelidir.',
+  proje_butce:    '(Onaylı sevklerin stok maliyeti + saha raporu harcama kalemleri) ÷ beklenen harcama. Beklenen: süren projede plan × İş Programı ilerlemesi (en az sevk edilen malzeme), ilerleme yoksa / kapanan projede planın tamamı. Harcama hiç yoksa ölçülmez. Bütçe içi %100; aşımda düşer.',
   iscilik_kalite: '1 − (uygulama kaynaklı yeniden-iş ÷ saha raporu). Faz 3: kabul tutanağı eksikleri + garanti arızaları.',
   malzeme_verim:  'Yönetici elle % girer. (Otomatik ölçülemez: stok sistemi teklif metrajını aşan sevke izin vermediği için fire sistemde görünmez.)',
   teknik_dogruluk:'1 − (bu yıl "İç hata" nedenli revizyon ÷ bu yıl hazırladığı teklif). Nedeni revizyonu açan seçer, yönetici Teklif Programı\'nda düzeltir.',
@@ -9795,7 +9866,7 @@ const GAP_INFO = {
   kesif_sure:     {kim:'P', go:'proposals',     neden:'Bu yıl hazırladığı (vadesi gelmiş) teklif yok.', yap:'Teklif talebinde Son Gönderim Tarihini girin, gönderince Gönderildi yapın.'},
   teknik_dogruluk:{kim:'TP',                     neden:'Teklif Programı\'nda bu yıl hazırladığı teklif yok.', yap:'Teklifler Teklif Programı\'nda kişinin adıyla hazırlanmalı.'},
   termin_uyum:    {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede İş Programı İLK hali (Rev0) kaydedilmemiş.', yap:'Proje → 📆 İş Programı → ilk programı kaydedin.'},
-  proje_butce:    {kim:'TP',go:'projeler',      neden:'Projenin kazanılan teklifi bağlı değil ya da teklifte maliyet yok.', yap:'Fırsatın Teklif Programı teklifi bağlı ve onaylı olmalı.'},
+  proje_butce:    {kim:'P', go:'projeler',      neden:'Projede henüz harcama yok (sevk / saha harcama kalemi) ya da kazanılan teklif bağlı değil.', yap:'Proje → 📋 Saha Raporu → 💶 Harcama kalemlerini girin; malzeme için sevk talebi açın.'},
   isg_disiplin:   {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede saha raporu yok.', yap:'Proje → 📋 Saha Raporu girin (uygunsuzluk varsa yazıp 7 gün içinde kapatın).'},
   iscilik_kalite: {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede saha raporu yok.', yap:'Proje → 📋 Saha Raporu girin.'},
   saha_rapor:     {kim:'P', go:'projeler',      neden:'Saha/montaj aşamasındaki projede rapor beklenmiyor ya da hiç rapor yok.', yap:'Proje saha aşamasına geçince günlük saha raporu girin.'},
@@ -9820,7 +9891,7 @@ function _gapProjects(u, kod, period){
   if(kod==='termin_uyum') return ps.filter(o=>!ipList(o).length).map(o=>o.title+' — İş Programı yok');
   if(kod==='isg_disiplin' || kod==='iscilik_kalite') return ps.filter(o=>!frs(o)).map(o=>o.title+' — saha raporu yok ('+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması)');
   if(kod==='saha_rapor') return ps.map(o=>o.title+' — '+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması, '+frs(o)+' rapor');
-  if(kod==='proje_butce') return ps.map(o=>o.title+(o.quotationId?' — teklif bağlı':' — teklif BAĞLI DEĞİL'));
+  if(kod==='proje_butce') return ps.map(o=>{ if(!o.quotationId) return o.title+' — teklif BAĞLI DEĞİL'; const b=projBudgetInfo(o,_pEndISO(period)); return o.title+(b? (b.actual>0?' — harcama '+eur(b.actual):' — henüz harcama yok') : ' — planlanan maliyet yok'); });
   return [];
 }
 function dataGapsFor(u, period, sc){
@@ -13559,7 +13630,12 @@ function printFieldReport(fr, photos){
     blocks.push({k:'sec', title:'Yeniden-iş'});
     blocks.push({k:'table', cols:[26,0,120,150], head:['#','Açıklama','Kaynağı','Not'], rows:fr.reworkItems.map(function(r,i){ return '<tr><td>'+(i+1)+'</td><td>'+_ipEsc(r.desc||'')+'</td><td>'+_ipEsc((FR_REWORK_CAUSES.find(function(c){ return c.v===(r.cause||'uygulama'); })||{}).l||'')+'</td><td>'+_ipEsc(r.reason||'')+'</td></tr>'; })});
   }
-  if(fr.budgetSpent){ blocks.push({k:'sec', title:'Harcama'}); blocks.push({k:'html', html:'<div class="dc-p">'+_ipEsc(eur(fr.budgetSpent))+'</div>'}); }
+  const _exps=(normFieldReport(fr).expenses||[]).filter(function(x){ return (Number(x.tutar)||0)>0; });
+  if(_exps.length){
+    const _tl={}; FR_EXPENSE_TYPES.forEach(function(t){ _tl[t.v]=t.l; });
+    blocks.push({k:'sec', title:'Harcama kalemleri'});
+    blocks.push({k:'table', cols:[26,130,0,110,90], head:['#','Tür','Açıklama','Belge no','Tutar'], rows:_exps.map(function(x,i){ return '<tr><td>'+(i+1)+'</td><td>'+_ipEsc(_tl[x.tur]||x.tur||'')+'</td><td>'+_ipEsc(x.aciklama||'')+'</td><td>'+_ipEsc(x.belge||'')+'</td><td style="text-align:right">'+_ipEsc(eur(x.tutar))+'</td></tr>'; }).concat(['<tr><td></td><td colspan="3" style="font-weight:800">Toplam</td><td style="text-align:right;font-weight:800">'+_ipEsc(eur(frExpenseTotal({expenses:_exps})))+'</td></tr>'])});
+  }
   if(fr.generalNotes){ blocks.push({k:'sec', title:'Genel notlar'}); blocks.push({k:'html', html:'<div class="dc-p">'+_ipEsc(fr.generalNotes)+'</div>'}); }
   if(fr.nextDayPlan){ blocks.push({k:'sec', title:'Ertesi gün planı'}); blocks.push({k:'html', html:'<div class="dc-p">'+_ipEsc(fr.nextDayPlan)+'</div>'}); }
   const okPh=photos.filter(function(p){ return p && typeof p.dataURL==='string' && p.dataURL.indexOf('data:image/jpeg;base64,')===0; });
@@ -13724,6 +13800,7 @@ function buildProjeModal(oppId, tabOverride){
       clListBlock({ linkType:'project', linkId:o.id, newOpts:{ formType:'devreye', customerId:o.customerId||'', siteName:o.title||((cust&&cust.firmName)||''), projectId:o.id, linkType:'project', linkId:o.id } }),
       sfListBlock({ linkType:'project', linkId:o.id, newOpts:{ docType:'devreye', customerId:o.customerId||'', siteName:o.title||((cust&&cust.firmName)||''), projectId:o.id, linkType:'project', linkId:o.id } }),
       frListBlock({ linkType:'project', linkId:o.id, newOpts:{ customerId:o.customerId||'', projectId:o.id, linkType:'project', linkId:o.id } }),
+      projBudgetBlock(o),
       shipReqBlock(o, closed));
   } else {
     body=tasksBox;
