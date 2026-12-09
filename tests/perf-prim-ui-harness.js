@@ -16,7 +16,10 @@ function fixture(Y){
   const T=(who,due,done,status,x)=>Object.assign({id:'zt-t'+(++tid),fiscalYear:Y,createdAt:d('01-01'),assignedTo:who,title:'Test görevi',dueDate:due?d(due):'',completedAt:done?d(done):null,status:status},x||{});
   const G=who=>[T(who,'03-10','03-09','tamamlandi'),T(who,'04-10','04-15','tamamlandi'),T(who,'11-01',null,'yapilacak'),
     T(who,'05-01','04-30','onaylandi',{needsApproval:true,revisionCount:0}),T(who,'06-01','06-01','onaylandi',{needsApproval:true,revisionCount:2})];
-  const tasks=[...G(N.S1),...G(N.H1),...G(N.T1),...G(N.P1),...G(N.D1),
+  const tasks=[...G(N.S1),...G(N.H1),...G(N.T1),...G(N.P1),...G(N.D1),...G(N.M1),
+    T(N.S1,'08-10','08-09','tamamlandi',{dedupeKey:'teklif_takip_a'}),T(N.S1,'09-10','09-15','tamamlandi',{dedupeKey:'teklif_takip_b'}),
+    T(N.P1,'03-25','03-24','tamamlandi',{context:'proje',ctxV:2}),T(N.P1,'04-05','04-12','tamamlandi',{context:'proje',ctxV:2}),
+    T(N.D1,'11-15',null,'yapilacak',{dedupeKey:'sevk_talebi_x'}),
     T(N.M1,'02-10','02-09','tamamlandi',{title:'Tahsilat — X'}),
     T(N.M1,'03-10','03-20','tamamlandi',{title:'Tahsilat — Y'}),
     T(N.M1,'05-01','05-01','tamamlandi',{title:'Fatura kesimi — A'}),
@@ -156,7 +159,7 @@ function checkBordro(per){
   runUI(Y,11,30,Y+'-11',null,()=>{ checkCards(Y+'-11'); checkBordro(Y+'-11'); });
   runUI(Y,6,30,Y+'-06',null,()=>{ checkCards(Y+'-06'); checkBordro(Y+'-06'); });
   runUI(Y,12,31,Y+'-12',()=>{ state.profitStatus='loading'; },()=>{ const t=cardText(N.S1); has(Y+' kâr yok S1',t,'kâr verisi henüz yüklenmedi'); });
-  if(Y>=2027) runUI(Y,12,31,Y+'-12',()=>{ state.perfKpiStatus={[Y]:'fail'}; },()=>{
+  runUI(Y,12,31,Y+'-12',()=>{ state.perfKpiStatus={[Y]:'fail'}; },()=>{
     ['H1','P1','D1'].forEach(k=>has(Y+' KPI yok '+k,cardText(N[k]),'ölçüm verisi (bütçe / revizyon / stok) alınamadı'));
     ['S1','T1','M1'].forEach(k=>hasNot(Y+' KPI yok '+k,cardText(N[k]),'ölçüm verisi'));
   });

@@ -312,7 +312,7 @@ const EVAL_CRITERIA_2027 = {
     {kod:'yonetici',       label:'Kalite / iç-dış ilişki / ekip uyumu (Yönetici Puanı)',auto:false,weight:0.20},
   ],
 };
-const EVAL_NEW_FROM_YEAR = 2027;
+const EVAL_NEW_FROM_YEAR = 2026;   // 9 Ara 2026: yeni yapı 2026'ya da uygulandı (prim deneme aşamasında — kullanıcı kararı)
 // Departman + yıl için kriter listesi (2027+ yeni yapı, öncesi eski yapı).
 function evalCriteriaFor(dept, year){
   if(Number(year)>=EVAL_NEW_FROM_YEAR && EVAL_CRITERIA_2027[dept]) return EVAL_CRITERIA_2027[dept];
@@ -5195,7 +5195,7 @@ function buildTargetsModal() {
           (()=>{
             if(!targets.activityReps) targets.activityReps = {};
             return h('div',{style:{marginTop:'10px'}},
-              h('div',{style:{fontSize:'11px',color:'#4a6080',fontWeight:'600',marginBottom:'5px'}},'🚶 AYLIK AKTİVİTE HEDEFİ (2027+)'),
+              h('div',{style:{fontSize:'11px',color:'#4a6080',fontWeight:'600',marginBottom:'5px'}},'🚶 AYLIK AKTİVİTE HEDEFİ'),
               h('div',{style:{display:'flex',alignItems:'center',gap:'10px'}},
                 makeNumInput(()=>Number(targets.activityReps[u.displayName])||0, v=>targets.activityReps[u.displayName]=v),
                 h('div',{style:{color:'#4a6080',fontSize:'13px',fontWeight:'600',whiteSpace:'nowrap'}},'puan/ay'),
@@ -9158,16 +9158,16 @@ function taskPeople(){
 // Çoklu departman: ana departman (u.department → performans/prim) + ek departmanlar (u.extraDepts → görev atama, devir, stok yetkisi).
 function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts)||[]), (u&&u.depo)?'stok':''].filter(Boolean))]; }
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
-function personelTaskStats(name, period, ytd){
+function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
   const ts = (state.tasks||[]).map(normTask)
-    .filter(t=>recFY(t)===fy && t.assignedTo===name && (win(t.dueDate,period)||win(t.completedAt,period)));
+    .filter(t=>recFY(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (win(t.dueDate,period)||win(t.completedAt,period)));
   const total = ts.length;
   const done = ts.filter(t=>taskIsClosed(t)).length;
   // Performans sebebiyle bu kişinin elinden alınmış görevler → negatif sinyal.
   // O2: devir TARİHİ de dönem penceresinde olmalı — Ocak'taki bir devir Ağustos oranını düşürmesin.
-  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy &&
+  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
     (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at,period))).length;
   // Payda: kapanan + vadesi geçmiş açık görevler + performans sebebiyle alınanlar.
   // Vadesi henüz gelmemiş açık görevler oranı haksız düşürmesin (zamanında teslim ile aynı mantık).
@@ -9177,11 +9177,11 @@ function personelTaskStats(name, period, ytd){
   return { total, done, openOverdue, takenAway, denom, ratio: denom? done/denom : null };
 }
 // Zamanında teslim oranı — tamamlanan görevlerin vadesinde kapatılma oranı (tamamlama ≠ zamanında)
-function personelTaskPunctual(name, period, ytd){
+function personelTaskPunctual(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
   const ts = (state.tasks||[]).map(normTask)
-    .filter(t=>recFY(t)===fy && t.assignedTo===name && (win(t.dueDate,period)||win(t.completedAt,period)));
+    .filter(t=>recFY(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (win(t.dueDate,period)||win(t.completedAt,period)));
   // O1: payda yalnızca KAPANMIŞ görevler. Eskiden tüm görevler paydaydaydı; vadesi
   // henüz gelmemiş, devam eden bir görev "geç teslim" sayılıp oranı haksız düşürüyordu.
   // Vadesi GEÇMİŞ ama hâlâ açık görevler paydaya dahil edilir (gerçekten geç kalınmıştır).
@@ -9203,15 +9203,15 @@ function personelTaskPunctual(name, period, ytd){
 }
 // Doğruluk = ilk seferde onaylanan / (onaylanan + revizyona düşen), yalnız onay gerektiren görevler.
 // Performans sebebiyle elinden alınanlar da payda tarafına eklenir (kalite düşürücü).
-function personelTaskDogruluk(name, period){
+function personelTaskDogruluk(name, period, excl){
   const fy = _periodYear(period);
   // O2: dönem penceresi burada da uygulanır (eskiden tüm mali yıl taranıyordu).
   const win = s=>_pYtdInPeriod(s,period);
-  const ts = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && t.assignedTo===name && t.needsApproval
+  const ts = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && t.assignedTo===name && t.needsApproval && !(excl && excl(t))
     && (win(t.dueDate)||win(t.completedAt)||win(t.createdAt)));
   const approvedClean = ts.filter(t=>t.status==='onaylandi' && (t.revisionCount||0)===0).length;
   const reviseCount = ts.reduce((a,t)=>a+(t.revisionCount||0),0);
-  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy &&
+  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
     (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at))).length;
   const denom = approvedClean + reviseCount + takenAway;
   if(denom===0) return null;
@@ -9304,7 +9304,8 @@ function personelAutoMetric(kod, name, period, dept){
       return Math.min(cum/targetPct, 1.5);
     }
     case 'teklif_takip': {
-      if(_periodYear(period)>=EVAL_NEW_FROM_YEAR) return _pPropOnTime(name, period);
+      // 9 Ara 2026: satışçının işi teklifi HAZIRLAMAK değil TAKİP etmek → teklif gönderilince açılan "📄 Teklif takibi" görevlerinin vadesinde (7 gün) kapatılması.
+      if(_periodYear(period)>=EVAL_NEW_FROM_YEAR) return _pTaskOnTimeBy(name, period, _pIsTeklifTakipTask);
       // Teklif kayıtlarında sahibi 'preparedBy', vadesi 'validUntil'dır (assignedTo/dueDate yok).
       const isFinal = s => s==='Onaylandı' || s==='Reddedildi';
       // Dönem = teklifin GÖNDERİLDİĞİ tarih (gönderilmemişse talep tarihi). Geç = vadesi (Dead Line) geçmiş ve hâlâ gönderilmemiş,
@@ -9495,12 +9496,9 @@ function personelAutoMetric(kod, name, period, dept){
     case 'raporlama':
       // 2027+ kilometre taşı: Faz 3'e kadar proje bağlamlı görevlerin vadesinde kapatılması (genel görev havuzu Görev disiplini'nde).
       if(kod==='km_tasi' && _periodYear(period)>=EVAL_NEW_FROM_YEAR){
-        // Faz 3: teklifini HAZIRLADIĞI kazanılmış projelerin İş Programı termin skoru (İlk program temel alınır).
-        const fyK=_periodYear(period), endM=_pEndISO(period);
-        const ids=new Set(P.filter(p=>p.preparedBy===name && p.opportunityId).map(p=>p.opportunityId));
-        const pk=(state.opportunities||[]).filter(o=>ids.has(o.id) && o.stage==='KAZANILDI' && o.salesType!=='servis' && o.salesType!=='bakim' && _projInFy(o,fyK));
-        if(!pk.length) return null;
-        return _avgScores(pk, o=>_ipScheduleScore(o,endM));
+        // 9 Ara 2026: proje grubunun KENDİ teslimleri (sözleşme açılışı, hidrolik hesap, shop drawing, BOQ, sipariş formu… — proje bağlamlı görevler) vadesinde mi?
+        // İş Programı termini saha sorumlusunun "Termin uyumu"nda ölçülür (aynı termin iki kişiye yazılmaz).
+        return _pTaskOnTimeBy(name, period, _pIsProjeMilestoneTask);
       }
       return personelTaskPunctual(name, period, true);
     // Keşif/teklif hazırlama süresi — bu kişiye ait tekliflerin zamanında (gecikmesiz) hazırlanma oranı
@@ -9753,7 +9751,7 @@ const CRIT_METRIC_NOTE = {
   iscilik_kalite: '1 − (yeniden-iş kalemi sayısı ÷ saha raporu sayısı).',
   yonetici:       'Yönetici Puanı (1-5) ÷ 5 — yıl başından bu döneme kadar PUAN VERİLEN ayların ortalaması.',
   // ── 2027 kriterleri ──
-  gorev_disiplin: 'Görev disiplini (tek kriter): tamamlama %40 + vadesinde kapatma %40 + revizyonsuz onay %20. Verisi olmayan alt ölçüm düşer.',
+  gorev_disiplin: 'Görev disiplini (tek kriter): tamamlama %40 + vadesinde kapatma %40 + revizyonsuz onay %20. Verisi olmayan alt ölçüm düşer. Departmanın kendi kriterinde ölçülen görevler buraya girmez (muhasebe: tahsilat/fatura/sipariş/vergi/rapor · depo: sevk talebi · proje: proje görevleri · satış: teklif takibi).',
   teklif_katki:   'Hazırladığı tekliflerin bağlı olduğu, kazanılan satış fırsatlarının cirosu (YTD) ÷ yıllık bireysel hedefin geçen aya düşen payı.',
   ilk_cozum:      'Kapanan arızadan sonra 30 gün içinde aynı müşteride yeni arıza açılmadıysa ilk seferde çözülmüş sayılır (30 günü dolmayanlar beklemede).',
   isg_disiplin:   'Bildirilen İSG uygunsuzluklarının rapor tarihinden itibaren 7 gün içinde kapatılma oranı (saha sorumlusu proje → Saha Raporu → İSG Uygunsuzlukları\'ndan notla kapatır; tarih kayıt günüdür). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
@@ -9763,12 +9761,12 @@ const CRIT_METRIC_NOTE = {
   sevk_sure:      'Saha sorumlusunun açtığı sevk taleplerinden istenen tarihe kadar hazırlananların oranı (tarihi geçmiş açık talep = geç).',
   mal_kabul:      'Mal kabul kaydının malın geliş tarihinden en geç 2 gün içinde girilme oranı (Teklif Programı).',
 };
-// 2027+ yapıda aynı kodu taşıyan ama ölçümü değişen kriterlerin notu (yıl bazlı).
+// Yeni yapıda (EVAL_NEW_FROM_YEAR+) aynı kodu taşıyan ama ölçümü değişen kriterlerin notu (yıl bazlı).
 const CRIT_METRIC_NOTE_2027 = {
-  km_tasi:        'Teklifini hazırladığı kazanılmış projelerin İş Programı termin skoru (İlk program temel alınır; Termin uyumu ile aynı ölçü).',
+  km_tasi:        'Proje grubunun kendi teslimleri: proje bağlamlı görevlerin (sözleşme/iş emri açılışı, hidrolik hesap, shop drawing, BOQ, sipariş formu…) vadesinde kapatılma oranı. İş Programı termini saha sorumlusunda ölçülür.',
   aktivite:       'Puan (ziyaret 1 + randevu 1 + yeni fırsat 2) ÷ (kişinin aylık aktivite hedefi × geçen ay). Hedef Hedefler ekranından; boşsa 20.',
   hedefe_yonelim: 'Fırsat puanı = hedef sektör 0,5 + asgari proje büyüklüğü 0,5; fırsat tutarıyla ağırlıklı ortalama.',
-  teklif_takip:   'Teklifi Son Gönderim Tarihinde gönderme oranı (yalnız bu yılın teklifleri; tarih boşsa talep + 7 gün).',
+  teklif_takip:   'Teklif gönderilince satış temsilcisine açılan "📄 Teklif takibi" görevlerinin vadesinde (7 gün) kapatılma oranı.',
   kesif_sure:     'Teklifi Son Gönderim Tarihinde gönderme oranı (yalnız bu yılın teklifleri; tarih boşsa talep + 7 gün).',
   proje_butce:    '(Onaylı sevklerin stok maliyeti + saha raporu harcamaları) ÷ kazanılan teklifin net alış maliyeti. Bütçe içi %100; aşımda düşer. Stok dışı alınan malzeme/taşeron saha raporuna "Harcama" olarak girilmelidir.',
   iscilik_kalite: '1 − (uygulama kaynaklı yeniden-iş ÷ saha raporu). Faz 3: kabul tutanağı eksikleri + garanti arızaları.',
@@ -9838,7 +9836,7 @@ async function setEvalNA(person, period, kod, reason){
   }catch(e){ showToast('❌ Kaydedilemedi: '+(e&&e.message||''),'#dc2626'); return false; }
 }
 function personelCritOran(c, name, period, dept, ev, person){
-  if(c.kod==='gorev_disiplin') return personelGorevDisiplin(name, period, c.sub);
+  if(c.kod==='gorev_disiplin') return personelGorevDisiplin(name, period, c.sub, dept);
   if(c.auto) return personelAutoMetric(c.kod, name, period, dept);
   // "yonetici" kalemi Yönetici Puanı (1-5) ile beslenir; diğer manuel kriterler girilene kadar hesap dışıdır.
   if(c.kod==='yonetici'){ const ms = _evalManagerAvg(person||name, period); return ms!=null ? ms/5 : null; }
@@ -9846,12 +9844,28 @@ function personelCritOran(c, name, period, dept, ev, person){
 }
 // 2027 — GÖREV DİSİPLİNİ: aynı görev havuzu tek kriterde; alt ölçümler ağırlıklı ortalanır, verisi olmayan alt ölçüm düşer.
 //  tam = tamamlama (kapanan ÷ kapanan+geciken+elinden alınan) · zam = vadesinde kapatma · dog = revizyonsuz onay
-function personelGorevDisiplin(name, period, sub){
+// 9 Ara 2026 — ÇİFT SAYIM YOK: departmanın kendi kriterinde ölçülen görevler Görev disiplini'ne girmez.
+//  muhasebe: tahsilat / fatura / sipariş / vergi / rapor görevleri · stok: sevk talebi görevleri
+//  proje: proje bağlamlı (icra) görevleri → Kilometre taşı · satış: teklif takibi görevleri → Teklif takip
+function _pIsMuhTypedTask(t){
+  const ti=String(t.title||''), dk=String(t.dedupeKey||'');
+  return ti.indexOf('Tahsilat')>=0 || ti.indexOf('Fatura')>=0 || ti.indexOf('Sipari')>=0 || ti.indexOf('sipari')>=0 || dk.indexOf('tax_')===0 || dk.indexOf('rapor_')===0;
+}
+const _pIsTeklifTakipTask = t => String(t.dedupeKey||'').indexOf('teklif_takip_')===0;
+const _pIsProjeMilestoneTask = t => t.context==='proje';
+const GD_EXCLUDE = {
+  muhasebe: _pIsMuhTypedTask,
+  stok:     t => String(t.dedupeKey||'').indexOf('sevk_talebi_')===0,
+  proje:    _pIsProjeMilestoneTask,
+  satis:    _pIsTeklifTakipTask,
+};
+function personelGorevDisiplin(name, period, sub, dept){
   const sw = sub || {tam:0.4, zam:0.4, dog:0.2};
+  const ex = GD_EXCLUDE[dept] || null;
   const parts = [
-    [sw.tam||0, personelTaskStats(name, period, true).ratio],
-    [sw.zam||0, personelTaskPunctual(name, period, true)],
-    [sw.dog||0, personelTaskDogruluk(name, period)],
+    [sw.tam||0, personelTaskStats(name, period, true, ex).ratio],
+    [sw.zam||0, personelTaskPunctual(name, period, true, ex)],
+    [sw.dog||0, personelTaskDogruluk(name, period, ex)],
   ].filter(p=>p[0]>0 && p[1]!=null);
   const tw = parts.reduce((a,p)=>a+p[0],0);
   if(!tw) return null;

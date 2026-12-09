@@ -16,7 +16,10 @@ function fixture(Y){
   const T=(who,due,done,status,x)=>Object.assign({id:'zt-t'+(++tid),fiscalYear:Y,createdAt:d('01-01'),assignedTo:who,title:'Test görevi',dueDate:due?d(due):'',completedAt:done?d(done):null,status:status},x||{});
   const G=who=>[T(who,'03-10','03-09','tamamlandi'),T(who,'04-10','04-15','tamamlandi'),T(who,'11-01',null,'yapilacak'),
     T(who,'05-01','04-30','onaylandi',{needsApproval:true,revisionCount:0}),T(who,'06-01','06-01','onaylandi',{needsApproval:true,revisionCount:2})];
-  const tasks=[...G(N.S1),...G(N.H1),...G(N.T1),...G(N.P1),...G(N.D1),
+  const tasks=[...G(N.S1),...G(N.H1),...G(N.T1),...G(N.P1),...G(N.D1),...G(N.M1),
+    T(N.S1,'08-10','08-09','tamamlandi',{dedupeKey:'teklif_takip_a'}),T(N.S1,'09-10','09-15','tamamlandi',{dedupeKey:'teklif_takip_b'}),
+    T(N.P1,'03-25','03-24','tamamlandi',{context:'proje',ctxV:2}),T(N.P1,'04-05','04-12','tamamlandi',{context:'proje',ctxV:2}),
+    T(N.D1,'11-15',null,'yapilacak',{dedupeKey:'sevk_talebi_x'}),
     T(N.M1,'02-10','02-09','tamamlandi',{title:'Tahsilat — X'}),
     T(N.M1,'03-10','03-20','tamamlandi',{title:'Tahsilat — Y'}),
     T(N.M1,'05-01','05-01','tamamlandi',{title:'Fatura kesimi — A'}),
@@ -102,23 +105,15 @@ function crit(per,k,exp){
   return {es,eg,ec};
 }
 const GD=.4*.8+.4*.6+.2/3;
-const EXP={
-  2026:{
-    S1:{birey_hedef:.5,karlilik:.75,sirket_hedef:.475,teklif_takip:.5,aktivite:17/240,gorev:.8,gorev_dogruluk:1/3,hedefe_yonelim:.5,yonetici:.7},
-    H1:{zamaninda_teslim:.6,proje_butce:.5,is_emri:.8,gorev_dogruluk:1/3,is_guvenligi:1/3,iscilik_kalite:2/3,saha_rapor:.6,malzeme_verim:.9,yonetici:.6},
-    T1:{servis_hedef:.75,cozum_suresi:.5,periyodik_bakim:.5,acik_servis:.75,ilk_cozum:.7,gorev:.8,gorev_dogruluk:1/3,yonetici:.8},
-    P1:{birey_hedef:0,km_tasi:.6,kesif_sure:1,teknik_dogruluk:.6,gorev:.8,gorev_dogruluk:1/3,yonetici:.6},
-    M1:{tahsilat:.5,siparis_takip:.5,faturalama:1,yonetici:1,raporlama:4/7,gorev:6/7,gorev_dogruluk:null,evrak_duzen:.9},
-    D1:{stok_takip:.9,sevkiyat:.8,depo_duzen:.7,yonetici:.8,raporlama:.6,gorev:.8,gorev_dogruluk:1/3,evrak_duzen:.6},
-  },
-  2027:{
-    S1:{birey_hedef:.5,karlilik:.75,sirket_hedef:.475,teklif_takip:.25,aktivite:19/24,hedefe_yonelim:.6,gorev_disiplin:GD,yonetici:.7},
+const E27={
+    S1:{birey_hedef:.5,karlilik:.75,sirket_hedef:.475,teklif_takip:.5,aktivite:19/24,hedefe_yonelim:.6,gorev_disiplin:GD,yonetici:.7},
     H1:{termin_uyum:.2/((4+1/7)/8),proje_butce:.85,isg_disiplin:.5,iscilik_kalite:2/3,saha_rapor:.6,malzeme_verim:.9,gorev_disiplin:GD,yonetici:.6},
     T1:{servis_hedef:.75,cozum_suresi:.5,periyodik_bakim:.5,acik_servis:.75,ilk_cozum:.5,gorev_disiplin:GD,yonetici:.8},
-    P1:{teklif_katki:.5,km_tasi:.75,kesif_sure:.5,teknik_dogruluk:.75,gorev_disiplin:GD,yonetici:.6},
-    M1:{tahsilat:.5,faturalama:1,siparis_takip:.5,yasal_takvim:.5,gorev_disiplin:(.4*6/7+.4*4/7)/.8,evrak_duzen:.9,yonetici:1},
+    P1:{teklif_katki:.5,km_tasi:.5,kesif_sure:.5,teknik_dogruluk:.75,gorev_disiplin:GD,yonetici:.6},
+    M1:{tahsilat:.5,faturalama:1,siparis_takip:.5,yasal_takvim:.5,gorev_disiplin:GD,evrak_duzen:.9,yonetici:1},
     D1:{sayim_dogruluk:.8,sevk_sure:1/3,mal_kabul:.5,depo_duzen:.7,gorev_disiplin:GD,evrak_duzen:.6,yonetici:.8},
-  }};
+  };
+const EXP={2026:E27,2027:E27};
 [2026,2027].forEach(Y=>{
   // Aralık (yıl sonu): tüm kriterler + prim
   run(Y,12,31,()=>{
@@ -138,7 +133,7 @@ const EXP={
     });
     // S2: N/A + aşım (Aralık'ta hak edilir)
     const s2=personelPrim(Uf('S2'),per), wB=.35/.45, wY=.10/.45;
-    chk(per+' S2 N/A sayısı',(Y>=2027?6:7),s2.naRows.length);
+    chk(per+' S2 N/A sayısı',6,s2.naRows.length);
     chk(per+' S2 Σetkin ağırlık',1,s2.rows.reduce((a,r)=>a+r.weightEff,0));
     chk(per+' S2 birey etkin ağırlık',wB,s2.rows.find(r=>r.kod==='birey_hedef').weightEff);
     chk(per+' S2 skor (ham)',wB*1.5+wY,s2.skor); chk(per+' S2 eşik skoru (tavanlı)',1,s2.skorGate); chk(per+' S2 kapsam',1,s2.coverage);
@@ -156,7 +151,7 @@ const EXP={
   // Haziran: geçen süre oranı (6/12), pace tavanı, eşik skoru tavanı
   run(Y,6,30,()=>{
     const per=Y+'-06';
-    const e=Y>=2027
+    const e=Y>=2026
       ? {servis_hedef:1.5,cozum_suresi:.5,periyodik_bakim:.5,acik_servis:2/3,ilk_cozum:.5,gorev_disiplin:.4*1+.4*.75+.2/3,yonetici:null}
       : {servis_hedef:1.5,cozum_suresi:.5,periyodik_bakim:.5,acik_servis:2/3,ilk_cozum:null,gorev:1,gorev_dogruluk:1/3,yonetici:null};
     const x=crit(per,'T1',e);
@@ -166,7 +161,7 @@ const EXP={
     chk(per+' T1 hak ediş',2000*ratio,pr.earnedToDate);
   });
   // Teklif Programı verisi yüklenemedi → prim kaydı kapalı
-  if(Y>=2027) run(Y,12,31,()=>{
+  run(Y,12,31,()=>{
     state.perfKpiStatus={[Y]:'fail'};
     const pr=personelPrim(Uf('D1'),Y+'-12');
     chk(Y+' KPI yok → D1 kpiMissing',1,pr.kpiMissing?1:0);
