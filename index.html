@@ -7401,7 +7401,7 @@ function renderServices() {
     ));
   });
 
-  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Tutar (€)","Durum","Teklif","Talep Tarihi","Dead Line","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
+  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Tutar (€)","Durum","Teklif","Talep Tarihi","Son Gönderim Tarihi","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
   const tbody=h('tbody',{});
   svcFiltered.forEach((s,i)=>{
     const c=custById(s.customerId);
