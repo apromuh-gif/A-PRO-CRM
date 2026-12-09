@@ -14010,57 +14010,137 @@ function renderPerfMe(){
   if(!me) return h('div',{}, head, h('div',{style:{padding:'24px',textAlign:'center',color:T4,background:'#fff',borderRadius:'12px',border:'1px solid #d0daea'}},'Departmanınız atanmadığı için performans kriterleri hesaplanamıyor. Yöneticinizle görüşün.'));
   const sc = personelScore(me, period);
   if(!sc) return h('div',{}, head, h('div',{style:{padding:'24px',textAlign:'center',color:T4,background:'#fff',borderRadius:'12px',border:'1px solid #d0daea'}},'Departmanınız için tanımlı performans kriteri bulunamadı.'));
+  // ═══ 9 Ara 2026 — MOTİVE EDİCİ PERFORMANSIM: durum + prim kapısı (tutarsız) · puanını yükselten işler · kısa kriterler · başarılar ═══
   const pct = v => Math.round((v||0)*100)+'%';
-  const barColor = sc.skor>=1?'#16a34a':sc.skor>=0.7?'#d97706':'#dc2626';
-  const note = h('div',{style:{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:'10px',padding:'10px 14px',marginBottom:'12px',fontSize:'12px',color:'#1e3a6e',lineHeight:'1.55'}},
-    'Bu ekran yalnız SİZE aittir; kimsenin skorunu göremezsiniz. Oranlar yıl başından seçili döneme kadar (YTD) hesaplanır. '
-    + 'Veri üretmeyen kriterin ağırlığı skora eklenmez (taralı bölüm). Yönetici notu bu ekranda gösterilmez.');
-  const card = h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'16px'}},
-    h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}},
-      h('div',{style:{flex:'1',minWidth:'140px'}},
-        h('div',{style:{fontWeight:'700',fontSize:'15px',color:'#0f1f35'}},me.displayName),
-        h('div',{style:{fontSize:'11px',color:T3}},(DEPT_LABEL[me.department]||me.department)+' · '+period)
-      ),
-      h('div',{style:{textAlign:'right'}},
-        h('div',{style:{fontSize:'24px',fontWeight:'800',color:barColor}},pct(sc.skor)),
-        h('div',{style:{fontSize:'10px',color:T4}},'Toplam Skor')
-      )
-    ),
-    h('div',{style:{height:'8px',background:'#e2e8f0',borderRadius:'4px',overflow:'hidden',margin:'12px 0',display:'flex'}},
-      h('div',{style:{height:'100%',width:Math.min(100,(sc.skor||0)*100)+'%',background:barColor}}),
-      h('div',{style:{height:'100%',width:Math.max(0,Math.min(100,(1-(sc.coverage||0))*100))+'%',background:'repeating-linear-gradient(45deg,#cbd5e1,#cbd5e1 3px,#e2e8f0 3px,#e2e8f0 6px)'}})
-    ),
-    (sc.missing && sc.missing.length) ? h('div',{style:{fontSize:'11px',color:'#b45309',background:'#fffbeb',border:'1px solid #fde68a',borderRadius:'8px',padding:'7px 10px',marginBottom:'10px',lineHeight:'1.5'}},
-      '⚠️ '+sc.avail.length+'/'+(sc.rows.length-(sc.naRows||[]).length)+' uygulanabilir kriterde veri var — ağırlığın %'+Math.round((sc.coverage||0)*100)+'\'i hesaplanıyor. Veri olmayan: '+(sc.missing.map(m=>m.label).join(', ')||'—')+((sc.naRows||[]).length?(' · Bu kriterler sizde uygulanmıyor (N/A): '+sc.naRows.map(m=>m.label).join(', ')):'')
-    ) : h('span'),
-    h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,margin:'4px 0 6px'}},'Kriterler'),
-    ...sc.rows.map(r=>h('div',{style:{padding:'6px 0',borderBottom:'1px dashed #eef2f7',opacity:r.na?'0.75':'1'}},
-      h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'8px',fontSize:'12.5px'}},
-        h('span',{style:{color: (r.na||r.oran==null)?'#94a3b8':'#334155'}}, (r.auto?'⚙ ':'✎ ')+r.label),
-        r.na
-          ? h('span',{style:{fontWeight:'700',whiteSpace:'nowrap',color:'#991b1b'}},'N/A — sizde uygulanmıyor')
-          : h('span',{style:{fontWeight:'700',whiteSpace:'nowrap',color: r.oran==null?'#94a3b8':(r.oran>=1?'#16a34a':r.oran>=0.7?'#d97706':'#dc2626')}},
-              (r.oran==null?'veri yok':pct(r.oran))+' · ağırlık '+Math.round((r.weightEff||0)*100)+'%')
-      ),
-      h('div',{style:{fontSize:'10.5px',color:'#94a3b8',lineHeight:'1.45',marginTop:'2px'}}, r.na ? ('Gerekçe: '+r.naReason) : critMetricNote(r, period))
-    ))
-  );
-  // 9 Ara 2026 — "Senden beklenen eksik veriler": personelin kendisinin girmesi gerekenler + başkasının girecekleri.
+  const col = v => v==null?'#94a3b8':(v>=1?'#16a34a':v>=0.7?'#d97706':'#dc2626');
+  const tdy = today();
+  const pr = personelPrim(me, period);
+  // Geçen aya göre değişim
+  const mNo = _monthNum(period);
+  const prevSc = mNo>1 ? personelScore(me, fy+'-'+String(mNo-1).padStart(2,'0')) : null;
+  const delta = prevSc ? Math.round(((sc.skor||0)-(prevSc.skor||0))*100) : null;
+  // Eksik veriler (yalnız personelin kendisi açabilecekleri → kapsam kazancı)
   const gaps = dataGapsFor(me, period, sc);
   const mine = gaps.filter(g=>g.kim==='P'), others = gaps.filter(g=>g.kim!=='P');
-  const gapCard = gaps.length ? h('div',{style:{background:'#fff',border:'1px solid #fde68a',borderLeft:'4px solid #d97706',borderRadius:'12px',padding:'12px 14px',marginTop:'12px'}},
-    h('div',{style:{fontWeight:'700',fontSize:'13.5px',color:'#92400e',marginBottom:'6px'}},'📋 Senden beklenen eksik veriler'),
-    mine.length ? h('div',{}, ...mine.map(g=>h('div',{style:{display:'flex',gap:'10px',alignItems:'flex-start',padding:'6px 0',borderTop:'1px dashed #f1e3b5',flexWrap:'wrap'}},
+  const covGain = mine.reduce((a,g)=>a+g.weight,0);
+  const covAfter = Math.min(1,(sc.coverage||0)+covGain);
+  // Görevler
+  const myTasks = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===me.displayName && recFY(t)===fy);
+  const openT = myTasks.filter(t=>!taskIsClosed(t) && t.status!=='tamamlandi' && t.dueDate);
+  const overdue = openT.filter(t=>String(t.dueDate).slice(0,10)<tdy).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
+  const in7 = (()=>{ const d=_toDate(tdy); d.setDate(d.getDate()+7); return _toISOd(d); })();
+  const soon = openT.filter(t=>{ const d=String(t.dueDate).slice(0,10); return d>=tdy && d<=in7; }).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
+  // Açık İSG uygunsuzlukları (saha sorumlusu olduğu projeler)
+  const isgOpen = [];
+  siteOwnedProjects(me.displayName, true, period).forEach(o=>{
+    (state.fieldReports||[]).filter(f=>f.projectId===o.id && f.status!=='taslak').forEach(f=>{
+      (f.safetyIncidents||[]).forEach((inc,i)=>{ if(!(f.safetyClosures||{})['i'+i]){
+        const rd = _toDate(String(f.reportDate||'').slice(0,10)); if(!rd) return;
+        const left = 7 - Math.floor((_toDate(tdy)-rd)/864e5);
+        isgOpen.push({o, f, inc, left});
+      }});
+    });
+  });
+  // ── 1) DURUM KARTI ──
+  const skP = Math.max(0,Math.min(100,Math.round((sc.skor||0)*100)));
+  const ring = h('div',{style:{width:'104px',height:'104px',borderRadius:'50%',flexShrink:'0',display:'flex',alignItems:'center',justifyContent:'center',
+      background:'conic-gradient('+col(sc.skor)+' '+(skP*3.6)+'deg, #e2e8f0 0deg)'}},
+    h('div',{style:{width:'80px',height:'80px',borderRadius:'50%',background:'#fff',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center'}},
+      h('div',{style:{fontSize:'22px',fontWeight:'800',color:col(sc.skor)}},pct(sc.skor)),
+      h('div',{style:{fontSize:'9.5px',color:T4}},'Skor')));
+  let motto;
+  if(mine.length && covAfter>(sc.coverage||0)+0.001) motto = '🚀 '+mine.length+' işi tamamlarsan puanının hesaplanan kısmı %'+Math.round((sc.coverage||0)*100)+' → %'+Math.round(covAfter*100)+' olur.';
+  else if(overdue.length) motto = '⏰ '+overdue.length+' görevin vadesi geçti — bugün kapatırsan görev disiplinin toparlanır.';
+  else if((sc.skor||0)>=1) motto = '🏆 Harika gidiyorsun — hedefin üzerindesin!';
+  else motto = '💪 İyi gidiyorsun — aşağıdaki işlerle puanını yükseltebilirsin.';
+  // Prim kapısı durumu (TUTAR GÖSTERİLMEZ)
+  let gateBox = h('span');
+  if(pr && Number(pr.base)>0){
+    const thr = pr.cfg.threshold||0, sg = pr.skorGate||0, cv = pr.coverage||0;
+    const covNeed = Math.max(0, 0.70-cv), skNeed = Math.max(0, thr-sg);
+    const lines = [
+      h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
+        h('span',{},(cv>=0.70?'✅':'⬜')+' Veri kapsamı %'+Math.round(cv*100)+' (en az %70)'),
+        h('span',{style:{fontWeight:'700',color:cv>=0.70?'#16a34a':'#b45309'}}, cv>=0.70?'tamam':'%'+Math.ceil(covNeed*100)+' kaldı')),
+      h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
+        h('span',{},(sg>=thr?'✅':'⬜')+' Eşik skoru %'+Math.round(sg*100)+' (eşik %'+Math.round(thr*100)+')'),
+        h('span',{style:{fontWeight:'700',color:sg>=thr?'#16a34a':'#b45309'}}, sg>=thr?'tamam':'%'+Math.ceil(skNeed*100)+' kaldı'))
+    ];
+    gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:pr.pass?'#f0fdf4':'#fffbeb',border:'1px solid '+(pr.pass?'#bbf7d0':'#fde68a')}},
+      h('div',{style:{fontWeight:'800',fontSize:'13px',color:pr.pass?'#166534':'#92400e'}}, pr.pass?'🔓 Prim kapısı AÇIK — böyle devam!':'🔒 Prim kapısı henüz kapalı'),
+      ...lines,
+      h('div',{style:{fontSize:'10.5px',color:'#64748b',marginTop:'5px'}},'Eşik skorunda her kriter en çok %100 sayılır. Prim tutarı yöneticinizdedir; burada yalnız kapı durumu görünür.'));
+  }
+  const statusCard = h('div',{style:{background:'linear-gradient(135deg,#ffffff,#f5f8ff)',border:'1px solid #d0daea',borderRadius:'14px',padding:'16px',marginBottom:'12px'}},
+    h('div',{style:{display:'flex',gap:'16px',alignItems:'center',flexWrap:'wrap'}},
+      ring,
       h('div',{style:{flex:'1',minWidth:'200px'}},
-        h('div',{style:{fontSize:'12.5px',fontWeight:'700',color:'#334155'}},g.label),
-        h('div',{style:{fontSize:'11.5px',color:'#334155',marginTop:'2px'}},g.yap),
-        ...g.projects.map(p=>h('div',{style:{fontSize:'11px',color:'#64748b'}},'• '+p))),
-      g.go && g.go!=='eval' && g.go!=='targets' ? btn('Git →',()=>gapGo(g, me),'#e8eef7','#2a5080','5px 10px',{fontSize:'11px',border:'1px solid #b8c8de'}) : h('span')
-    ))) : h('div',{style:{fontSize:'12px',color:'#16a34a'}},'✓ Senin girmen gereken eksik veri yok.'),
-    others.length ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'8px',lineHeight:'1.5'}},
-      'Yönetici / Teklif Programı tarafında beklenen: '+others.map(g=>g.label+' ('+GAP_KIM[g.kim]+')').join(', ')) : h('span')
-  ) : h('span');
-  return h('div',{}, head, note, card, gapCard);
+        h('div',{style:{fontWeight:'800',fontSize:'16px',color:'#0f1f35'}},me.displayName),
+        h('div',{style:{fontSize:'11px',color:T3}},(DEPT_LABEL[me.department]||me.department)+' · '+period),
+        delta!=null ? h('div',{style:{fontSize:'12.5px',fontWeight:'700',marginTop:'4px',color:delta>0?'#16a34a':delta<0?'#dc2626':'#64748b'}},
+          (delta>0?'▲ +':delta<0?'▼ ':'● ')+delta+' puan (geçen aya göre)') : h('span'),
+        h('div',{style:{fontSize:'13px',color:'#1e3a6e',fontWeight:'600',marginTop:'6px',lineHeight:'1.45'}},motto),
+        h('div',{style:{fontSize:'11px',color:T3,marginTop:'4px'}},'Puanının %'+Math.round((sc.coverage||0)*100)+'\'i hesaplanıyor ('+sc.avail.length+'/'+(sc.rows.length-(sc.naRows||[]).length)+' kriterde veri var).')
+      )
+    ),
+    gateBox
+  );
+  // ── 2) PUANINI YÜKSELTEN İŞLER ──
+  const act = (icon, title, sub, tag, tagCol, onGo, lines) => h('div',{style:{display:'flex',gap:'10px',alignItems:'flex-start',padding:'10px 12px',background:'#fff',border:'1px solid #e2e8f0',borderLeft:'4px solid '+tagCol,borderRadius:'10px',marginBottom:'8px',flexWrap:'wrap'}},
+    h('div',{style:{fontSize:'20px',lineHeight:'1'}},icon),
+    h('div',{style:{flex:'1',minWidth:'200px'}},
+      h('div',{style:{fontSize:'13px',fontWeight:'700',color:'#0f1f35'}},title),
+      sub ? h('div',{style:{fontSize:'11.5px',color:'#475569',marginTop:'2px'}},sub) : h('span'),
+      ...(lines||[]).map(p=>h('div',{style:{fontSize:'11px',color:'#64748b'}},'• '+p))),
+    tag ? h('span',{style:{fontSize:'11px',fontWeight:'800',padding:'3px 8px',borderRadius:'999px',background:tagCol+'1a',color:tagCol,whiteSpace:'nowrap'}},tag) : h('span'),
+    onGo ? btn('Hemen yap →',onGo,'linear-gradient(135deg,#2563eb,#7c3aed)','#fff','6px 12px',{fontSize:'11.5px',fontWeight:'700'}) : h('span'));
+  const acts = [];
+  overdue.slice(0,5).forEach(t=>acts.push(act('⏰','Vadesi geçti: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — bugün kapatırsan görev disiplinin korunur.', 'Gecikmiş', '#dc2626', ()=>openTaskModal(t.id))));
+  isgOpen.sort((a,b)=>a.left-b.left).slice(0,5).forEach(x=>acts.push(act('🦺','İSG uygunsuzluğunu kapat: '+String(x.inc.desc||x.inc.text||'uygunsuzluk').slice(0,60), x.o.title+' · rapor '+_toTR(x.f.reportDate)+(x.left>=0?' — '+x.left+' gün içinde kapatırsan İSG disiplinine tam puan.':' — 7 gün doldu, yine de kapat.'), x.left>=0?(x.left+' gün kaldı'):'Süre doldu', x.left>=0?'#d97706':'#dc2626', ()=>gapGo({go:'projeler'}, me))));
+  mine.forEach(g=>acts.push(act('🎯', g.label+' — veriyi aç', g.yap, '+%'+Math.round(g.weight*100)+' ağırlık', '#2563eb', g.go&&g.go!=='eval'&&g.go!=='targets'?()=>gapGo(g, me):null, g.projects)));
+  soon.slice(0,5).forEach(t=>acts.push(act('📅','Bu hafta: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — vadesinde kapat, puanın korunsun.', 'Bu hafta', '#d97706', ()=>openTaskModal(t.id))));
+  const actsCard = h('div',{style:{marginBottom:'12px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'14.5px',color:'#0f1f35',margin:'4px 0 8px'}},'🎯 Puanını yükselten işler'+(acts.length?' ('+acts.length+')':'')),
+    acts.length ? h('div',{},...acts) : h('div',{style:{padding:'14px',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',fontSize:'12.5px',color:'#166534',fontWeight:'700'}},'✅ Şu an senden bekleyen iş yok — harika!'),
+    others.length ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'4px',lineHeight:'1.5'}},'ℹ Yönetici / Teklif Programı tarafında beklenen: '+others.map(g=>g.label).join(', ')) : h('span'));
+  // ── 3) KRİTERLER (kısa; tıklayınca ipucu) ──
+  PMOD.perfMeOpen = PMOD.perfMeOpen || {};
+  const critCard = h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px 14px',marginBottom:'12px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},'📊 Kriterlerim'),
+    ...sc.rows.map(r=>{
+      const op = !!PMOD.perfMeOpen[r.kod];
+      const g = GAP_INFO[r.kod];
+      const w = Math.min(100,Math.round((r.oran||0)*100));
+      return h('div',{style:{padding:'7px 0',borderTop:'1px dashed #eef2f7',cursor:'pointer'},onclick:()=>{PMOD.perfMeOpen[r.kod]=!op;render();}},
+        h('div',{style:{display:'flex',alignItems:'center',gap:'8px',fontSize:'12.5px'}},
+          h('span',{style:{width:'9px',height:'9px',borderRadius:'50%',background:r.na?'#cbd5e1':col(r.oran),flexShrink:'0'}}),
+          h('span',{style:{flex:'1',color:(r.na||r.oran==null)?'#94a3b8':'#334155'}},r.label),
+          h('div',{style:{width:'90px',height:'6px',background:'#eef2f7',borderRadius:'3px',overflow:'hidden'}},h('div',{style:{width:(r.na||r.oran==null?0:w)+'%',height:'100%',background:col(r.oran)}})),
+          h('span',{style:{width:'110px',textAlign:'right',fontWeight:'700',whiteSpace:'nowrap',color:r.na?'#991b1b':col(r.oran)}}, r.na?'N/A':(r.oran==null?'veri yok':pct(r.oran)+(r.oran>=1?' ⭐':''))),
+          h('span',{style:{width:'38px',textAlign:'right',fontSize:'10.5px',color:'#94a3b8'}},'%'+Math.round((r.weightEff||0)*100)),
+          h('span',{style:{color:'#94a3b8',fontSize:'10px'}},op?'▲':'▼')),
+        op ? h('div',{style:{fontSize:'11px',color:'#64748b',lineHeight:'1.5',margin:'4px 0 0 17px'}},
+          h('div',{},'Nasıl ölçülür: '+(r.na?('sizde uygulanmıyor — '+r.naReason):critMetricNote(r, period))),
+          (!r.na && g && g.yap) ? h('div',{style:{color:'#1e3a6e',marginTop:'2px'}},'💡 Nasıl yükseltirim: '+g.yap) : h('span')) : h('span'));
+    }));
+  // ── 4) BAŞARILAR ──
+  const badges = [];
+  const closedOrd = myTasks.filter(t=>(taskIsClosed(t)||t.status==='tamamlandi') && t.completedAt && t.dueDate).sort((a,b)=>String(b.completedAt).localeCompare(String(a.completedAt)));
+  let streak=0; for(const t of closedOrd){ if(String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)) streak++; else break; }
+  if(streak>=3) badges.push(['🔥', streak+' görevdir hep vadesinde']);
+  const mPref = period;
+  const closedM = closedOrd.filter(t=>String(t.completedAt).slice(0,7)===mPref);
+  if(closedM.length) badges.push(closedM.every(t=>String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)) ? ['✅','Bu ay '+closedM.length+' görevin hepsi vadesinde'] : ['📌','Bu ay '+closedM.length+' görev kapattın']);
+  sc.rows.filter(r=>!r.na && r.oran!=null && r.oran>=1).forEach(r=>badges.push(['⭐', r.label+' — tam puan']));
+  const myFr = (state.fieldReports||[]).filter(f=>f.status!=='taslak' && siteOwnedProjects(me.displayName,false,period).some(o=>o.id===f.projectId));
+  const frM = myFr.filter(f=>String(f.reportDate||'').slice(0,7)===mPref).length;
+  if(frM) badges.push(['📋','Bu ay '+frM+' saha raporu']);
+  const badgeCard = h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px 14px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'8px'}},'🏅 Başarılarım'),
+    badges.length ? h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}}, ...badges.map(b=>h('span',{style:{fontSize:'12px',fontWeight:'700',padding:'6px 11px',borderRadius:'999px',background:'#fef9c3',border:'1px solid #fde68a',color:'#854d0e'}},b[0]+' '+b[1])))
+      : h('div',{style:{fontSize:'12px',color:'#64748b'}},'İlk rozetin için 3 görevi üst üste vadesinde kapat 🔥'));
+  const note = h('div',{style:{fontSize:'11px',color:'#64748b',marginBottom:'10px'}},'🔒 Bu ekran yalnız sana ait. Oranlar yıl başından seçili döneme kadar hesaplanır; veri olmayan kriter puana girmez.');
+  return h('div',{}, head, note, statusCard, actsCard, critCard, badgeCard);
 }
 
 function renderPersonelPrim(period){
