@@ -1598,8 +1598,10 @@ async function loadProfitActuals() {
     state.profitByRep  = (data.profitByRep  && typeof data.profitByRep==='object')  ? data.profitByRep  : {};
     state.revenueByRep = (data.revenueByRep && typeof data.revenueByRep==='object') ? data.revenueByRep : {};
     state.svcProfit    = (data.service && typeof data.service==='object') ? data.service : {};   // servis (A-Pro-BT) teklifleri: ayrı karlılık
+    state.profitStatus = 'ok';
     return (data.marginByRep && typeof data.marginByRep==='object') ? data.marginByRep : {};
   } catch(e) { return {}; }
+  finally { if(state.profitStatus!=='ok') state.profitStatus = 'fail'; }   // prim kaydı bu bayrağa bakar (kâr verisi yoksa kayıt kapalı)
 }
 // Servis (A-Pro-BT) tekliflerinin AYRI karlılığı: aktif mali yıl içindeki onaylı servis tekliflerinin temsilci bazında ciro/kâr/marjı (Teklif Programı).
 function svcProfitBlock(){
@@ -8807,7 +8809,8 @@ function personelTaskStats(name, period, ytd){
   // Vadesi henüz gelmemiş açık görevler oranı haksız düşürmesin (zamanında teslim ile aynı mantık).
   const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < today()).length;
   const denom = done + openOverdue + takenAway;
-  return { total, done, openOverdue, takenAway, ratio: denom? done/denom : 0 };
+  // 9 Ara 2026 — payda 0 ise (yalnız vadesi gelmemiş açık görevler) oran "veri yok" (null); eskiden %0 sayılıyordu.
+  return { total, done, openOverdue, takenAway, denom, ratio: denom? done/denom : null };
 }
 // Zamanında teslim oranı — tamamlanan görevlerin vadesinde kapatılma oranı (tamamlama ≠ zamanında)
 function personelTaskPunctual(name, period, ytd){
@@ -8849,6 +8852,22 @@ function personelTaskDogruluk(name, period){
   const denom = approvedClean + reviseCount + takenAway;
   if(denom===0) return null;
   return approvedClean/denom;
+}
+// Belirli görev türünün (tahsilat / fatura / sipariş / vergi) VADESİNDE kapatılma oranı — YTD penceresi.
+//  Payda = kapanan + vadesi geçmiş hâlâ açık (geciktirip kapatmamak oranı korumasın).
+//  Vadesi gelmemiş açık görevler sayılmaz; hiç ölçülebilir görev yoksa null ("veri yok", %0 değil).
+function _pTaskOnTimeBy(name, period, pick){
+  const fy = _periodYear(period);
+  const win = s=>_pYtdInPeriod(s, period);
+  const now = today();
+  const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && recFY(t)===fy && pick(t)
+    && (win(t.dueDate) || win(t.completedAt)));
+  const closed = ts.filter(t=>taskIsClosed(t));
+  const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < now);
+  const denom = closed.length + openOverdue.length;
+  if(!denom) return null;
+  const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
+  return onTime/denom;
 }
 // ON-TRACK oranı döndürür (prim GEÇİŞ eşiği + performans göstergesi için).
 //  • Hedef kriterleri (birey/şirket): pace bazlı = YTD kazanılan ÷ (yıllık × geçen ay/12) → "ilerlemede miyim".
@@ -8968,7 +8987,7 @@ function personelAutoMetric(kod, name, period, dept){
     case 'gorev':
     case 'is_emri': {
       const st = personelTaskStats(name,period,true);
-      return st.total? st.ratio : null;
+      return st.ratio;   // null = veri yok (kapanan / geciken / elinden alınan görev yok)
     }
     // Zamanında teslim / kilometre taşı / raporlama — vadesinde kapatma oranı (YTD kümülatif)
     case 'zamaninda_teslim':
@@ -8990,42 +9009,19 @@ function personelAutoMetric(kod, name, period, dept){
       }).length;
       return Math.max(0, 1 - late/ps.length);
     }
-    case 'tahsilat': {
-      const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && t.title && t.title.indexOf('Tahsilat')>=0 && recFY(t)===_periodYear(period));
-      if(!ts.length) return null;
-      const closed = ts.filter(t=>taskIsClosed(t));
-      if(!closed.length) return ts.length ? 0 : null;
-      const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
-      return onTime/closed.length;
-    }
-    case 'faturalama': {
-      const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && t.title && t.title.indexOf('Fatura')>=0 && t.title.indexOf('Tahsilat')<0 && recFY(t)===_periodYear(period));
-      if(!ts.length) return null;
-      const closed = ts.filter(t=>taskIsClosed(t));
-      if(!closed.length) return ts.length ? 0 : null;
-      const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
-      return onTime/closed.length;
-    }
-    case 'yasal_uyum': {
-      const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && t.dedupeKey && t.dedupeKey.startsWith('tax_') && recFY(t)===_periodYear(period));
-      if(!ts.length) return null;
-      const closed = ts.filter(t=>taskIsClosed(t));
-      if(!closed.length) return ts.length ? 0 : null;
-      const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
-      return onTime/closed.length;
-    }
-    case 'siparis_takip': {
-      const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && t.title && (t.title.indexOf('Sipari')>=0 || t.title.indexOf('sipari')>=0) && recFY(t)===_periodYear(period));
-      if(!ts.length) return null;
-      const closed = ts.filter(t=>taskIsClosed(t));
-      if(!closed.length) return ts.length ? 0 : null;
-      const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
-      return onTime/closed.length;
-    }
+    // 9 Ara 2026 — muhasebe görev kriterleri ortak ölçüm: YTD penceresi + geciken açık görev paydada + veri yoksa null.
+    case 'tahsilat':
+      return _pTaskOnTimeBy(name, period, t=>t.title && t.title.indexOf('Tahsilat')>=0);
+    case 'faturalama':
+      return _pTaskOnTimeBy(name, period, t=>t.title && t.title.indexOf('Fatura')>=0 && t.title.indexOf('Tahsilat')<0);
+    case 'yasal_uyum':
+      return _pTaskOnTimeBy(name, period, t=>t.dedupeKey && String(t.dedupeKey).startsWith('tax_'));
+    case 'siparis_takip':
+      return _pTaskOnTimeBy(name, period, t=>t.title && (t.title.indexOf('Sipari')>=0 || t.title.indexOf('sipari')>=0));
     case 'saha_rapor': {
       // Beklenen rapor: yalnız SAHA HAZIRLIK ve İMALAT/MONTAJ aşamalarındaki iş günleri (Pzt–Cum) / rapor sıklığı (varsayılan günlük).
       // Gerçekleşen: projenin tamamlanmış raporlarının farklı tarih sayısı ("çalışılmadı" kaydı da sayılır). Puan projenin saha sorumlusuna yazılır.
-      var projs=siteOwnedProjects(name,true).filter(projIsActive);
+      var projs=siteOwnedProjects(name,true,period).filter(projIsActive);
       if(!projs.length) return null;
       var allFr=(state.fieldReports||[]).filter(function(r){return r.status==='tamam';});
       var expected=0,filed=0;
@@ -9041,7 +9037,7 @@ function personelAutoMetric(kod, name, period, dept){
       return expected>0?(filed/expected):null;
     }
     case 'proje_butce': {
-      var projs2=siteOwnedProjects(name,false);
+      var projs2=siteOwnedProjects(name,false,period);   // bütçe proje toplamıdır: projenin tüm raporları sayılır, proje yıl filtresinden geçer
       if(!projs2.length) return null;
       var scored=0,total2=0;
       projs2.forEach(function(p){
@@ -9055,11 +9051,11 @@ function personelAutoMetric(kod, name, period, dept){
       return total2>0?(scored/total2):null;
     }
     case 'is_guvenligi': {
-      var projs3=siteOwnedProjects(name,false);
+      var projs3=siteOwnedProjects(name,false,period);
       if(!projs3.length) return null;
       var incidents=0,reportCount=0;
       projs3.forEach(function(p){
-        var pReports=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam';});
+        var pReports=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam'&&ytd(r.reportDate||r.createdAt);});
         reportCount+=pReports.length;
         pReports.forEach(function(r){incidents+=(r.safetyIncidents||[]).length;});
       });
@@ -9067,11 +9063,11 @@ function personelAutoMetric(kod, name, period, dept){
       return Math.max(0,1-(incidents/reportCount));
     }
     case 'iscilik_kalite': {
-      var projs4=siteOwnedProjects(name,false);
+      var projs4=siteOwnedProjects(name,false,period);
       if(!projs4.length) return null;
       var reworkCount=0,reportCount2=0;
       projs4.forEach(function(p){
-        var pReports=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam';});
+        var pReports=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam'&&ytd(r.reportDate||r.createdAt);});
         reportCount2+=pReports.length;
         pReports.forEach(function(r){reworkCount+=(r.reworkItems||[]).filter(function(w){return !w.cause||w.cause==='uygulama';}).length;});   // müşteri/tasarım/malzeme kaynaklı yeniden-iş personeli cezalandırmaz
       });
@@ -9080,14 +9076,21 @@ function personelAutoMetric(kod, name, period, dept){
     }
     default: {
       const st = personelTaskStats(name,period,true);
-      return st.total? st.ratio : null;
+      return st.ratio;
     }
   }
 }
 // Saha kriterlerinin sahibi: projenin SAHA SORUMLUSU (atanmamış eski projelerde fırsatın satış temsilcisi — önceki davranış).
-function siteOwnedProjects(name, onlyActive){
+// 9 Ara 2026 — period verilirse yalnız o mali yılda SAHADA AÇIK olan projeler: başlangıcı ≤ yıl ve kapanışı yok ya da ≥ yıl.
+// (Eskiden yıl filtresi yoktu; geçmiş yılların projeleri bu yılın bütçe/İSG/kalite puanına giriyordu.)
+function siteOwnedProjects(name, onlyActive, period){
+  const fy = period ? _periodYear(period) : 0;
   return (state.opportunities||[]).filter(function(o){
-    return o.stage==='KAZANILDI' && (!onlyActive || !o.execClosedAt) && ((o.execSiteLead||o.assignedTo)===name);
+    if(!(o.stage==='KAZANILDI' && (!onlyActive || !o.execClosedAt) && ((o.execSiteLead||o.assignedTo)===name))) return false;
+    if(!fy) return true;
+    const sy = Number(String(o.execStartedAt||o.wonAt||o.createdAt||'').slice(0,4))||0;
+    const cy = o.execClosedAt ? (Number(String(o.execClosedAt).slice(0,4))||0) : 0;
+    return (!sy || sy<=fy) && (!cy || cy>=fy);
   });
 }
 // Projenin SAHADA çalışılması beklenen iş günü sayısı: yalnız 'Saha Hazırlık' ve 'İmalat/Montaj' aşamalarında geçen Pzt–Cum günleri.
@@ -9384,7 +9387,11 @@ function personelPrim(person, period){
   const thisQuarterPayable = Math.max(0, earnedToDate - paidBefore); // NEGATİF ödeme yok
   const carry = paidBefore > earnedToDate ? (paidBefore - earnedToDate) : 0; // fazla avans → sonraki çeyreğe devir
   const primAmount = earnedToDate;                // geriye dönük uyum: primAmount = toplam hak ediş
-  return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE,
+  // 9 Ara 2026 — KÂR VERİSİ YOKSA KAYIT YOK: Teklif Programı'na ulaşılamazsa karlılık sessizce "veri yok" olur,
+  // kapsam ve tutar değişir. Karlılık hedefi olan (N/A değil) kişide veri yüklenmeden prim kaydedilmez.
+  const _karRow = sc.rows.find(r=>r.kod==='karlilik');
+  const profitMissing = !!(_karRow && !_karRow.na && Number((targetsForYear(year).profitReps||{})[name])>0 && state.profitStatus!=='ok');
+  return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE, profitMissing,
     accel:1, name, year, quarter, month, elapsed, isQ4, overDue, overForecastOnly, overForecast,
     primRatio, overRatio, baseAmount, overAmount, breakdown,
     earnedToDate, paidBefore, thisQuarterPayable, carry, primAmount };
@@ -13355,7 +13362,11 @@ function renderPersonelPrim(period){
     const alreadyPaid = qPaidRec && Number(qPaidRec.amount)>=0 && qPaidRec.date;
     // #6: çeyrek kapanmadan ya da Tam Prim 0 iken kayıt düğmesi soluk (tıklanınca da engellenir).
     const _qClosed = _quarterClosed(pr.year, pr.quarter);
-    const _primSaveOk = Number(pr.cfg.primBase)>0 && _qClosed;
+    // 9 Ara 2026 — ÇEYREK KAYDI DAİMA ÇEYREĞİN SON AYI verisiyle yapılır (seçili ay ne olursa olsun).
+    // Eskiden seçili ay (örn. Temmuz) Q3 primi olarak kaydedilebiliyor, Aralık seçilmeden Q4 kaydında aşım primi giremiyordu.
+    const _qEndPeriod = pr.year+'-'+String(pr.quarter*3).padStart(2,'0');
+    const prQ = (period===_qEndPeriod) ? pr : (personelPrim(u, _qEndPeriod) || pr);
+    const _primSaveOk = Number(pr.cfg.primBase)>0 && _qClosed && !prQ.profitMissing;
     const detail = open ? h('div',{style:{marginTop:'10px',borderTop:'1px solid #e2e8f0',paddingTop:'10px'}},
       h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,marginBottom:'6px'}},'Kriter kırılımı (yıl başından hak edilen €)'),
       ...pr.avail.map(r=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
@@ -13385,6 +13396,8 @@ function renderPersonelPrim(period){
           !pr.pass ? h('div',{style:{fontSize:'11px',color:'#b45309',fontWeight:'700',marginTop:'3px'}},'⛔ Prim kapısı kapalı — '+pr.failReason) : h('span'),
           !_qClosed ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'⏳ Q'+pr.quarter+' henüz kapanmadı — kayıt '+_quarterEndTR(pr.year,pr.quarter)+' tarihinden sonra yapılabilir (tutar o güne kadar değişebilir).') : h('span'),
           !(Number(pr.cfg.primBase)>0) ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Bu departman için Tam Prim tutarı tanımlı değil (0 €) — prim hesaplanamaz. ⚙ Ayarlar\'dan girin; kayıt kapalı.') : h('span'),
+          prQ.profitMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı kâr verisi '+(state.profitStatus==='fail'?'alınamadı':'henüz yüklenmedi')+' — karlılık hesaplanamıyor; prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
+          (period!==_qEndPeriod && _qClosed) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'4px'}},'ℹ Ekrandaki tutar seçili ayın verisidir. Q'+pr.quarter+' kaydı çeyreğin son ayı ('+_qEndPeriod+') verisiyle yapılır: '+(prQ.pass?eur(prQ.thisQuarterPayable):'prim yok — '+prQ.failReason)) : h('span'),
           (pr.missing && pr.missing.length) ? h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'4px'}},
             '⚠️ Ağırlığın %'+Math.round((1-(pr.coverage||0))*100)+'\'i veri olmadığı için prime girmiyor ('+pr.missing.length+' kriter)') : h('span')
         ),
@@ -13398,6 +13411,7 @@ function renderPersonelPrim(period){
         btn(open?'▲ Kırılımı gizle':'▼ Kırılım',()=>{PMOD.primOpen[u.email]=!open;render();},'#e8eef7','#2a5080','7px 12px',{fontSize:'12px',border:'1px solid #b8c8de'}),
         btn('💾 Çeyrek Primini Kaydet', async()=>{
           if(!(Number(pr.cfg.primBase)>0)){ showToast('⚠ '+(DEPT_LABEL[u.department]||u.department)+' için Tam Prim tutarı 0 — önce ⚙ Ayarlar\'dan girin.','#dc2626'); return; }
+          if(prQ.profitMissing){ showToast('⚠ Teklif Programı kâr verisi yok — karlılık hesaplanamadığı için prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           const year=pr.year, q=pr.quarter;
           // #6 (24 Kas 2026) — ÇEYREK KAPANMADAN KAYIT YOK: çeyrek içindeyken hak ediş henüz
           // kesinleşmemiştir (kalan aylarda oran düşerse fazla avans devri oluşur).
@@ -13407,24 +13421,28 @@ function renderPersonelPrim(period){
           // #6 — ÜZERİNE YAZMA ONAYI: bu çeyrek için zaten kayıt varsa ikinci bir onay istenir.
           if(qPaidRec && qPaidRec.date){
             if(!confirm('⚠ ÜZERİNE YAZMA\n\n'+nm+' · '+year+'-Q'+q+' primi '+_toTR(qPaidRec.date)+' tarihinde '
-              +eur(Number(qPaidRec.amount)||0)+' olarak KAYDEDİLMİŞ.\n\nYeni tutar: '+eur(pr.thisQuarterPayable)
+              +eur(Number(qPaidRec.amount)||0)+' olarak KAYDEDİLMİŞ.\n\nYeni tutar: '+eur(prQ.pass?prQ.thisQuarterPayable:0)
               +'\n\nEski kayıt silinip yenisi yazılsın mı? (Ödeme yapıldıysa muhasebe ile doğrulayın.)')) return;
           }
+          // Kapı kapalıysa (eşik/kapsam) çeyrek tutarı 0 yazılır; neden onay penceresinde görünür.
+          const _payQ = prQ.pass ? prQ.thisQuarterPayable : 0;
           // O9: para tutarı yazılıyor — onaysız tek tıkla kayıt oluşmasın.
-          if(!confirm(nm+' · '+year+'-Q'+q+'\n\nÖdenecek tutar: '+eur(pr.thisQuarterPayable)
-            +'\nYıl başından hak edilen: '+eur(pr.earnedToDate)
-            +'\nÖnceki çeyreklerde ödenen: '+eur(pr.paidBefore)
+          if(!confirm(nm+' · '+year+'-Q'+q+' (veri: '+_qEndPeriod+')\n\nÖdenecek tutar: '+eur(_payQ)
+            +(prQ.pass?'':'\n⛔ Prim kapısı kapalı — '+prQ.failReason)
+            +'\nYıl başından hak edilen: '+eur(prQ.earnedToDate)
+            +'\nÖnceki çeyreklerde ödenen: '+eur(prQ.paidBefore)
             +'\n\nBu tutar prim defterine kaydedilsin mi?')) return;
           const ledger = JSON.parse(JSON.stringify(state.primLedger||{}));
           if(!ledger[year]) ledger[year]={};
           if(!ledger[year][nm]) ledger[year][nm]={paid:0,quarters:{}};
           const _prevQ = ledger[year][nm].quarters[q];
-          ledger[year][nm].quarters[q] = { amount: pr.thisQuarterPayable, earned: pr.earnedToDate, skor: pr.skor, date: today(),
+          ledger[year][nm].quarters[q] = { amount: _payQ, earned: prQ.earnedToDate, skor: prQ.skor, period: _qEndPeriod, date: today(),
             by: (state.currentUser&&state.currentUser.displayName)||'',
             ...( _prevQ && _prevQ.date ? { prev:{ amount:Number(_prevQ.amount)||0, date:_prevQ.date, by:_prevQ.by||'' } } : {} ) };
           ledger[year][nm].paid = Object.values(ledger[year][nm].quarters).reduce((a,x)=>a+(Number(x.amount)||0),0);
-          state.primLedger = ledger;
-          await savePrimLedger(ledger);
+          // 9 Ara 2026 — ekrandaki defter yalnız kayıt BAŞARILI olursa güncellenir (savePrimLedger başarıda state'i kendisi yazar).
+          const _saved = await savePrimLedger(ledger);
+          if(!_saved){ render(); return; }   // hata mesajını savePrimLedger gösterdi; "kaydedildi" denmez
           showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ '+year+'-Q'+q+' primi kaydedildi.');
           render();
         },_primSaveOk?'#eef2ff':'#f1f5f9',_primSaveOk?'#4338ca':'#94a3b8','7px 12px',{fontSize:'12px',border:'1px solid #c7d2fe',opacity:_primSaveOk?'1':'0.6'}),
