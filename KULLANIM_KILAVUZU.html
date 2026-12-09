@@ -136,7 +136,7 @@
 <div class="sidebar">
   <div class="sidebar-logo">
     <span>NextAura</span>
-    <small>Kullanım Kılavuzu v2.9</small>
+    <small>Kullanım Kılavuzu v3.0</small>
   </div>
 
   <div class="nav-section">Başlangıç</div>
@@ -161,6 +161,10 @@
   <div class="nav-item" onclick="navTo('btn-states',this)">🔘 Buton Durumları</div>
   <div class="nav-item" onclick="navTo('user-access',this)">👤 Kullanıcı Erişimi</div>
 
+  <div class="nav-section">Performans &amp; Prim</div>
+  <div class="nav-item highlight" onclick="navTo('perf-yonetici',this)">👔 Yönetici — Yapılacaklar</div>
+  <div class="nav-item highlight" onclick="navTo('perf-personel',this)">👷 Personel — Yapılacaklar</div>
+
   <div class="nav-section">Kiracı Kurulumu</div>
   <div class="nav-item highlight" onclick="navTo('kiraci',this)">🏢 Firma Logosu & Marka</div>
 
@@ -175,7 +179,7 @@
     <h1>NextAura — Kullanım Kılavuzu</h1>
     <p>NextAura CRM ve NextAura Teklif Programı için kapsamlı kullanım rehberi</p>
     <div class="hero-badges">
-      <span class="badge">📅 Haziran 2026 — v2.9</span>
+      <span class="badge">📅 Aralık 2026 — v3.0</span>
       <span class="badge">🌐 crm.nextaura.tr</span>
       <span class="badge">🔐 SSO Entegrasyonu</span>
       <span class="badge">🏢 Çok Kiracılı (Beyaz Etiket)</span>
@@ -592,6 +596,123 @@
         <tr><td>CRM kullanıcısı silindi</td><td>❌ Giriş yapamaz</td><td>❌ Erişim anında kaldırılır</td></tr>
       </table>
       <div class="info"><p>ℹ️ Teklif Programı için ayrı kullanıcı tanımlamanıza gerek yok. CRM'de eklediğiniz her kullanıcı SSO ile Teklif Programı'na erişebilir.</p></div>
+    </div>
+
+    <!-- ══ PERFORMANS & PRİM — YÖNETİCİ ══ -->
+    <div class="section" id="perf-yonetici">
+      <div class="section-title"><div class="num gold">P1</div> Performans &amp; Prim — Yöneticinin Yapması Gerekenler</div>
+      <div class="section-sub">Sistem puanı ve primi otomatik hesaplar; ama yalnızca aşağıdaki ayarlar ve girişler yapılmışsa doğru hesaplar.</div>
+
+      <div class="info"><p>ℹ️ Kural: <strong>verisi olmayan kriter prime girmez</strong> (ağırlığı kaybolur). Prim kapısı için iki şart vardır: <strong>eşik skoru ≥ eşik</strong> ve <strong>veri kapsamı ≥ %70</strong>. Yani eksik ayar = düşük kapsam = prim yok.</p></div>
+
+      <h3 class="sub">① Yıl başında (Ocak, bir kez)</h3>
+      <table>
+        <tr><th>Ne</th><th>Nerede</th><th>Neyi etkiler</th></tr>
+        <tr><td><strong>Mali yılı</strong> yeni yıla geçir</td><td>Araçlar → 📅 Mali Yıl</td><td>Hangi yılın kuralları ve verisi kullanılır</td></tr>
+        <tr><td>Şirket satış hedefi, <strong>kişi satış hedefleri</strong>, servis hedefleri</td><td>🎯 Hedefler</td><td>Bireysel / şirket / servis hedefi, teklif katkısı (proje)</td></tr>
+        <tr><td><strong>Karlılık hedefi %</strong> (satışçı başına)</td><td>🎯 Hedefler</td><td>Karlılık kriteri</td></tr>
+        <tr><td><strong>Aylık aktivite hedefi</strong> (boşsa 20/ay)</td><td>🎯 Hedefler</td><td>Aktivite kriteri (ziyaret 1 + randevu 1 + yeni fırsat 2 puan)</td></tr>
+        <tr><td>Departman <strong>Tam Prim</strong> tutarı, <strong>eşik</strong>, aşım tavanı</td><td>Personel → ⚙ Ayarlar</td><td>Prim tutarı ve prim kapısı (Tam Prim 0 ise prim hesaplanmaz)</td></tr>
+        <tr><td>Hedef sektörler, asgari proje büyüklüğü</td><td>Personel → ⚙ Ayarlar</td><td>Hedefe yönelim kriteri (satış)</td></tr>
+        <tr><td>Kişiye özel Tam Prim (gerekirse)</td><td>👥 Kullanıcılar → kişiyi düzenle</td><td>Boş = departman tutarı</td></tr>
+      </table>
+
+      <h3 class="sub">② Personel kartı (yeni personel / değişiklikte)</h3>
+      <ol class="steps">
+        <li><span><strong>👥 Kullanıcılar</strong> → kişinin <strong>ana departmanını</strong> seçin. Puan ve prim <strong>ana departmana</strong> göre hesaplanır; ek departmanlar yalnız görev atama ve yetki içindir.</span></li>
+        <li><span>Depo personeline <strong>Depo yetkisi</strong> verin (sevk hazırlama, mal kabul).</span></li>
+        <li><span>Kişide <strong>yapısal olarak uygulanmayan</strong> kriter varsa (ör. saha personelinde satış hedefi): Personel → Performans → kişi → <strong>▼ Kriter detayı</strong> → kriter satırında <strong>N/A</strong> → gerekçe yazın. <em>"Veri girilmedi" N/A sebebi değildir.</em></span></li>
+      </ol>
+
+      <h3 class="sub">③ Her ay (ay sonu, ~10 dk)</h3>
+      <ol class="steps">
+        <li><span>Personel → <strong>📊 Performans</strong> → dönem = biten ay.</span></li>
+        <li><span>Her kişiye <strong>Yönetici Puanı (1–5)</strong> verin (kalite / müşteri / ekip uyumu). Hiç verilmezse bu kriter boş kalır.</span></li>
+        <li><span><strong>✎ manuel kriterleri</strong> % olarak girin: Malzeme/fire verimliliği (saha), Depo düzeni ve Evrak &amp; arşiv düzeni (depo, muhasebe). 2026 kurallarında ayrıca İlk seferde çözüm (teknik) ve Teknik doğruluk (proje) elle girilir. Boş bırakılan ay ortalamaya girmez.</span></li>
+        <li><span>Kartta <strong>"⚠️ Ağırlığın %X'i veri olmadığı için prime girmiyor"</strong> uyarısı varsa: hangi kriterin boş olduğunu ▼ Kriter detayı'ndan bulun, ilgili personele veriyi girdirin.</span></li>
+      </ol>
+
+      <h3 class="sub">④ Süreç içinde (gerektikçe)</h3>
+      <table>
+        <tr><th>Durum</th><th>Yöneticinin işi</th></tr>
+        <tr><td>Proje icraya alındı</td><td>Saha sorumlusunun doğru kişi olduğunu kontrol edin (Projeler → proje). Saha kriterleri <strong>saha sorumlusuna</strong> yazılır.</td></tr>
+        <tr><td>Proje başladı</td><td><strong>İş Programı'nın ilk programı (Rev 0)</strong> hazırlanmış olmalı. Termin uyumu ve kilometre taşı bu ilk programa göre ölçülür; sonradan revize etmek gecikmeyi silmez.</td></tr>
+        <tr><td>Teklif revizyonu</td><td>Teklif Programı → teklif → revizyon geçmişi → yanlış seçilmiş <strong>revizyon nedenini "Nedeni düzelt"</strong> ile düzeltin. Teknik doğruluk yalnız "İç hata" nedenini sayar.</td></tr>
+        <tr><td>İSG uygunsuzluğu yanlışlıkla kapatıldı</td><td>Proje → 📋 Saha Raporu bölümündeki İSG uygunsuzluk listesi → <strong>Kapatmayı geri al</strong> (yalnız yönetici).</td></tr>
+        <tr><td>Görev başkasına devredilecek</td><td>Devir nedenini doğru seçin: <strong>"performans"</strong> nedeni kişinin görev puanını düşürür; diğer nedenler düşürmez.</td></tr>
+        <tr><td>Onay gerektiren görev</td><td>Tamamlanan görevi zamanında <strong>onaylayın / revizyona gönderin</strong>. Onaylanmayan görev kapanmış sayılmaz.</td></tr>
+      </table>
+
+      <h3 class="sub">⑤ Çeyrek sonu (Mart / Haziran / Eylül / Aralık sonrası)</h3>
+      <ol class="steps">
+        <li><span>Çeyrek kapandıktan sonra Personel → <strong>💰 Prim</strong>. (Kapanmadan kayıt yapılamaz.)</span></li>
+        <li><span>Kırmızı uyarı varsa önce çözün: <strong>"Teklif Programı ölçüm verisi / kâr verisi alınamadı"</strong> → sayfayı yenileyin. Bu uyarı varken kayıt kapalıdır.</span></li>
+        <li><span>Her kişide <strong>▼ Kırılım</strong>'ı kontrol edin → <strong>💾 Çeyrek Primini Kaydet</strong>. Kayıt her zaman <strong>çeyreğin son ayının</strong> verisiyle yapılır.</span></li>
+        <li><span><strong>🖨️ Prim Bordrosu</strong> → yazdır / PDF → personel ve yönetici imzası.</span></li>
+        <li><span><strong>Aralık</strong>: hedefini aşanların <strong>aşım primi</strong> yalnız Aralık kaydında hak edilir (Ekim–Kasım'da yalnız tahmindir).</span></li>
+      </ol>
+      <div class="warn"><p>⚠️ Ödenen tutar fazla çıktıysa sonraki çeyrekten düşülür (eksi ödeme yoktur, fark <strong>devreder</strong>). Bir çeyreği yeniden kaydetmek eski kaydın üzerine yazar; sistem ikinci onay ister.</p></div>
+    </div>
+
+    <!-- ══ PERFORMANS & PRİM — PERSONEL ══ -->
+    <div class="section" id="perf-personel">
+      <div class="section-title"><div class="num gold">P2</div> Performans &amp; Prim — Personelin Yapması Gerekenler</div>
+      <div class="section-sub">Puanınız sisteme girdiğiniz kayıtlardan hesaplanır. Kaydı olmayan iş, puana da prime de girmez.</div>
+
+      <div class="success"><p>✅ Altın kural: <strong>işi yaptığınız gün sisteme girin, tarihleri doğru girin, görevi vadesinde kapatın.</strong> Kendi puanınızı üst menüdeki <strong>📊 Performansım</strong> sekmesinden izleyebilirsiniz.</p></div>
+
+      <h3 class="sub">👥 Herkes (tüm departmanlar)</h3>
+      <ol class="steps">
+        <li><span>Görevi <strong>bitirdiğiniz gün</strong> "Tamamlandı" yapın. Geç işaretlemek "geç teslim" sayılır.</span></li>
+        <li><span>Vadesi geçen açık görev puanı düşürür. Yetişmeyecekse vade gelmeden yöneticinizle <strong>vadeyi güncelleyin</strong>.</span></li>
+        <li><span>Onay gerektiren görevi eksiksiz teslim edin: <strong>revizyona dönen her görev</strong> doğruluk puanını düşürür.</span></li>
+      </ol>
+
+      <h3 class="sub">💼 Satış</h3>
+      <ol class="steps">
+        <li><span>Her ziyareti ve randevuyu <strong>📝 Ziyaretler / 📅 Randevular</strong>'a girin; yeni fırsatı <strong>sektör ve tutarıyla</strong> açın (aktivite ve hedefe yönelim).</span></li>
+        <li><span>İş alındığında fırsatı <strong>KAZANILDI</strong>'ya çekin. Kazanma tarihi o an damgalanır, hedefe o ay yazılır.</span></li>
+        <li><span>Teklif talebinde <strong>Son Gönderim Tarihi</strong>'ni girin; teklif gidince <strong>Gönderildi</strong> yapın. Son gönderim tarihi boşsa talep tarihi + 7 gün esas alınır.</span></li>
+      </ol>
+
+      <h3 class="sub">📐 Proje</h3>
+      <ol class="steps">
+        <li><span>Hazırladığınız teklifte <strong>Hazırlayan</strong> alanında adınız olsun. Teklif katkısı ve kilometre taşı buna göre size yazılır.</span></li>
+        <li><span>Teklifi Son Gönderim Tarihi'nden önce gönderin.</span></li>
+        <li><span>Teklif Programı'nda yeni revizyon açarken <strong>nedeni doğru seçin</strong>: Müşteri talebi / Fiyat / <strong>İç hata</strong> / Diğer (açıklamalı). Yalnız "İç hata" puanı düşürür.</span></li>
+      </ol>
+
+      <h3 class="sub">🏗 Saha</h3>
+      <ol class="steps">
+        <li><span><strong>Saha raporunu her iş günü</strong> doldurun ve "Tamamlandı" yapın. Çalışılmayan gün için de "çalışılmadı" raporu girin.</span></li>
+        <li><span>Rapora o günkü <strong>harcamayı (€)</strong> yazın. Proje bütçesi = sevk edilen malzeme + saha harcamaları.</span></li>
+        <li><span>İSG uygunsuzluğunu <strong>çekinmeden bildirin</strong> (bildirmek cezalandırılmaz) ve <strong>7 gün içinde</strong> Proje → 📋 Saha Raporu bölümündeki İSG listesinden <strong>"✔ Kapat"</strong> ile kapatın.</span></li>
+        <li><span>Yeniden işte <strong>nedeni doğru seçin</strong>: yalnız "uygulama" kaynaklı yeniden iş puanı düşürür; müşteri / tasarım / malzeme kaynaklı düşürmez.</span></li>
+        <li><span>Malzeme ihtiyacını <strong>"+ Sevk talebi aç"</strong> ile, istenen tarihi vererek ve önceden açın.</span></li>
+        <li><span>İş Programı'na ilerlemeyi düzenli girin. Termin, ilk programa göre ölçülür.</span></li>
+      </ol>
+
+      <h3 class="sub">🔧 Teknik Servis</h3>
+      <ol class="steps">
+        <li><span>Arızayı icraya alırken <strong>aciliyeti</strong> (acil 1 gün / normal 3 gün / düşük 7 gün) ya da hedef tarihi doğru girin; iş bitince <strong>aynı gün kapatın</strong>.</span></li>
+        <li><span>Periyodik bakım ziyaretini yaptığınız gün tamamlayın. Vadeden en fazla 3 gün sapma "zamanında" sayılır.</span></li>
+        <li><span>İşi ilk seferde kalıcı çözün: aynı müşteride 30 gün içinde yeni arıza açılırsa "ilk seferde çözüm" sayılmaz.</span></li>
+      </ol>
+
+      <h3 class="sub">🧾 Muhasebe &amp; İdari İşler</h3>
+      <ol class="steps">
+        <li><span><strong>Tahsilat, fatura, sipariş, vergi/beyanname ve rapor</strong> görevlerini vadesinde kapatın. Her biri ayrı kriterdir.</span></li>
+        <li><span>Sevk irsaliyesi onaylarını bekletmeyin; stok onayda düşer.</span></li>
+      </ol>
+
+      <h3 class="sub">📦 Depo</h3>
+      <ol class="steps">
+        <li><span>Mal kabulünü <strong>malın geldiği gün, en geç 2 gün içinde</strong> Teklif Programı → Stok'a girin; geliş tarihini doğru yazın.</span></li>
+        <li><span>Açık <strong>sevk taleplerini istenen tarihe kadar</strong> hazırlayın (Stok → Sevk ekranında "Açık sevk talepleri" kutusu).</span></li>
+        <li><span>Sayımı dikkatle yapın ve onaya gönderin: sistem miktarıyla birebir tutan satır oranı ölçülür.</span></li>
+      </ol>
+
+      <div class="info"><p>ℹ️ Puanınızda "veri yok" görünen bir kriter varsa o kriter prime girmiyor demektir. Nedenini yöneticinize sorun; çoğunlukla sisteme girilmemiş bir kayıttır.</p></div>
     </div>
 
     <!-- ══ KİRACI KURULUMU ══ -->
