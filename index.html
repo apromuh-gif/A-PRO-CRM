@@ -9778,6 +9778,101 @@ function critMetricNote(c, period){
   if(CRIT_METRIC_NOTE[c.kod]) return CRIT_METRIC_NOTE[c.kod];
   return c.auto ? 'Sistemden otomatik hesaplanır.' : 'Yönetici elle % girer — yıl başından bu döneme kadar girilen ayların ortalaması alınır.';
 }
+// ── VERİ KONTROL (9 Ara 2026) — boş kriterin NEDENİ, KİM girer, NEREDE girilir ──
+// kim: 'P' = personelin kendisi · 'Y' = yönetici · 'TP' = Teklif Programı'nda yapılır
+// go: tıklanınca gidilecek ekran ('targets' | 'eval' | sekme id'si | 'projeler' = kişinin projeleri)
+const GAP_INFO = {
+  birey_hedef:    {kim:'Y', go:'targets',       neden:'Bireysel satış hedefi girilmemiş ya da bu yıl kazanılan satış yok.', yap:'🎯 Hedefler → kişi satış hedefini girin; satış kazanılınca fırsatı KAZANILDI yapın.'},
+  karlilik:       {kim:'Y', go:'targets',       neden:'Karlılık hedefi (%) girilmemiş ya da kazanılan teklifin kâr verisi yok.', yap:'🎯 Hedefler → karlılık % girin.'},
+  sirket_hedef:   {kim:'Y', go:'targets',       neden:'Şirket satış hedefi girilmemiş.', yap:'🎯 Hedefler → şirket hedefini girin.'},
+  servis_hedef:   {kim:'Y', go:'targets',       neden:'Kişinin servis hedefi girilmemiş ya da bu yıl servis/bakım cirosu yok.', yap:'🎯 Hedefler → servis hedefini girin.'},
+  teklif_katki:   {kim:'Y', go:'targets',       neden:'Hazırladığı tekliflerden kazanılan yok ya da bireysel hedefi girilmemiş.', yap:'🎯 Hedefler → kişinin hedefini girin; kazanılan fırsatın teklifi Teklif Programı\'ndan bağlanmış olmalı.'},
+  teklif_takip:   {kim:'P', go:'gorevler',      neden:'Vadesi gelmiş "📄 Teklif takibi" görevi yok (teklif gönderilmemiş).', yap:'Teklif gidince açılan takip görevini 7 gün içinde kapatın.'},
+  aktivite:       {kim:'P', go:'visits',        neden:'Bu yıl ziyaret / randevu / yeni fırsat kaydı yok.', yap:'Ziyaret, randevu ve fırsatları CRM\'e girin.'},
+  hedefe_yonelim: {kim:'P', go:'opportunities', neden:'Bu yıl açılmış fırsat yok.', yap:'Fırsatları sektör ve tutarıyla girin.'},
+  gorev_disiplin: {kim:'Y', go:'gorevler',      neden:'Vadesi gelmiş ya da kapanmış (departman kriteri dışında kalan) görev yok.', yap:'Kişiye görev atayın; personel görevleri vadesinde kapatsın.'},
+  km_tasi:        {kim:'Y', go:'projeler',      neden:'Kişiye atanmış, vadesi gelmiş proje görevi yok.', yap:'Proje başlatılınca proje görevleri (hidrolik, shop drawing, BOQ…) otomatik açılır; kişiye atanmış olmalı.'},
+  kesif_sure:     {kim:'P', go:'proposals',     neden:'Bu yıl hazırladığı (vadesi gelmiş) teklif yok.', yap:'Teklif talebinde Son Gönderim Tarihini girin, gönderince Gönderildi yapın.'},
+  teknik_dogruluk:{kim:'TP',                     neden:'Teklif Programı\'nda bu yıl hazırladığı teklif yok.', yap:'Teklifler Teklif Programı\'nda kişinin adıyla hazırlanmalı.'},
+  termin_uyum:    {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede İş Programı İLK hali (Rev0) kaydedilmemiş.', yap:'Proje → 📆 İş Programı → ilk programı kaydedin.'},
+  proje_butce:    {kim:'TP',go:'projeler',      neden:'Projenin kazanılan teklifi bağlı değil ya da teklifte maliyet yok.', yap:'Fırsatın Teklif Programı teklifi bağlı ve onaylı olmalı.'},
+  isg_disiplin:   {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede saha raporu yok.', yap:'Proje → 📋 Saha Raporu girin (uygunsuzluk varsa yazıp 7 gün içinde kapatın).'},
+  iscilik_kalite: {kim:'P', go:'projeler',      neden:'Sorumlu olduğu projede saha raporu yok.', yap:'Proje → 📋 Saha Raporu girin.'},
+  saha_rapor:     {kim:'P', go:'projeler',      neden:'Saha/montaj aşamasındaki projede rapor beklenmiyor ya da hiç rapor yok.', yap:'Proje saha aşamasına geçince günlük saha raporu girin.'},
+  cozum_suresi:   {kim:'P', go:'services',      neden:'Bu yıl kapanmış arıza kaydı yok.', yap:'Arıza kayıtlarını açıp kapatın; arıza işi yoksa N/A yapılabilir.'},
+  acik_servis:    {kim:'P', go:'services',      neden:'Bu yıl arıza kaydı yok.', yap:'Arıza işi yoksa N/A yapılabilir.'},
+  periyodik_bakim:{kim:'P', go:'services',      neden:'Bu yıl tamamlanan periyodik bakım yok.', yap:'Bakımı yapınca kaydı tamamlayın; bakım işi yoksa N/A yapılabilir.'},
+  ilk_cozum:      {kim:'P', go:'services',      neden:'30 günü dolmuş kapanmış arıza yok.', yap:'Arıza kapandıktan 30 gün sonra ölçülür.'},
+  tahsilat:       {kim:'Y', go:'gorevler',      neden:'Başlığında "Tahsilat" geçen görev yok.', yap:'Tahsilat işini görev olarak açın (fatura görevi kapanınca otomatik açılır).'},
+  faturalama:     {kim:'Y', go:'gorevler',      neden:'Başlığında "Fatura" geçen görev yok.', yap:'Fatura işini görev olarak açın (müşteri onayı / hakedişte otomatik açılır).'},
+  siparis_takip:  {kim:'Y', go:'gorevler',      neden:'Başlığında "Sipariş" geçen görev yok.', yap:'Sipariş onay / PO işini görev olarak açın.'},
+  yasal_takvim:   {kim:'Y', go:'gorevler',      neden:'Vergi / beyanname takvimi görevi yok.', yap:'Vergi takvimi görevlerini oluşturup kişiye atayın.'},
+  sayim_dogruluk: {kim:'TP',                     neden:'Teklif Programı\'nda bu yıl onaylı sayım yok (açılış sayımı hariç).', yap:'Teklif Programı → Stok → Sayım yapıp onaylatın.'},
+  sevk_sure:      {kim:'TP',                     neden:'Saha sorumlusunun açtığı, tarihi gelmiş sevk talebi yok.', yap:'Saha sorumlusu Proje → "+ Sevk talebi aç"; depo Teklif Programı\'nda sevki hazırlar.'},
+  mal_kabul:      {kim:'TP',                     neden:'Teklif Programı\'nda bu yıl mal kabul kaydı yok.', yap:'Mal gelince Teklif Programı → Stok → Mal kabul girin.'},
+  yonetici:       {kim:'Y', go:'eval',          neden:'Yönetici Puanı (1–5) hiç girilmemiş.', yap:'Personel → Performans → kişinin kartında Yönetici Puanı seçin.'},
+};
+const GAP_KIM = { P:'Personel', Y:'Yönetici', TP:'Teklif Programı' };
+// Kişinin sorumlu olduğu projelerden bu kritere veri vermeyenler (ad listesi).
+function _gapProjects(u, kod, period){
+  const ps = siteOwnedProjects(u.displayName, false, period);
+  const frs = o => (state.fieldReports||[]).filter(f=>f.projectId===o.id && f.status!=='taslak').length;
+  if(kod==='termin_uyum') return ps.filter(o=>!ipList(o).length).map(o=>o.title+' — İş Programı yok');
+  if(kod==='isg_disiplin' || kod==='iscilik_kalite') return ps.filter(o=>!frs(o)).map(o=>o.title+' — saha raporu yok ('+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması)');
+  if(kod==='saha_rapor') return ps.map(o=>o.title+' — '+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması, '+frs(o)+' rapor');
+  if(kod==='proje_butce') return ps.map(o=>o.title+(o.quotationId?' — teklif bağlı':' — teklif BAĞLI DEĞİL'));
+  return [];
+}
+function dataGapsFor(u, period, sc){
+  sc = sc || personelScore(u, period); if(!sc) return [];
+  return (sc.missing||[]).map(r=>{
+    const g = GAP_INFO[r.kod] || (r.auto ? {kim:'Y', neden:'Bu dönem ölçülecek veri oluşmadı.', yap:'Kriter uygulanmıyorsa N/A yapın.'}
+                                         : {kim:'Y', go:'eval', neden:'Yönetici elle % girmedi.', yap:'Personel → Performans → kişi → ▼ Kriter detayı → % girin.'});
+    return { kod:r.kod, label:r.label, weight:r.weightEff||r.weight||0, auto:!!r.auto, kim:g.kim, neden:g.neden, yap:g.yap, go:g.go||'', projects:_gapProjects(u, r.kod, period) };
+  }).sort((a,b)=>b.weight-a.weight);
+}
+function gapGo(g, u){
+  if(!g.go) return;
+  if(g.go==='targets') return setState({modal:{type:'targets', item:null}});
+  if(g.go==='eval'){ PMOD.perfOpen[u.email]=true; return setState({tab:'personel', personelTab:'performans'}); }
+  if(g.go==='projeler'){ if(state.currentUser&&state.currentUser.isAdmin) PMOD.projPerson=u.displayName; return setState({tab:'projeler'}); }
+  setState({tab:g.go});
+}
+const _covColor = c => c>=0.9?'#16a34a':c>=0.7?'#d97706':'#dc2626';
+function renderPersonelVeri(period){
+  const people = personelPeople();
+  const rows = people.map(u=>({u, sc:personelScore(u, period)})).filter(x=>x.sc)
+    .map(x=>({...x, gaps:dataGapsFor(x.u, period, x.sc)})).sort((a,b)=>a.sc.coverage-b.sc.coverage);
+  const note = h('div',{style:{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:'10px',padding:'10px 14px',marginBottom:'12px',fontSize:'12px',color:'#1e3a6e',lineHeight:'1.55'}},
+    '📋 Veri olmayan kriter prime girmez. Prim için veri kapsamı en az %70 olmalı. Aşağıda her kişinin boş kriterleri, nedeni ve kimin nereden gireceği listelenir. '
+    +'Kriter o kişide yapısal olarak uygulanmıyorsa Performans → kişi → ▼ Kriter detayı → N/A yapın (kapsam düşmez).');
+  const chips = h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'12px'}},
+    ...rows.map(x=>h('span',{style:{fontSize:'12px',fontWeight:'700',padding:'5px 10px',borderRadius:'999px',background:'#fff',border:'1px solid '+_covColor(x.sc.coverage),color:_covColor(x.sc.coverage)}},
+      x.u.displayName+' · %'+Math.round(x.sc.coverage*100))));
+  const cards = rows.map(x=>{
+    const c = x.sc.coverage;
+    return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderLeft:'4px solid '+_covColor(c),borderRadius:'12px',padding:'12px 14px',marginBottom:'10px'}},
+      h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
+        h('div',{}, h('div',{style:{fontWeight:'700',fontSize:'14px',color:'#0f1f35'}},x.u.displayName),
+          h('div',{style:{fontSize:'11px',color:T3}},(DEPT_LABEL[x.u.department]||x.u.department)+' · '+period+((x.sc.naRows||[]).length?' · N/A: '+x.sc.naRows.length:''))),
+        h('div',{style:{textAlign:'right'}}, h('div',{style:{fontSize:'20px',fontWeight:'800',color:_covColor(c)}},'%'+Math.round(c*100)),
+          h('div',{style:{fontSize:'10px',color:T4}}, c>=0.7?'Veri kapsamı — prim kapısı için yeterli':'Veri kapsamı — %70 altı, prim çıkmaz'))
+      ),
+      x.gaps.length ? h('div',{style:{marginTop:'8px'}}, ...x.gaps.map(g=>h('div',{style:{display:'flex',gap:'10px',alignItems:'flex-start',padding:'7px 0',borderTop:'1px dashed #e2e8f0',flexWrap:'wrap'}},
+        h('div',{style:{flex:'1',minWidth:'220px'}},
+          h('div',{style:{fontSize:'12.5px',fontWeight:'700',color:'#334155'}},(g.auto?'⚙ ':'✎ ')+g.label+' ',h('span',{style:{color:'#94a3b8',fontWeight:'600'}},'ağırlık %'+Math.round(g.weight*100))),
+          h('div',{style:{fontSize:'11.5px',color:'#b45309',marginTop:'2px'}},'Neden: '+g.neden),
+          h('div',{style:{fontSize:'11.5px',color:'#334155',marginTop:'2px'}},'Yapılacak: '+g.yap),
+          ...g.projects.map(p=>h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'1px'}},'• '+p))
+        ),
+        h('span',{style:{fontSize:'11px',fontWeight:'700',padding:'3px 8px',borderRadius:'6px',whiteSpace:'nowrap',
+          background:g.kim==='P'?'#dbeafe':g.kim==='Y'?'#fef3c7':'#ede9fe',color:g.kim==='P'?'#1e40af':g.kim==='Y'?'#92400e':'#5b21b6'}},GAP_KIM[g.kim]),
+        g.go ? btn('Git →',()=>gapGo(g, x.u),'#e8eef7','#2a5080','5px 10px',{fontSize:'11px',border:'1px solid #b8c8de'}) : h('span')
+      ))) : h('div',{style:{fontSize:'12px',color:'#16a34a',marginTop:'8px',fontWeight:'700'}},'✓ Tüm uygulanabilir kriterlerde veri var.')
+    );
+  });
+  return h('div',{}, note, chips, ...cards);
+}
 // #4 (24 Kas 2026) — MANUEL kriterler ve Yönetici Puanı artık YILLIK ORTALAMA ile hesaplanır.
 // Eskiden yalnız seçili AYIN değeri okunuyordu: yönetici o ay puan girmediyse kriter "veri yok"
 // olup ağırlığı kaybediliyor, girdiği tek kötü/iyi ay da tüm yılı temsil ediyordu.
@@ -11972,7 +12067,7 @@ function renderPersonel(){
   // Dönem yalnızca performans/görev ayı içindir ve aktif mali yılın içinde kalır.
   const fy = activeFiscalYear();
   const period = _periodYear(state.personelPeriod)===fy ? state.personelPeriod : (fy+'-'+today().slice(5,7));
-  const subTabs=[{id:'performans',l:'📊 Performans'},{id:'prim',l:'💰 Prim'}];
+  const subTabs=[{id:'performans',l:'📊 Performans'},{id:'prim',l:'💰 Prim'},{id:'veri',l:'📋 Veri Kontrol'}];
   let active = state.personelTab || 'performans';
   if(active==='gorevler') active='performans'; // eski varsayılan; Görevler artık ana menüde bağımsız sekme
 
@@ -11995,6 +12090,7 @@ function renderPersonel(){
 
   let body;
   if(active==='performans') body = renderPersonelPerformans(period, isAdmin);
+  else if(active==='veri') body = renderPersonelVeri(period);
   else body = renderPersonelPrim(period);
 
   const settings = (isAdmin && PMOD.settingsOpen) ? renderPersonelSettings() : h('span');
@@ -13949,7 +14045,22 @@ function renderPerfMe(){
       h('div',{style:{fontSize:'10.5px',color:'#94a3b8',lineHeight:'1.45',marginTop:'2px'}}, r.na ? ('Gerekçe: '+r.naReason) : critMetricNote(r, period))
     ))
   );
-  return h('div',{}, head, note, card);
+  // 9 Ara 2026 — "Senden beklenen eksik veriler": personelin kendisinin girmesi gerekenler + başkasının girecekleri.
+  const gaps = dataGapsFor(me, period, sc);
+  const mine = gaps.filter(g=>g.kim==='P'), others = gaps.filter(g=>g.kim!=='P');
+  const gapCard = gaps.length ? h('div',{style:{background:'#fff',border:'1px solid #fde68a',borderLeft:'4px solid #d97706',borderRadius:'12px',padding:'12px 14px',marginTop:'12px'}},
+    h('div',{style:{fontWeight:'700',fontSize:'13.5px',color:'#92400e',marginBottom:'6px'}},'📋 Senden beklenen eksik veriler'),
+    mine.length ? h('div',{}, ...mine.map(g=>h('div',{style:{display:'flex',gap:'10px',alignItems:'flex-start',padding:'6px 0',borderTop:'1px dashed #f1e3b5',flexWrap:'wrap'}},
+      h('div',{style:{flex:'1',minWidth:'200px'}},
+        h('div',{style:{fontSize:'12.5px',fontWeight:'700',color:'#334155'}},g.label),
+        h('div',{style:{fontSize:'11.5px',color:'#334155',marginTop:'2px'}},g.yap),
+        ...g.projects.map(p=>h('div',{style:{fontSize:'11px',color:'#64748b'}},'• '+p))),
+      g.go && g.go!=='eval' && g.go!=='targets' ? btn('Git →',()=>gapGo(g, me),'#e8eef7','#2a5080','5px 10px',{fontSize:'11px',border:'1px solid #b8c8de'}) : h('span')
+    ))) : h('div',{style:{fontSize:'12px',color:'#16a34a'}},'✓ Senin girmen gereken eksik veri yok.'),
+    others.length ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'8px',lineHeight:'1.5'}},
+      'Yönetici / Teklif Programı tarafında beklenen: '+others.map(g=>g.label+' ('+GAP_KIM[g.kim]+')').join(', ')) : h('span')
+  ) : h('span');
+  return h('div',{}, head, note, card, gapCard);
 }
 
 function renderPersonelPrim(period){
@@ -14013,7 +14124,8 @@ function renderPersonelPrim(period){
           prQ.profitMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı kâr verisi '+(state.profitStatus==='fail'?'alınamadı':'henüz yüklenmedi')+' — karlılık hesaplanamıyor; prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
           (period!==_qEndPeriod && _qClosed) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'4px'}},'ℹ Ekrandaki tutar seçili ayın verisidir. Q'+pr.quarter+' kaydı çeyreğin son ayı ('+_qEndPeriod+') verisiyle yapılır: '+(prQ.pass?eur(prQ.thisQuarterPayable):'prim yok — '+prQ.failReason)) : h('span'),
           (pr.missing && pr.missing.length) ? h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'4px'}},
-            '⚠️ Ağırlığın %'+Math.round((1-(pr.coverage||0))*100)+'\'i veri olmadığı için prime girmiyor ('+pr.missing.length+' kriter)') : h('span')
+            '⚠️ Ağırlığın %'+Math.round((1-(pr.coverage||0))*100)+'\'i veri olmadığı için prime girmiyor ('+pr.missing.length+' kriter) ',
+            h('span',{style:{color:'#2563eb',cursor:'pointer',textDecoration:'underline',fontWeight:'700'},onclick:()=>setState({personelTab:'veri'})},'📋 Veri Kontrol →')) : h('span')
         ),
         h('div',{style:{textAlign:'right'}},
           h('div',{style:{fontSize:'19px',fontWeight:'800',color:pr.pass?(pr.thisQuarterPayable>0?'#16a34a':'#94a3b8'):'#94a3b8'}}, pr.pass?eur(pr.thisQuarterPayable):'Prim yok'),
@@ -14039,6 +14151,16 @@ function renderPersonelPrim(period){
               +eur(Number(qPaidRec.amount)||0)+' olarak KAYDEDİLMİŞ.\n\nYeni tutar: '+eur(prQ.pass?prQ.thisQuarterPayable:0)
               +'\n\nEski kayıt silinip yenisi yazılsın mı? (Ödeme yapıldıysa muhasebe ile doğrulayın.)')) return;
           }
+          // 9 Ara 2026 — VERİ KAPSAMI %70 ALTINDAYSA eksik kriterler listelenir ve GEREKÇE istenir (deftere yazılır).
+          let _covNote = '';
+          if((prQ.coverage||0) < 0.70){
+            const _gl = dataGapsFor(u, _qEndPeriod).slice(0,8).map(g=>'• '+g.label+' (%'+Math.round(g.weight*100)+') — '+GAP_KIM[g.kim]);
+            const _r = prompt('⚠ VERİ KAPSAMI %'+Math.round((prQ.coverage||0)*100)+' (%70 altı) — prim kapısı kapalı.\n\nVerisi olmayan kriterler:\n'+_gl.join('\n')
+              +'\n\nEksikler Personel → 📋 Veri Kontrol sekmesinde. Yine de kaydetmek için GEREKÇE yazın:','');
+            if(_r===null) return;
+            if(!String(_r).trim()){ showToast('⚠ Gerekçe girilmelidir — prim kaydedilmedi.','#dc2626'); return; }
+            _covNote = String(_r).trim();
+          }
           // Kapı kapalıysa (eşik/kapsam) çeyrek tutarı 0 yazılır; neden onay penceresinde görünür.
           const _payQ = prQ.pass ? prQ.thisQuarterPayable : 0;
           // O9: para tutarı yazılıyor — onaysız tek tıkla kayıt oluşmasın.
@@ -14055,7 +14177,7 @@ function renderPersonelPrim(period){
           ledger[year][_lk] = { paid:_merged.paid, quarters: JSON.parse(JSON.stringify(_merged.quarters||{})) };
           if(_lk!==nm && ledger[year][nm]) delete ledger[year][nm];
           const _prevQ = ledger[year][_lk].quarters[q];
-          ledger[year][_lk].quarters[q] = { amount: _payQ, earned: prQ.earnedToDate, skor: prQ.skor, period: _qEndPeriod, date: today(),
+          ledger[year][_lk].quarters[q] = { amount: _payQ, earned: prQ.earnedToDate, skor: prQ.skor, coverage: prQ.coverage, ...(_covNote?{coverageNote:_covNote}:{}), period: _qEndPeriod, date: today(),
             by: (state.currentUser&&state.currentUser.displayName)||'',
             ...( _prevQ && _prevQ.date ? { prev:{ amount:Number(_prevQ.amount)||0, date:_prevQ.date, by:_prevQ.by||'' } } : {} ) };
           ledger[year][_lk].name = nm;
