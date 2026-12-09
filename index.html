@@ -8279,7 +8279,7 @@ async function shipReqSave(it){
   it._busy=true;
   try{
     const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/shipment-request`, { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ crmOpportunityId:it.oppId, needBy:it.needBy, note:String(it.note||'').trim()||null, requestedByName:(state.currentUser&&state.currentUser.displayName)||null }) });
+      body: JSON.stringify({ crmOpportunityId:it.oppId, quotationId:((state.opportunities||[]).find(function(x){ return x.id===it.oppId; })||{}).quotationId||null, needBy:it.needBy, note:String(it.note||'').trim()||null, requestedByName:(state.currentUser&&state.currentUser.displayName)||null }) });
     const body = await res.json().catch(()=>null);
     if(!res.ok){ it._busy=false; showToast('❌ Sevk talebi açılamadı: '+((body&&body.error&&body.error.message)||('HTTP '+res.status)),'#dc2626'); return; }
     const o=(state.opportunities||[]).find(function(x){ return x.id===it.oppId; });
@@ -9554,7 +9554,7 @@ function personelAutoMetric(kod, name, period, dept){
         // Bütçe içinde = 1; aşımda %100 aşım → 0'a doğru düşer.
         const KB=perfKpiFor(_periodYear(period)); if(!KB) return null;
         return _avgScores(projs2, function(p){
-          const k=(KB.projects||{})[p.id]; const planned=k?Number(k.plannedCostEur)||0:0;
+          const k=(KB.projects||{})[p.quotationId] || (KB.projects||{})[p.id]; const planned=k?Number(k.plannedCostEur)||0:0;   // fırsat teklife quotationId ile bağlı
           if(!planned) return null;
           const spentFr=(state.fieldReports||[]).filter(function(r){return r.projectId===p.id&&r.status==='tamam';}).reduce(function(a,r){return a+(Number(r.budgetSpent)||0);},0);
           const ratio=((Number(k.shippedCostEur)||0)+spentFr)/planned;
