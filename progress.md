@@ -155,6 +155,13 @@
 - **Dönem bazlı ciro:** önceki dönemler `mtTerms`'te dondurulur; her dönem kazanıldığı yılda sayılır (`_maintWonEntries`).
 - Yenileme ve garanti sonu görevleri telafili (son 60 gün içinde CRM ne zaman açılırsa); yenileme görevi dönem başına ayrı.
 
+### 10 Aralık — Bakım tekliflerinde sistem bazlı periyot
+- **Önerilen yıllık bakım sayısı** (`SYS_META.rec`, `mtRecVisits` — tek kaynak): sprinkler, hidrant/dolap, su deposu, köpük 4 · dizel pompa 4 (tesiste dizel varsa elektrikli de 4), yalnız elektrikli pompa 2 · algılama, gazlı (CO₂ dahil), davlumbaz 2.
+- Bakım teklifi formunda kapsam zorunlu (`proposal.mtScope`); önerinin altı gerekçe ister. Teklif Programı'na `maintenanceScope` gider → hazır kalemler (kod `BKM-<sistem>-<adet>`) + çıktıda "Bakım Kapsamı ve Periyotları" tablosu.
+- **Revizyon:** yalnız bakım teklifleri CRM'den revize edilir ("📝 Revize Et", `buildMtReviseModal` → `crm/maintenance-scope`); taslakta kapsam değişince Teklif Programı otomatik güncellenir. Diğer türlerde revizyon yalnız Teklif Programı'nda.
+- Kazanılınca sistemler sözleşmeye geçer (`mtNeedDates`: yalnız tarih onayı); yenilemede mevcut sistemler hazır gelir.
+- Gazlı söndürmeye alt tip: Temiz Gaz / CO₂ (NFPA 12). CO₂ kontrol listesi ortak gazlı maddeler + tüp tartımı (%10); NFPA 12 madde numaraları **doğrulanıp eklenmedi**.
+
 ### 7 Aralık — Teklif Programı (canlı — `f7bc4f7`)
 - **"Hazırla" → "Islem basarisiz" / referans gelmiyor:** numara üreteci son numarayı org'a göre ve metin sırasıyla arıyordu; `Quotation.number` DB genelinde benzersiz olduğundan çakışma oluyordu. Artık önek eşleşen tüm numaralar sayısal karşılaştırılıyor, kullanılan numara atlanıyor (`src/lib/quotation/number.ts`).
 - `status` ve `send` route'larına try-catch eklendi → hata olursa ekranda gerçek mesaj görünür.

@@ -395,6 +395,7 @@ const KARTVIZIT_URL = 'https://a-pro.com.tr/kartvizit-yonetim';
 function openKartvizitPlatform(){ window.open(KARTVIZIT_URL, '_blank', 'noopener'); }
 const TEKLIF_APP_URL  = 'https://apro-teklif.nextaura.tr';
 const TEKLIF_API_URL  = TEKLIF_APP_URL + '/api/v1/crm/open-quotation';
+const TEKLIF_MTSCOPE_URL = TEKLIF_APP_URL + '/api/v1/crm/maintenance-scope';
 const TEKLIF_COPY_URL = TEKLIF_APP_URL + '/api/v1/crm/copy-quotation';
 // Teklif Programı'na giden metni alan sınırına kısaltır (boşlukları sadeleştirir; sınır aşımı teklifi engellemesin).
 function _tpCut(v, n){ var s=String(v==null?'':v).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n).trim() : s; }
@@ -894,7 +895,15 @@ function mtPropStatus(p){
   const o=mtPropOpp(p);
   if(o && o.stage==='KAZANILDI') return 'Kazanıldı';
   if(o && _LOST_STAGES.indexOf(o.stage)>=0) return 'Kaçtı';
+  if(p.status==='Gönderildi' && mtQuoteLinked(p) && (p.quotationStatus==='DRAFT'||p.quotationStatus==='PREPARED')) return 'Revize';   // gönderilmiş teklifin yeni revizyonu hazırlanıyor
   return p.status||'Hazırlanıyor';
+}
+function mtQuoteLinked(p){ return !!(p && p.quotationId && !p.quotationDeleted); }
+// Teklif sonrası kapsam: 'free' = teklif yok · 'sync' = taslak, kaydedince Teklif Programı da güncellenir · 'revise' = yalnız "Revize Et" ile · 'closed' = sonuçlandı
+function mtScopeMode(p){
+  if(!p || !p.id || !mtQuoteLinked(p)) return 'free';
+  if(['Kazanıldı','Kaçtı','Reddedildi','Onaylandı'].indexOf(mtPropStatus(p))>=0 || p.quotationStatus==='APPROVED' || p.quotationStatus==='ARCHIVED') return 'closed';
+  return (!p.quotationStatus || p.quotationStatus==='DRAFT') ? 'sync' : 'revise';
 }
 function mtPropList(){   // yıl merceği Teklif Talepleri ile aynı: yılın talepleri + önceki yıllardan açık kalanlar
   const fy=activeFiscalYear();
@@ -911,6 +920,50 @@ function mtPropNextBtn(p, pad){
   if(o) return btn('🎯 Fırsatı Aç',function(){ setState({modal:{type:'opportunity',item:o}}); },'#fff7ed','#c2410c',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #fdba74',borderRadius:'7px'});
   return h('span');
 }
+// ═══ BAKIM TEKLİFİ REVİZYONU — YALNIZ bakım teklifleri CRM'den revize edilir (kullanıcı kararı 10 Aralık 2026); diğer türler Teklif Programı'ndan. ═══
+const MT_REV_REASONS = [{v:'',l:'Neden seçin…'},{v:'MUSTERI_TALEBI',l:'Müşteri talebi (kapsam / miktar / sistem değişikliği)'},{v:'FIYAT',l:'Fiyat / kur güncellemesi'},{v:'IC_HATA',l:'İç hata (eksik kalem / yanlış hesap / gözden kaçan)'},{v:'DIGER',l:'Diğer (açıklama zorunlu)'}];
+function mtScopePayload(scope){ return mtScopeClean(scope).map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq] }; }); }
+// Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
+async function mtPushScope(p, scope, revise){
+  if(!_sbxQuoteOk(p.quotationId)) throw new Error('Deneme modunda bu teklife yazılamaz.');
+  const res=await fetch(TEKLIF_MTSCOPE_URL,{ method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY},
+    body:JSON.stringify({ quotationId:p.quotationId, maintenanceScope:mtScopePayload(scope), ...(revise?{revise:revise}:{}) }) });
+  const body=await res.json().catch(function(){ return null; });
+  if(!res.ok || !body || !body.data) throw new Error((body&&body.error&&body.error.message)||('Teklif Programı yanıt vermedi (HTTP '+res.status+')'));
+  return body.data;
+}
+function buildMtReviseModal(propId){
+  const p=(state.proposals||[]).find(function(x){ return x.id===propId; });
+  const close=function(){ setState({modal:null}); };
+  if(!p || !mtPropIs(p) || mtScopeMode(p)!=='revise') return modal('Bakım Teklifini Revize Et', h('div',{style:{fontSize:'13px'}},'Bu teklif şu anda revize edilemez (taslak, sonuçlanmış ya da bakım teklifi değil).'), close, '520px');
+  // Taslak state.modal'da tutulur: arka plan yeniden çiziminde girilenler kaybolmaz
+  const f=state.modal.draft || (state.modal.draft={ mtScope:mtScopeClean(p.mtScope), reason:'', note:'' });
+  const fReason=sel(MT_REV_REASONS, f.reason, function(v){ f.reason=v; });
+  const fNote=inp('Açıklama (ör. müşteri algılama sistemini de istedi)', f.note, function(v){ f.note=v; });
+  const scopeBox=mtScopeEditor(f,'revise'), err=h('div',{});
+  let busy=false;
+  const save=async function(){
+    if(busy) return;
+    if(!_formMissing(err, [{label:'Revizyon nedeni', el:fReason, ok:!!f.reason},{label:'Açıklama', el:fNote, ok:f.reason!=='DIGER' || !!String(f.note||'').trim()}]
+      .concat(mtScopeMissing(f.mtScope).map(function(l){ return {label:l, el:scopeBox, ok:false}; })))) return;
+    busy=true; showToast('⏳ Revizyon oluşturuluyor…','#2563eb');
+    try{
+      const scope=mtScopeClean(f.mtScope);
+      const d=await mtPushScope(p, scope, { reason:f.reason, note:String(f.note||'').trim()||null, by:((state.currentUser&&state.currentUser.displayName)||'').slice(0,80) });
+      const cur=(state.proposals||[]).find(function(x){ return x.id===p.id; })||p;
+      const np={ ...cur, mtScope:scope, quotationStatus:'DRAFT', ...stamp() };
+      await saveDoc('proposals', np.id, np);
+      setState({ proposals:(state.proposals||[]).map(function(x){ return x.id===np.id?np:x; }), modal:null });
+      showToast('✅ '+(d.mode==='revised'?('Revizyon #'+(Number(d.revisionNumber)-1)+' açıldı'):'Taslak güncellendi')+(d.added&&d.added.length?(' — fiyat girilecek: '+d.added.join(', ')):'')+'. "Taslağı Aç" ile fiyatları tamamlayıp gönderin.','#16a34a');
+    }catch(e){ busy=false; showToast('⚠ Revizyon oluşturulamadı: '+((e&&e.message)||e),'#dc2626'); }
+  };
+  return modal('Bakım Teklifini Revize Et', h('div',{},
+    h('div',{style:{fontSize:'12.5px',color:T2,marginBottom:'10px'}}, h('b',{},p.title||''),' — yeni revizyon taslak açılır, girilmiş fiyatlar korunur; önceki teklif geçmişte kalır.'),
+    field('Revizyon Nedeni *',fReason), field('Açıklama',fNote), scopeBox, err,
+    h('div',{style:{display:'flex',gap:'10px'}},
+      btn('Revizyonu Oluştur',save,'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('İptal',close,'#21262d','#8b949e','11px 20px',{fontSize:'14px'}))), close, '680px');
+}
 function newMaintQuote(prefill){ setState({ modal:{ type:'proposal', item:null, prefill:Object.assign({ salesType:'bakim', maintQuote:true }, prefill||{}) } }); }
 // Sözleşmenin sonuçlanmamış yenileme talebi (varsa ikinci yenileme teklifi açılmaz).
 function maintOpenRenewal(m){
@@ -923,7 +976,7 @@ function maintRenewQuoteBtn(m, pad, extra){
   const p=maintOpenRenewal(m);
   if(p) return btn('🔄 Yenileme: '+mtPropStatus(p),function(){ setState({modal:{type:'proposal',item:p}}); },'#fffbeb','#b45309',pad,Object.assign({border:'1px solid #fcd34d'},st));
   return btn('🔄 Yenileme Teklifi',function(){
-    newMaintQuote({ title:(m.jobName||'Bakım')+' — bakım sözleşmesi yenileme'+(m.mtEndDate?(' ('+String(m.mtEndDate).slice(0,4)+')'):''), customerId:m.customerId, salesRep:m.assignedTo||'', preparedBy:m.serviceContact||'', maintenanceId:m.id, dupReason:'Bakım sözleşmesi yenilemesi' });
+    newMaintQuote({ title:(m.jobName||'Bakım')+' — bakım sözleşmesi yenileme'+(m.mtEndDate?(' ('+String(m.mtEndDate).slice(0,4)+')'):''), customerId:m.customerId, salesRep:m.assignedTo||'', preparedBy:m.serviceContact||'', maintenanceId:m.id, mtScope:mtScopeClean(m.mtSystems), dupReason:'Bakım sözleşmesi yenilemesi' });
   },'#e0f2fe','#0369a1',pad,Object.assign({border:'1px solid #7dd3fc'},st));
 }
 // Teklif Talebi satırı: teklif yoksa Oluştur/Kopyala/Bağla, varsa Taslağı Aç/Format.
@@ -939,6 +992,8 @@ function _teklifBtnsFor(o, pad, allowCreate){
   const qId=(o.quotationDeleted?'':o.quotationId)||(lp&&lp.quotationId);
   var _teklifClick=function(){var cust=state.customers.find(function(c){return c.id===o.customerId;});if(cust)teklifOlustur(cust,o.title,o.id,o._prop);else alert("Müşteri bulunamadı.");};
   if(!qId && !allowCreate) return [];
+  const _mt = o._prop ? mtPropIs(o._prop) : o.salesType==='bakim';
+  if(!qId && _mt) return [ btn("📋 Teklif Oluştur",_teklifClick,'#ecfdf5','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'}) ];   // bakım: kalemler kapsamdan oluşur, kopyalama yok
   if(!qId) return [
     btn("📋 Teklif Oluştur",_teklifClick,'#ecfdf5','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'}),
     btn("⧉ Teklifi Kopyala",function(){teklifKopyala(o);},'#f5f3ff','#6d28d9',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #c4b5fd',borderRadius:'7px'})
@@ -948,6 +1003,10 @@ function _teklifBtnsFor(o, pad, allowCreate){
   var isDraft=qStatus?qStatus==='DRAFT':(lp?!crmSent.includes(lp.status):true);
   var existing=isDraft?btn("✏️ Taslağı Aç",function(){openQuotationWithSSO(qId);},'#fffbeb','#b45309',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #fcd34d',borderRadius:'7px'}):btn("🔗 Teklif Programı",function(){openQuotationWithSSO(qId);},'#eff6ff','#1d4ed8',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #bfdbfe',borderRadius:'7px',whiteSpace:'nowrap'});
   var convertBtn=btn("🔄 Format",function(){convertQuotationFormat(qId,o.quotationFormat||(lp&&lp.quotationFormat)||"SYSTEM_SALES");},'#f5f3ff','#6d28d9',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #c4b5fd',borderRadius:'7px'});
+  if(_mt){   // bakım teklifi: format değişmez; revizyon yalnız buradan
+    const mp=(state.proposals||[]).find(function(x){ return x.quotationId===qId && mtPropIs(x); });
+    return (mp && mtScopeMode(mp)==='revise') ? [existing, btn('📝 Revize Et',function(){ setState({modal:{type:'mtrevise',propId:mp.id}}); },'#f5f3ff','#6d28d9',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #c4b5fd',borderRadius:'7px'})] : [existing];
+  }
   var out=[existing,convertBtn];   // Format her durumda görünür: müşteri sonradan revizyon isteyince format değişebilir (Teklif Programı her statüde, ARCHIVED hariç, yeni revizyon olarak dönüştürür)
   if(o.stage==='KAZANILDI'){
     _ensureStockStatus();
@@ -1136,6 +1195,12 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
     setState({ modal:{ type:'proposal', item:_p } });
     return;
   }
+  // Bakım teklifi: sistem ve periyotlar girilmeden teklif açılmaz (kalemler ve kapsam tablosu bundan oluşur).
+  if (proposal && proposal.salesType==='bakim' && mtScopeMissing(proposal.mtScope).length) {
+    showToast('⚠ Önce bakım kapsamı tamamlanmalı: ' + mtScopeMissing(proposal.mtScope).join(', '),'#dc2626');
+    setState({ modal:{ type:'proposal', item:(state.proposals||[]).find(function(x){ return x.id===proposal.id; }) || proposal } });
+    return;
+  }
   // Teklif Talebi satırından: talebin teklifi zaten varsa uyar
   if (proposal && proposal.quotationId && !proposal.quotationDeleted) {
     if (confirm('Bu teklif talebi için zaten bir teklif oluşturulmuş:\n"' + (proposal.title || '') + '"\n\nMevcut teklifi açmak ister misiniz?\n\nTamam = Mevcut teklifi aç\nİptal = Yine de yeni oluştur')) {
@@ -1207,6 +1272,7 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
         currency: currency,
         language: language,
         isService: isService,
+        ...((isService && proposal && proposal.salesType==='bakim') ? { maintenanceScope: mtScopePayload(proposal.mtScope) } : {}),
       }),
     });
     const body = await res.json().catch(() => null);
@@ -2573,7 +2639,7 @@ async function applyMaintRenewalWon(o){
   if((m.mtRenewal&&m.mtRenewal.oppId===o.id) || m.mtTermOppId===o.id || (m.mtTerms||[]).some(function(t){ return t.oppId===o.id; })) return true;
   if(maintPendingRenewal(m)) return false;
   const wonAt=String(o.wonAt||today()).slice(0,10);
-  const patch={ mtRenewal:{ oppId:o.id, amount:Number(o.value)||0, assignedTo:o.assignedTo||m.assignedTo||'', wonAt:wonAt, year:Number(wonAt.slice(0,4)) }, ...stamp() };
+  const patch={ mtRenewal:{ oppId:o.id, amount:Number(o.value)||0, assignedTo:o.assignedTo||m.assignedTo||'', wonAt:wonAt, year:Number(wonAt.slice(0,4)), scope:mtScopeClean(pr ? pr.mtScope : []) }, ...stamp() };
   await db.collection('maintenances').doc(String(m.id)).set(patch, { merge:true });
   setState({ maintenances:(state.maintenances||[]).map(function(x){ return x.id===m.id ? {...x, ...patch} : x; }) });
   await autoCreateTask({ dedupeKey:'bakim_yenilendi_'+o.id, title:'\u{1F504} Bakım programını yenile — '+_wonLbl(o),
@@ -2586,14 +2652,16 @@ async function createMaintFromOpp(o){
   const id='mt_'+o.id;
   if((state.maintenances||[]).some(function(x){ return x.id===id; })) return;
   if(await applyMaintRenewalWon(o)) return;
+  const scope=mtScopeOfOpp(o);
   const owner=leastBusyInDept('teknik');
   const rec={ id:id, jobName:o.title||'Bakım', customerId:o.customerId||'', serviceContact:owner, assignedTo:o.assignedTo||'', amount:Number(o.value)||0,
-    status:'Hizmet Henüz Verilmedi', notes:'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemleri, periyodu ve sözleşme tarihlerini girin.',
+    status:'Hizmet Henüz Verilmedi', notes:scope.length ? 'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemler ve periyotlar tekliften geldi; sözleşme tarihlerini onaylayın.' : 'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemleri, periyodu ve sözleşme tarihlerini girin.',
+    ...(scope.length ? { mtSystems:mtScopeToSystems(scope,''), mtNeedDates:true } : {}),
     mtPeriod:'', mtPeriodDays:'', mtNextDue:'', createdAt:today(), opportunityId:o.id, source:'opportunity', ...stamp() };
   const created=await _createIfAbsent('maintenances', id, rec);
   if(!(state.maintenances||[]).some(function(x){ return x.id===id; })) setState({ maintenances:[...(state.maintenances||[]), rec] });
   if(created){
-    await autoCreateTask({ dedupeKey:'bakim_taslak_'+o.id, title:'\u{1F501} Bakım kaydını tamamla (sistem, periyot, sözleşme tarihleri) — '+_wonLbl(o),
+    await autoCreateTask({ dedupeKey:'bakim_taslak_'+o.id, title:(scope.length?'\u{1F501} Bakım sözleşmesinin tarihlerini onayla — ':'\u{1F501} Bakım kaydını tamamla (sistem, periyot, sözleşme tarihleri) — ')+_wonLbl(o),
       desc:'Bakım teklifi kazanıldı; taslak bakım kaydı açıldı. Servis → Bakım Sözleşmeleri\'nden kaydı açıp sistem, periyot ve sözleşme başlangıç/bitiş tarihlerini girin.',
       dept:'teknik', assignedTo:owner||undefined, context:'bakim', linkType:'maintenance', linkId:id, linkLabel:o.title||'', dueOffset:7, priority:'yuksek' });
     showToast('\u{1F501} Taslak bakım kaydı açıldı; tamamlama görevi Teknik Servis\'e atandı.','#b45309');
@@ -2979,7 +3047,7 @@ function buildDupModal(){
   return modal('🔎 Olası Mükerrer Kayıtlar', body, ()=>setState({modal:null}), '760px');
 }
 async function saveProp(form, isEdit) {
-  const _autoQuote = !!(form && form.autoQuote); if(form){ delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
+  const _autoQuote = !!(form && form.autoQuote); if(form){ if(form.salesType==='bakim') form.mtScope=mtScopeClean(form.mtScope); else delete form.mtScope; delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
   setState({saving:true});
   const id = isEdit ? form.id : genId();
   const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
@@ -3701,9 +3769,13 @@ function buildPropModal(item) {
   if(_svcLinked) f.salesType='servis';
   const _mtQuote = !!(f.maintQuote || f.maintenanceId);   // Servis Talepleri → Yeni Bakım Teklifi / sözleşme yenileme: tür sabit
   if(_mtQuote) f.salesType='bakim';
-  const _stLock = _svcLinked || _mtQuote;
+  const _stLock = _svcLinked || _mtQuote || (f.salesType==='bakim' && mtQuoteLinked(f));   // teklifi oluşmuş bakım talebinin türü de sabit
   const _stOpts = (_stLock ? SALES_TYPES.filter(t=>t.v===f.salesType) : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
-  const fSalesType=sel(_stLock ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>f.salesType=v);
+  const fSalesType=sel(_stLock ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>{ f.salesType=v; drawScope(); });
+  const _scMode=mtScopeMode(item);
+  const scopeBox=h('div',{});   // yalnız Periyodik Bakım türünde görünür
+  const drawScope=()=>{ scopeBox.innerHTML=''; if(f.salesType==='bakim') scopeBox.appendChild(mtScopeEditor(f,_scMode)); };
+  drawScope();
   const fSt=sel(PROP_ST.filter(s=>s!=='Gönderildi'||f.status==='Gönderildi'),f.status,v=>{
     f.status=v;
     if(v==='Gönderildi'&&!f.sentDate){f.sentDate=today();fSentDate.value=fmtSent(f.sentDate);}
@@ -3713,6 +3785,19 @@ function buildPropModal(item) {
   const fValid=inp('',f.validUntil,v=>f.validUntil=v,'date');
   const fNotes=h('textarea',{placeholder:'Notlar...',style:{width:'100%',padding:'9px 12px',background:G,border:`1px solid ${G4}`,borderRadius:'8px',color:T1,fontSize:'13px',minHeight:'55px',resize:'vertical',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif"}},f.notes||'');
   fNotes.addEventListener('input',e=>f.notes=e.target.value);
+  let _busy=false;
+  // Bakım teklifi taslağında kapsam değiştiyse ÖNCE Teklif Programı güncellenir; olmazsa kayıt yapılmaz, form açık kalır (iki program ayrışmasın).
+  const _save=async _auto=>{
+    if(_busy) return; _busy=true;
+    try{
+      if(item && f.salesType==='bakim' && _scMode==='sync' && JSON.stringify(mtScopePayload(f.mtScope))!==JSON.stringify(mtScopePayload(item.mtScope))){
+        const d=await mtPushScope(item, f.mtScope);
+        if(d.added && d.added.length) setTimeout(()=>showToast('📋 Teklif Programı güncellendi — fiyat girilecek: '+d.added.join(', '),'#0369a1'),600);
+      }
+      await saveProp({...f,amount:Number(f.amount)||0,...(_auto?{autoQuote:true}:{})},!!item);
+    }catch(e){ showToast('⚠ Kaydedilemedi: '+((e&&e.message)||e),'#dc2626'); }
+    _busy=false;
+  };
   const propErrBox = h('div',{});
   const content = h('div',{},
     field('Fırsat Başlığı *',fTitle),
@@ -3720,7 +3805,8 @@ function buildPropModal(item) {
     dupBox,
     field('Satış Türü *',fSalesType),
     _svcLinked ? h('div',{style:{fontSize:'11px',color:'#0e7490',margin:'-8px 0 10px',fontWeight:'600'}},'Bu talep bir Teknik Servis kaydından açıldı: Satış Türü Teknik Servis olarak sabittir (satış cirosuna girmez, servis hedefine yazılır).') : h('span'),
-    _mtQuote ? h('div',{style:{fontSize:'11px',color:'#b45309',margin:'-8px 0 10px',fontWeight:'600'}}, f.maintenanceId ? 'Sözleşme yenileme teklifi: kazanılınca yeni kayıt açılmaz, mevcut sözleşme yenilenir.' : 'Bakım teklifi: kazanılınca Bakım Sözleşmeleri\'nde sözleşme taslağı otomatik açılır.')
+    scopeBox,
+    _mtQuote ? h('div',{style:{fontSize:'11px',color:'#b45309',margin:'-4px 0 10px',fontWeight:'600'}}, f.maintenanceId ? 'Sözleşme yenileme teklifi: kazanılınca yeni kayıt açılmaz, mevcut sözleşme yenilenir.' : 'Bakım teklifi: kazanılınca Bakım Sözleşmeleri\'nde sözleşme taslağı otomatik açılır.')
     : h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Ürün-Malzeme: sipariş, sevkiyat, fatura-tahsilat · Sistem: ürün süreci + check list + devreye alma · Anahtar Teslim: proje icrası · Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı (Servis ve Bakım satış cirosuna girmez, servis hedefine yazılır). Kapsam değişirse sonradan değiştirebilirsiniz.'),
     row(field('Hazırlayan *',prepContainer,true),field('Durum',fSt,true)),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'“Gönderildi” durumu elle seçilemez: teklif Teklif Programı’nda gönderilince otomatik atanır ve fırsat otomatik açılır.'),
@@ -3741,8 +3827,9 @@ function buildPropModal(item) {
           {label:'Satış Türü', el:fSalesType, ok:!!f.salesType},
           {label:'Hazırlayan', el:prepContainer, ok:!!f.preparedBy},
           {label:'Son Gönderim Tarihi', el:fValid, ok:!!f.validUntil || !_draft},
+          ...((f.salesType==='bakim' && ((_scMode==='free' && _draft) || _scMode==='sync')) ? mtScopeMissing(f.mtScope).map(l=>({label:l, el:scopeBox, ok:false})) : []),
         ])) return;
-        {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0,...(_auto?{autoQuote:true}:{})},!!item);}},_auto?'#ecfdf5':'linear-gradient(135deg,#3b82f6,#6366f1)',_auto?'#15803d':'#fff','11px 16px',{flex:'1',fontSize:'14px',...(_auto?{border:'1px solid #86efac'}:{})})),
+        {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();_save(_auto);}},_auto?'#ecfdf5':'linear-gradient(135deg,#3b82f6,#6366f1)',_auto?'#15803d':'#fff','11px 16px',{flex:'1',fontSize:'14px',...(_auto?{border:'1px solid #86efac'}:{})})),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
@@ -3931,7 +4018,10 @@ function maintSysSection(f){
   let endDate = f.mtEndDate || f.appointmentEnd || '';
   if(!endDate && _isSaneISODate(base)) endDate = _addMonth(base, 12);   // bitiş tarihi boşsa baz + 12 ay otomatik (elle değiştirilebilir)
   f.mtEndDate = endDate;
+  if(f.mtNeedDates){ f.mtNeedDates=false; f.mtSystems=f.mtSystems.map(s=>Object.assign({}, s, {due:mtSysFirstDue(base, s.freq)})); }   // tekliften gelen taslak: vadeler baz tarihe göre dolar, kaydedince kesinleşir
   const rerender = ()=>setState({modal:{type:'maintenance',item:JSON.parse(JSON.stringify(f))}});
+  // Sistem/tip seçilince önerilen periyot dolar; elle farklı seçilmiş ya da bakımı başlamış satıra dokunulmaz.
+  const applyRec = (i, oldRec)=>{ const s=f.mtSystems[i], n=mtRecFreq(s, f.mtSystems); if(n && !(s.doneCount>0) && (!s.freq || s.freq===oldRec)){ s.freq=n; s.due=mtSysFirstDue(f.mtBaseDate, n); } };
   if(!f.id && !f._sysInit){ f._sysInit=true; if(!f.mtSystems.length) f.mtSystems.push({sysKey:'',freq:'',due:'',lastDone:'',doneCount:0}); }   // yeni kayıt: hazır boş sistem satırı ("Yıllık bakım sayısı" hemen görünür)
   const sysOpts = [{v:'',l:'-- Sistem --'}, ...Object.keys(SYS_META).map(k=>({v:k,l:SYS_META[k].l}))];
   const fBase = inp('', base, v=>{
@@ -3947,7 +4037,7 @@ function maintSysSection(f){
     f.mtEndDate=v; rerender();
   }, 'date', {}, 'change');
   const rows = f.mtSystems.map((s,i)=>{
-    const selSys = sel(sysOpts, s.sysKey||'', v=>{ f.mtSystems[i].sysKey=v; rerender(); });
+    const selSys = sel(sysOpts, s.sysKey||'', v=>{ const o=mtRecFreq(f.mtSystems[i], f.mtSystems); f.mtSystems[i].sysKey=v; f.mtSystems[i].subType=''; applyRec(i,o); rerender(); });
     const selFreq = sel(s.freq==='aylik' ? MT_FREQ_OPTS.concat([{v:'aylik',l:'Aylık (eski kayıt)'}]) : MT_FREQ_OPTS, s.freq||'', v=>{ f.mtSystems[i].freq=v; f.mtSystems[i].due=mtSysFirstDue(f.mtBaseDate, v); f.mtSystems[i].lastDone=''; f.mtSystems[i].doneCount=0; rerender(); });
     const dueInp = inp('', s.due||'', v=>{
       if(v && !_isSaneISODate(v)){ showToast('⚠️ Geçersiz tarih. Yıl 4 haneli olmalı (ör. 28.02.2027).','#d97706'); return; }
@@ -3968,7 +4058,7 @@ function maintSysSection(f){
       : (doneCount>=schedule.length ? h('div',{style:{fontSize:'11px',color:'#0f5132',marginTop:'3px',fontWeight:'700'}},'✅ Sözleşme kapsamındaki tüm bakımlar tamamlandı')
          : h('div',{style:{fontSize:'11px',color:'#166534',marginTop:'3px',paddingLeft:'2px'}}, ...scheduleItems));
     const _subs=(SYS_META[s.sysKey]&&SYS_META[s.sysKey].subs)||[];
-    const selSub=_subs.length ? sel([{v:'',l:'Alt-tip seçin…'}].concat(_subs), s.subType||'', v=>{ f.mtSystems[i].subType=v; rerender(); }, {marginTop:'4px',padding:'6px 10px',fontSize:'12px'}) : null;
+    const selSub=_subs.length ? sel([{v:'',l:'Alt-tip seçin…'}].concat(_subs), s.subType||'', v=>{ const o=mtRecFreq(f.mtSystems[i], f.mtSystems); f.mtSystems[i].subType=v; applyRec(i,o); rerender(); }, {marginTop:'4px',padding:'6px 10px',fontSize:'12px'}) : null;
     return h('div',{style:{marginBottom:'8px'}},
       h('div',{style:{display:'flex',gap:'6px',alignItems:'center'}},
         h('div',{style:{flex:'2'}}, selSys, selSub||h('span')),
@@ -3976,6 +4066,7 @@ function maintSysSection(f){
         h('div',{style:{flex:'1.2',display:'flex',alignItems:'center'}}, dueInp, driftBadge),
         btn('✕',()=>{ f.mtSystems.splice(i,1); rerender(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'12px'})
       ),
+      mtRecVisits(s,f.mtSystems) ? h('div',{style:{fontSize:'11px',fontWeight:'600',marginTop:'3px',color:mtBelowRec(s,f.mtSystems)?'#b45309':'#15803d'}}, mtStd(s)+' · Önerilen: yılda '+mtRecVisits(s,f.mtSystems)+' bakım'+(mtBelowRec(s,f.mtSystems)?' — ⚠ seçilen sayı önerinin altında':'')) : h('span'),
       scheduleBlock
     );
   });
@@ -4061,7 +4152,8 @@ function maintPlanEntries(days){
 async function maintRenewProgram(m){
   m = (state.maintenances||[]).find(x=>x.id===m.id) || m;
   const _rn = maintPendingRenewal(m), _pg = maintProgressLabel(m);   // kazanılmış yenileme teklifi varsa yeni dönem tutarı ondan gelir
-  if(!maintHasSystems(m)){ showToast('⚠️ Yenilenecek sistemli program yok.','#d97706'); return; }
+  const _scope = (_rn && _rn.scope) || [];   // yenileme teklifindeki sistem ve periyotlar yeni döneme geçer
+  if(!maintHasSystems(m) && !_scope.length){ showToast('⚠️ Yenilenecek sistemli program yok.','#d97706'); return; }
   const oldBase = m.mtBaseDate || m.createdAt || today();
   const capEnd = _addMonth(oldBase, 12);
   const cycleEnd = (m.mtEndDate && m.mtEndDate < capEnd) ? m.mtEndDate : capEnd;
@@ -4071,8 +4163,8 @@ async function maintRenewProgram(m){
   let ne = prompt('Yeni program BİTİŞ tarihi (YYYY-AA-GG):', _addMonth(nb, 12)); if(ne===null) return;
   ne = _toISO((ne||'').trim());
   if(!ne || !_isSaneISODate(ne) || ne<=nb){ showToast('⚠️ Bitiş tarihi geçersiz ya da başlangıçtan önce.','#d97706'); return; }
-  if(!confirm('Program yenilenecek:\n'+_toTR(nb)+' → '+_toTR(ne)+(_rn?('\nYeni dönem tutarı: '+eur(_rn.amount)+' (kazanılan yenileme teklifi)'):'')+((_pg&&!_pg.done)?'\n\n⚠ Bu dönemde tamamlanmamış bakım var ('+_pg.text+'); yenilerseniz kalan ziyaretler programdan düşer.':'')+'\n\nSistem sayaçları sıfırlanır, ilk vadeler yeniden hesaplanır. Bakım geçmişi korunur. Devam edilsin mi?')) return;
-  const systems = (m.mtSystems||[]).map(s=> s.freq ? Object.assign({}, s, {due:mtSysFirstDue(nb, s.freq), lastDone:'', doneCount:0}) : s);
+  if(!confirm('Program yenilenecek:\n'+_toTR(nb)+' → '+_toTR(ne)+(_rn?('\nYeni dönem tutarı: '+eur(_rn.amount)+' (kazanılan yenileme teklifi)'):'')+(_scope.length?('\nKapsam: '+mtScopeText(_scope)):'')+((_pg&&!_pg.done)?'\n\n⚠ Bu dönemde tamamlanmamış bakım var ('+_pg.text+'); yenilerseniz kalan ziyaretler programdan düşer.':'')+'\n\nSistem sayaçları sıfırlanır, ilk vadeler yeniden hesaplanır. Bakım geçmişi korunur. Devam edilsin mi?')) return;
+  const systems = _scope.length ? mtScopeToSystems(_scope, nb) : (m.mtSystems||[]).map(s=> s.freq ? Object.assign({}, s, {due:mtSysFirstDue(nb, s.freq), lastDone:'', doneCount:0}) : s);
   const data = {...m, mtBaseDate:nb, mtEndDate:ne, mtSystems:systems, mtNextDue:mtRecordNextDue(systems), ...stamp()};
   if(_rn) Object.assign(data, { mtTerms:(m.mtTerms||[]).concat([Object.assign(_maintCurTerm(m), { amountTRY:Number(m.amountTRY)||0, endDate:m.mtEndDate||'', oppId:m.mtTermOppId||m.opportunityId||'' })]),
     amount:Number(_rn.amount)||0, amountTRY:0, eurRate:'', eurRateDate:'', assignedTo:_rn.assignedTo||m.assignedTo||'', mtTermDate:_rn.wonAt, mtTermYear:_rn.year, mtTermOppId:_rn.oppId, mtRenewal:null });
@@ -4093,7 +4185,7 @@ function maintNewAppt(m, dateISO){
 function maintMissing(m){
   const miss = [];
   if(!m || !m.customerId) miss.push('müşteri');
-  if(!maintIsTracked(m)) miss.push('sistem/periyot ve ilk vade');
+  if(!maintIsTracked(m)) miss.push(m && m.mtNeedDates ? 'sözleşme tarihi onayı' : 'sistem/periyot ve ilk vade');
   return miss;
 }
 // Sıradaki vadeye denk gelen sistem(ler)in kaçıncı bakım olduğunu etiketler (ör. "3. Bakım").
@@ -7541,6 +7633,7 @@ function renderServices() {
     ...[['tumu','📋 Tümü',_svcHit.length+_mtHit.length],['servis','🔧 Arıza / Servis',_svcHit.length],['bakim','🔁 Periyodik Bakım Teklifleri',_mtHit.length]].map(x=>
       btn(x[1]+' ('+x[2]+')',()=>{PMOD.svcView=x[0];render();},_svcView===x[0]?'#0e7490':'#e8eef7',_svcView===x[0]?'#fff':'#2a5080','7px 13px',{fontSize:'12px'})));
   const mtChip=p=>h('span',{style:{display:'inline-block',background:'#fef3c7',color:'#b45309',borderRadius:'10px',padding:'2px 8px',fontSize:'10.5px',fontWeight:'800',whiteSpace:'nowrap'}},p.maintenanceId?'🔄 Bakım yenileme':'🔁 Periyodik bakım');
+  const mtScopeLine=p=>{ const t=mtScopeText(p.mtScope); return t ? h('div',{style:{fontSize:'10.5px',color:T3,fontWeight:'500',marginTop:'3px',lineHeight:'1.35'}},t) : h('span'); };
   const mtAmount=p=>{ const o=mtPropOpp(p); return Number(o&&o.value)||Number(p.amount)||0; };
   const svcFilterBox=h('div',{style:{background:'#edf5fc',border:'1px solid #b0c8e0',borderRadius:'12px',padding:'12px 14px',marginBottom:'14px'}},
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#1e3a5f',textTransform:'uppercase',letterSpacing:'.05em',marginBottom:'10px'}},'🔍 Filtreler'),
@@ -7618,7 +7711,7 @@ function renderServices() {
     const c=custById(p.customerId), st=mtPropStatus(p), _tq=p.quotationId&&!p.quotationDeleted ? (TP_STATUS_LABEL[p.quotationStatus]||['Teklif var','#0284c7']) : null;
     const td=(v,x)=>h('td',{style:Object.assign({padding:'10px 11px',fontSize:'12px',color:T2},x||{})},v), tb=propTeklifBtns(p,'5px 9px');
     tbody.appendChild(h('tr',{className:'rh',style:{background:(svcFiltered.length+k)%2===0?'#edf5fc':'#dde8f6'}},
-      td(h('div',{},h('div',{style:{marginBottom:'4px'}},p.title||'-'),mtChip(p)),{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
+      td(h('div',{},h('div',{style:{marginBottom:'4px'}},p.title||'-'),mtChip(p),mtScopeLine(p)),{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
       td(c?.firmName||'-',{fontSize:'13px',color:T3,whiteSpace:'nowrap'}),
       td(p.preparedBy||''), td('-',{color:T4}),
       td(eur(mtAmount(p)),{fontSize:'13px',fontWeight:'700',color:'#06b6d4'}),
@@ -7708,7 +7801,7 @@ function renderServices() {
         const c2=custById(p.customerId), st=mtPropStatus(p);
         return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
           h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},p.title||''),
-          h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, mtChip(p), badge(st,PS[st]||T3),
+          h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, mtChip(p), mtScopeLine(p), badge(st,PS[st]||T3),
             c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
             p.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+p.preparedBy):h('span')),
           h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
@@ -8775,7 +8868,7 @@ function clSystemCard(c, sys, idx){
   var meta = SYS_META[sys.sysKey] || {l:sys.sysKey, subs:[]};
   var head = h('div',{style:{display:'flex',flexWrap:'wrap',gap:'8px',alignItems:'center',marginBottom:'8px'}},
     h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',flex:'1 1 160px'}}, meta.l,
-      h('span',{style:{fontSize:'11px',color:'#94a3b8',marginLeft:'6px',fontWeight:'600'}}, meta.std||'')),
+      h('span',{style:{fontSize:'11px',color:'#94a3b8',marginLeft:'6px',fontWeight:'600'}}, mtStd(sys))),
     (meta.subs && meta.subs.length) ? h('div',{style:{flex:'0 0 150px'}}, _clSelect(
       [{v:'',l:'Alt-tip seçin…'}].concat(meta.subs), sys.subType, function(v){ sys.subType=v; clLoadItems(c,sys); _clRerender(); })) : '',
     (c.formType==='bakim') ? h('div',{style:{flex:'0 0 140px'}}, _clSelect(
@@ -11632,16 +11725,86 @@ function mtCompleteVisit(systems, visitISO, base, end){
 const APRO_LOGO_DATAURI = 'data:image/png;base64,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';
 
 // Sistem meta (v: alt-tip anahtarı; subs: alt-tip seçenekleri; l: etiket; std: standart)
+// rec: önerilen YILLIK BAKIM SAYISI (kullanıcı kararı 10 Aralık 2026): su bazlı 4 · dizel pompa 4, yalnız elektrikli pompa 2 · algılama, gazlı (CO₂ dahil), davlumbaz 2.
+// Tek kaynak: bakım teklifi formu, Teklif Programı kalemleri ve bakım sözleşmesi bunu kullanır. tp: Teklif Programı sistem kodu (src/lib/quotation/maintenance-scope.ts).
 const SYS_META = {
-  sprinkler:    { l: 'Sprinkler Sistemi',            std: 'NFPA 25/13', subs: [{v:'islak',l:'Islak Borulu'},{v:'kuru',l:'Kuru Borulu'},{v:'ontepkili',l:'Ön Tepkili / Deluge'}] },
-  pompa:        { l: 'Yangın Pompası',               std: 'NFPA 25/20', subs: [{v:'elektrik',l:'Elektrikli'},{v:'dizel',l:'Dizel'}] },
-  hidrant_dolap:{ l: 'Hidrant ve Yangın Dolabı',     std: 'NFPA 25/14', subs: [] },
-  su_deposu:    { l: 'Su Deposu',                    std: 'NFPA 25',    subs: [] },
-  kopuk:        { l: 'Köpüklü Söndürme',             std: 'NFPA 25/11', subs: [] },
-  algilama:     { l: 'Yangın Algılama ve Alarm',     std: 'NFPA 72',    subs: [] },
-  gazli:        { l: 'Gazlı Söndürme',               std: 'NFPA 2001',  subs: [] },
-  davlumbaz:    { l: 'Davlumbaz / Mutfak Söndürme',  std: 'NFPA 17A',subs: [] }
+  sprinkler:    { l: 'Sprinkler Sistemi',            std: 'NFPA 25/13', rec:4, tp:'SPR', subs: [{v:'islak',l:'Islak Borulu',tp:'SPI'},{v:'kuru',l:'Kuru Borulu',tp:'SPK'},{v:'ontepkili',l:'Ön Tepkili / Deluge',tp:'SPO'}] },
+  pompa:        { l: 'Yangın Pompası',               std: 'NFPA 25/20', rec:0, tp:'PMP', subs: [{v:'elektrik',l:'Elektrikli',rec:2,tp:'PME'},{v:'dizel',l:'Dizel',rec:4,tp:'PMD'}] },
+  hidrant_dolap:{ l: 'Hidrant ve Yangın Dolabı',     std: 'NFPA 25/14', rec:4, tp:'HYD', subs: [] },
+  su_deposu:    { l: 'Su Deposu',                    std: 'NFPA 25',    rec:4, tp:'TNK', subs: [] },
+  kopuk:        { l: 'Köpüklü Söndürme',             std: 'NFPA 25/11', rec:4, tp:'KPK', subs: [] },
+  algilama:     { l: 'Yangın Algılama ve Alarm',     std: 'NFPA 72',    rec:2, tp:'ALR', subs: [] },
+  gazli:        { l: 'Gazlı Söndürme',               std: 'NFPA 2001',  rec:2, tp:'GAZ', subs: [{v:'temizgaz',l:'Temiz Gaz (FM200, Novec, inert)',tp:'GAZ'},{v:'co2',l:'CO₂',std:'NFPA 12',tp:'CO2'}] },
+  davlumbaz:    { l: 'Davlumbaz / Mutfak Söndürme',  std: 'NFPA 17A',   rec:2, tp:'DVL', subs: [] }
 };
+const MT_VISITS = { aylik:12, '3aylik':4, '6aylik':2, yillik:1 };
+function mtSubMeta(s){ const m=SYS_META[s&&s.sysKey]; return (m && (m.subs||[]).find(function(x){ return x.v===s.subType; })) || null; }
+function mtStd(s){ const m=SYS_META[s&&s.sysKey], u=mtSubMeta(s); return (u&&u.std) || (m&&m.std) || ''; }
+// Önerilen yıllık bakım sayısı (0 = belirlenemedi: pompa tipi seçilmemiş). Aynı tesiste dizel pompa varsa elektrikli pompa da 4.
+function mtRecVisits(s, all){
+  const m=SYS_META[s&&s.sysKey]; if(!m) return 0;
+  if(s.sysKey==='pompa' && s.subType && (all||[]).some(function(x){ return x.sysKey==='pompa' && x.subType==='dizel'; })) return 4;
+  const u=mtSubMeta(s); return (u&&u.rec) || m.rec || 0;
+}
+function mtRecFreq(s, all){ const n=mtRecVisits(s, all); return Object.keys(MT_VISITS).find(function(k){ return MT_VISITS[k]===n; }) || ''; }
+function mtSysLabel(s){ const m=SYS_META[s.sysKey], u=mtSubMeta(s); return (m?m.l:(s.sysKey||''))+(u?(' ('+u.l+')'):''); }
+function mtBelowRec(s, all){ const n=mtRecVisits(s, all); return !!(n && s.freq && MT_VISITS[s.freq]<n); }
+// Teklif/sözleşme kapsamı: yalnız sistem, alt tip, periyot (sayaç ve vade taşınmaz)
+function mtScopeClean(list){ return (list||[]).filter(function(s){ return s && s.sysKey && s.freq; }).map(function(s){ return Object.assign({ sysKey:s.sysKey, subType:s.subType||'', freq:s.freq }, s.reason?{reason:String(s.reason).trim()}:{}); }); }
+function mtScopeToSystems(scope, base){ return mtScopeClean(scope).map(function(s){ return { sysKey:s.sysKey, subType:s.subType, freq:s.freq, due:base?mtSysFirstDue(base, s.freq):'', lastDone:'', doneCount:0 }; }); }
+function mtScopeText(scope){ return mtScopeClean(scope).map(function(s){ return mtSysLabel(s)+': yılda '+MT_VISITS[s.freq]; }).join(' · '); }
+function mtScopeOfOpp(o){ const p=(state.proposals||[]).find(function(x){ return x.id===o.proposalId || x.opportunityId===o.id; }); return mtScopeClean(p&&p.mtScope); }
+// Teklif için eksikler: [] = tamam
+function mtScopeMissing(list){
+  const L=(list||[]), out=[];
+  if(!L.some(function(s){ return s.sysKey; })) return ['Bakım kapsamı (en az bir sistem)'];
+  L.filter(function(s){ return s.sysKey; }).forEach(function(s){
+    const l=SYS_META[s.sysKey]?SYS_META[s.sysKey].l:s.sysKey;
+    if(((SYS_META[s.sysKey]||{}).subs||[]).length && !s.subType) out.push(l+' tipi');
+    else if(!s.freq) out.push(l+' bakım sayısı');
+    else if(mtBelowRec(s,L) && !String(s.reason||'').trim()) out.push(l+' için düşük bakım sayısı gerekçesi');
+  });
+  return out;
+}
+// Bakım teklifi formundaki kapsam bölümü: kendi içinde çizilir (form yeniden çizilmez, girilenler kaybolmaz).
+function mtScopeEditor(f, mode){
+  mode=mode||mtScopeMode(f);
+  const box=h('div',{});
+  if((mode==='revise' && f.id) || mode==='closed'){   // gönderilmiş / sonuçlanmış teklif: salt okunur
+    box.appendChild(h('div',{style:{background:'#f8fafc',border:'1px solid #cbd5e1',borderRadius:'10px',padding:'12px',marginBottom:'12px'}},
+      lbl('🔁 Bakım Kapsamı ve Periyotları'),
+      h('div',{style:{fontSize:'13px',color:T1,fontWeight:'600'}}, mtScopeText(f.mtScope)||'Kapsam girilmemiş'),
+      h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'6px'}}, mode==='closed' ? 'Teklif sonuçlandı; kapsam değiştirilemez.' : 'Teklif hazırlanmış / gönderilmiş. Kapsam değişikliği için satırdaki "📝 Revize Et" düğmesini kullanın.')));
+    return box;
+  }
+  if(!Array.isArray(f.mtScope) || !f.mtScope.length) f.mtScope=[{sysKey:'',subType:'',freq:'',auto:true}];
+  const draw=function(){
+    const L=f.mtScope;
+    L.forEach(function(s){ if(s.auto) s.freq=mtRecFreq(s,L); });   // elle seçilmemiş satır öneriyi izler (dizel eklenince elektrikli de 4 olur)
+    box.innerHTML='';
+    const rows=L.map(function(s,i){
+      const m=SYS_META[s.sysKey], subs=(m&&m.subs)||[], rec=mtRecVisits(s,L), low=mtBelowRec(s,L);
+      return h('div',{style:{background:'#fff',border:'1px solid '+(low?'#fcd34d':'#bbf7d0'),borderRadius:'8px',padding:'8px',marginBottom:'6px'}},
+        h('div',{style:{display:'flex',gap:'6px',alignItems:'center',flexWrap:'wrap'}},
+          h('div',{style:{flex:'2 1 170px'}}, sel([{v:'',l:'-- Sistem --'}].concat(Object.keys(SYS_META).map(function(k){ return {v:k,l:SYS_META[k].l}; })), s.sysKey||'', function(v){ L[i]={sysKey:v,subType:'',freq:'',auto:true}; draw(); })),
+          subs.length ? h('div',{style:{flex:'1.4 1 130px'}}, sel([{v:'',l:s.sysKey==='pompa'?'Dizel var mı?':'Tip seçin…'}].concat(subs), s.subType||'', function(v){ s.subType=v; draw(); })) : h('span'),
+          h('div',{style:{flex:'1.5 1 150px'}}, sel(s.freq==='aylik'?MT_FREQ_OPTS.concat([{v:'aylik',l:'Yılda 12 bakım (aylık)'}]):MT_FREQ_OPTS, s.freq||'', function(v){ s.freq=v; s.auto=false; draw(); })),
+          btn('✕',function(){ L.splice(i,1); if(!L.length) L.push({sysKey:'',subType:'',freq:'',auto:true}); draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'12px'})),
+        s.sysKey ? h('div',{style:{fontSize:'11px',marginTop:'4px',fontWeight:'600',color:low?'#b45309':'#15803d'}},
+          mtStd(s)+' · '+(rec ? ('Önerilen: yılda '+rec+' bakım'+(low?' — ⚠ seçilen sayı önerinin altında':'')) : 'Öneri için pompa tipini seçin')) : h('span'),
+        low ? h('div',{style:{marginTop:'5px'}}, inp('Gerekçe (zorunlu) — ör. müşteri talebi', s.reason||'', function(v){ s.reason=v; })) : h('span'));
+    });
+    box.appendChild(h('div',{style:{background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',padding:'12px',marginBottom:'12px'}},
+      lbl('🔁 Bakım Kapsamı ve Periyotları *'),
+      ...rows,
+      btn('+ Sistem Ekle',function(){ L.push({sysKey:'',subType:'',freq:'',auto:true}); draw(); },'#dcfce7','#15803d','7px 12px',{fontSize:'12px'}),
+      h('div',{style:{fontSize:'11px',color:T4,marginTop:'6px'}}, mode==='revise' ? 'Yeni sistemler teklife fiyatsız eklenir, çıkarılanlar yeni revizyondan düşer.'
+        : mode==='sync' ? 'Kaydedince Teklif Programı\'ndaki taslak da güncellenir; girilmiş fiyatlar korunur.'
+        : 'Sistemler Teklif Programı\'nda hazır kalem olarak açılır (adet = yıllık bakım sayısı); kazanılınca sözleşmeye geçer.')));
+  };
+  draw();
+  return box;
+}
 const FREQ_META = { haftalik:'Haftalık', aylik:'Aylık', '3aylik':'3 Aylık', '6aylik':'6 Aylık', yillik:'Yıllık', '3yillik':'3 Yıllık', '5yillik':'5 Yıllık', '10yillik':'10 Yıllık' };
 const FORMTYPE_META = { ariza:'Arıza / Servis Formu', devreye:'Test / Devreye Alma Formu', bakim:'Periyodik Bakım Raporu' };
 
@@ -12010,8 +12173,9 @@ function _clTemplates(){ return {
       {kod:'gas_m6', freq:'aylik', label:'Manuel kumandalar (acil bırakma, abort) engelsiz, erişilebilir ve işaretli; koruma altındaki mahalde değişiklik yok (11.2.2)'},
       {kod:'gas_m7', freq:'aylik', label:'Sistemde fiziksel hasar yok, tüp basınç göstergeleri çalışma aralığında, önceki eksiklikler giderildi; aylık kayıt işletme sahibince tutuldu (11.2.2, 11.2.5)'},
       {kod:'gas_m2', freq:'6aylik', label:'Panel, tetik devresi ve uyarılar fonksiyon kontrolü; ajan miktarı ve tüp basıncı kontrol edildi (11.3)'},
-      {kod:'gas_m3', freq:'6aylik', label:'Halokarbon tüpü tartımı yapıldı: ajan kaybı %5 den fazlaysa veya basınç kaybı (sıcaklığa göre düzeltilmiş) %10 dan fazlaysa dolum / değişim (11.3.1)'},
-      {kod:'gas_m8', freq:'6aylik', label:'İnert gaz tüpü basıncı kontrol edildi: sıcaklığa göre düzeltilmiş kayıp %5 i aşarsa dolum / değişim (11.3.4)'},
+      {kod:'gas_m3', freq:'6aylik', notSub:'co2', label:'Halokarbon tüpü tartımı yapıldı: ajan kaybı %5 den fazlaysa veya basınç kaybı (sıcaklığa göre düzeltilmiş) %10 dan fazlaysa dolum / değişim (11.3.1)'},
+      {kod:'gas_mc1', freq:'6aylik', sub:'co2', label:'CO₂ tüpleri tartıldı: net ağırlık kaybı %10 dan fazla olan tüp dolduruldu / değiştirildi'},
+      {kod:'gas_m8', freq:'6aylik', notSub:'co2', label:'İnert gaz tüpü basıncı kontrol edildi: sıcaklığa göre düzeltilmiş kayıp %5 i aşarsa dolum / değişim (11.3.4)'},
       {kod:'gas_m9', freq:'6aylik', label:'Tüp etiketi güncellendi: muayene tarihi, yapan kişi / firma, ajan tipi, brüt ve net ağırlık, basınç ve sıcaklık (11.3.6)'},
       {kod:'gas_m10', freq:'yillik', label:'Tüm sistem yetkili personelce muayene, servis ve çalışma testine tabi tutuldu; servis raporu ve tavsiyeler işverene dosyalandı; boşaltma testi gerekmez (11.4)'},
       {kod:'gas_m4', freq:'yillik', label:'Boşaltma nozulları ve boru hattı muayene edildi'},
@@ -12058,7 +12222,10 @@ function _clTemplates(){ return {
 function clItems(formType, sysKey, subType){
   var T = _clTemplates()[formType]; if(!T) return [];
   var arr = T[sysKey]; if(!arr) return [];
-  return arr.filter(function(i){ return !i.sub || i.sub === subType; });
+  arr = arr.filter(function(i){ return (!i.sub || i.sub === subType) && !(i.notSub && i.notSub === subType); });
+  // CO₂: ortak gazlı söndürme maddeleri kullanılır ama parantezdeki NFPA 2001 madde numaraları NFPA 12'ye ait olmadığından yazılmaz.
+  if(sysKey==='gazli' && subType==='co2') arr = arr.map(function(i){ return Object.assign({}, i, { label:i.label.replace(/\s*\([^()]*\d+\.\d+[^()]*\)\s*$/,'') }); });
+  return arr;
 }
 // Frekans sırası (sık→seyrek). Ziyaret frekansı F seçilince rank(item) <= rank(F) gösterilir.
 function clFreqRank(f){ return ({haftalik:0, aylik:1, '3aylik':2, '6aylik':3, yillik:4, '3yillik':5, '5yillik':6, '10yillik':7})[f]; }
@@ -13588,6 +13755,7 @@ function rpStdSources(stds){
   if(/NFPA 25/.test(all)) src.push('NFPA 25 (2026) — link.nfpa.org/free-access/publications/25/2026');
   if(/NFPA 72/.test(all)) src.push('NFPA 72 (2025) — link.nfpa.org/free-access/publications/72/2025');
   if(/NFPA 2001/.test(all)) src.push('NFPA 2001 (2025) — link.nfpa.org/free-access/publications/2001/2025');
+  if(/NFPA 12(?!\d)/.test(all)) src.push('NFPA 12');
   if(/NFPA 17A/.test(all)) src.push('NFPA 17A (2027) — link.nfpa.org/free-access/publications/17a/2027');
   return src.length ? src.join(' · ') : 'NFPA 25 (2026) — link.nfpa.org/free-access/publications/25/2026';
 }
@@ -13599,7 +13767,7 @@ function rpBuildPages(c){
   const systems=(c.systems||[]).filter(function(s){ return s.sysKey; });
   const tech=(c.staffSign&&c.staffSign.name)||'';
   const sysNames=systems.map(function(s){ const m=SYS_META[s.sysKey]||{l:s.sysKey}; const sl=rpSubLabel(s); return m.l+(sl?(' ('+sl+')'):''); });
-  const stds=[]; systems.forEach(function(s){ const m=SYS_META[s.sysKey]; if(m&&m.std&&stds.indexOf(m.std)<0) stds.push(m.std); });
+  const stds=[]; systems.forEach(function(s){ const d=mtStd(s); if(d&&stds.indexOf(d)<0) stds.push(d); });
   const items=[]; const stats={uygun:0,uygundegil:0,na:0,bos:0}; const findings=[]; const notes=[];
   systems.forEach(function(s,si){
     const m=SYS_META[s.sysKey]||{l:s.sysKey,std:''};
@@ -13641,7 +13809,7 @@ function rpBuildPages(c){
   const rowHTML=function(x){
     if(x.t==='band'){
       const s=x.sys, m=x.meta, sl=rpSubLabel(s);
-      return '<div class="rpg-band">'+_ipEsc(m.l)+(sl?(' · '+_ipEsc(sl)):'')+(s.visitFreq?(' · '+_ipEsc(FREQ_META[s.visitFreq]||s.visitFreq)+' bakım'+(s.visitNo?(' · '+s.visitNo+'. bakım'):'')):'')+'<i>'+_ipEsc(m.std||'')+(x.cont?' · (devam)':'')+'</i></div>';
+      return '<div class="rpg-band">'+_ipEsc(m.l)+(sl?(' · '+_ipEsc(sl)):'')+(s.visitFreq?(' · '+_ipEsc(FREQ_META[s.visitFreq]||s.visitFreq)+' bakım'+(s.visitNo?(' · '+s.visitNo+'. bakım'):'')):'')+'<i>'+_ipEsc(mtStd(s))+(x.cont?' · (devam)':'')+'</i></div>';
     }
     if(x.t==='thead') return '<div class="rpg-r rpg-h"><span class="c1">No</span><span class="c2">KONTROL / TEST MADDESİ</span><span class="c3">PERİYOT</span><span class="c4">UYGUN</span><span class="c4">UYGUN DEĞİL</span><span class="c4">N/A</span><span class="c5">NOT</span></div>';
     const it=x.it, r=it.result||'';
@@ -13676,7 +13844,7 @@ function clOwnerFoyOpen(c){
   if(!systems.length){ showToast('⚠️ Önce en az bir sistem ekleyin.','#dc2626'); return; }
   const cust=(state.customers||[]).find(function(x){ return x.id===c.customerId; });
   const tech=(c.staffSign&&c.staffSign.name)||'';
-  const stds=[]; systems.forEach(function(x){ const m=SYS_META[x.sysKey]; if(m&&m.std&&stds.indexOf(m.std)<0) stds.push(m.std); });
+  const stds=[]; systems.forEach(function(x){ const d=mtStd(x); if(d&&stds.indexOf(d)<0) stds.push(d); });
   const blocks=[
     {k:'html', html:'<div class="ipg-title">MÜŞTERİ KONTROL FÖYÜ</div><div class="ipg-sub">Sistem sahibi / işletmeci tarafından yapılması gereken haftalık ve aylık kontroller</div>'},
     {k:'html', html:docInfoTable([
@@ -13689,7 +13857,7 @@ function clOwnerFoyOpen(c){
     const m=SYS_META[sys.sysKey]||{l:sys.sysKey,std:''};
     const sl=rpSubLabel(sys);
     const items=clOwnerItems(sys);
-    blocks.push({k:'sec', title:_ipEsc(m.l)+(sl?(' · '+_ipEsc(sl)):'')+' — '+_ipEsc(m.std||'')});
+    blocks.push({k:'sec', title:_ipEsc(m.l)+(sl?(' · '+_ipEsc(sl)):'')+' — '+_ipEsc(mtStd(sys))});
     if(!items.length){ blocks.push({k:'html', html:'<div class="dc-p" style="color:#666">Bu sistem için tanımlı haftalık / aylık müşteri kontrolü yok.</div>'}); return; }
     const rows=items.map(function(it,i){
       return '<tr><td style="text-align:center">'+(i+1)+'</td><td>'+_ipEsc(it.label)+'</td><td style="text-align:center">'+_ipEsc(FREQ_META[it.freq]||it.freq)+'</td><td></td><td></td><td style="text-align:center">☐ Uygun<br>☐ Uygun değil<br>☐ N/A</td></tr>';
@@ -14993,6 +15161,7 @@ function _renderInner() {
     else if(type==='serviceopp') m=buildServiceOppModal(item);
     else if(type==='somigrate') m=buildSoMigrateModal();
     else if(type==='proposal') m=buildPropModal(item);
+    else if(type==='mtrevise') m=buildMtReviseModal(state.modal.propId);
     else if(type==='trash') m=buildTrashModal();
     else if(type==='lead') m=buildLeadModal(item);
     else if(type==='dups') m=buildDupModal();
