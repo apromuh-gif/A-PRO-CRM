@@ -1352,7 +1352,7 @@ let state = {
   suppliers: [],
   modal: null,
   toast: null,
-  filters: {title:'',customer:'',stage:'',sector:'',assigned:'',admin:''},
+  filters: {title:'',customer:'',stage:'',salesType:'',sector:'',assigned:'',admin:''},
   loading: true,
   saving: false,
   profitActuals: {},
@@ -7191,6 +7191,8 @@ function renderOpportunities() {
     if(f.title){if(f.title===EMPTY){if((o.title||'').trim())return false;}else if(!(o.title||'').toLowerCase().includes(f.title.toLowerCase()))return false;}
     if(f.customer){if(f.customer===EMPTY){if(o.customerId)return false;}else if(o.customerId!==f.customer)return false;}
     if(f.stage){if(f.stage===EMPTY){if(o.stage)return false;}else if(o.stage!==f.stage)return false;}
+    // Satış Türü: tek tür ya da grup. '_satis' ciro hesabıyla aynı kuralı kullanır (_isSalesOpp: türü boş eski kayıt satış sayılır).
+    if(f.salesType){if(f.salesType===EMPTY){if(o.salesType)return false;}else if(f.salesType==='_servis'){if(_isSalesOpp(o))return false;}else if(f.salesType==='_satis'){if(!_isSalesOpp(o))return false;}else if(o.salesType!==f.salesType)return false;}
     if(f.sector){if(f.sector===EMPTY){if((o.sector||'').trim())return false;}else if(o.sector!==f.sector)return false;}
     if(f.assigned){if(f.assigned===EMPTY){if((o.assignedTo||'').trim())return false;}else if(!(o.assignedTo||'').toLowerCase().includes(f.assigned.toLowerCase()))return false;}
     if(f.admin&&o.adminId!==f.admin)return false;
@@ -7217,8 +7219,9 @@ function renderOpportunities() {
       })()),
       h('div',{},lbl('Müşteri'),sel([{v:'',l:'Tümü'},{v:EMPTY,l:'(Boş)'},...[...state.customers].sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr')).map(c=>({v:c.id,l:c.firmName}))],f.customer,v=>{state.filters.customer=v;render();},{width:'155px',fontSize:'12px'})),
       h('div',{},lbl('Aşama'),sel([{v:'',l:'Tümü'},{v:EMPTY,l:'(Boş)'},...STAGES.map(s=>({v:s,l:s}))],f.stage,v=>{state.filters.stage=v;render();},{width:'130px',fontSize:'12px'})),
+      h('div',{},lbl('Satış Türü'),sel([{v:'',l:'Tümü'},{v:EMPTY,l:'(Boş)'},{v:'_servis',l:'Servis + Bakım (tümü)'},{v:'_satis',l:'Satış (servis ve bakım hariç)'},...SALES_TYPES.map(t=>({v:t.v,l:t.l}))],f.salesType||'',v=>{state.filters.salesType=v;render();},{width:'170px',fontSize:'12px'})),
       h('div',{},lbl('Sektör'),sel([{v:'',l:'Tümü'},{v:EMPTY,l:'(Boş)'},...SEC_O.map(s=>({v:s,l:s}))],f.sector,v=>{state.filters.sector=v;render();},{width:'170px',fontSize:'12px'})),
-      (f.title||f.customer||f.stage||f.sector||f.assigned)?btn('✕ Temizle',()=>{state.filters={title:'',customer:'',stage:'',sector:'',assigned:'',admin:''};render();},'#21262d','#8b949e','7px 12px',{fontSize:'12px',alignSelf:'flex-end'}):h('span')
+      (f.title||f.customer||f.stage||f.salesType||f.sector||f.assigned)?btn('✕ Temizle',()=>{state.filters={title:'',customer:'',stage:'',salesType:'',sector:'',assigned:'',admin:''};render();},'#21262d','#8b949e','7px 12px',{fontSize:'12px',alignSelf:'flex-end'}):h('span')
     )
   );
 
