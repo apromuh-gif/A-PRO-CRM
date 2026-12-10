@@ -1,5 +1,5 @@
 # A-PRO Mühendislik CRM — Aktif Durum
-> Son güncelleme: 7 Aralık 2026 — CRM son commit `233e7a4` · Teklif Programı `f7bc4f7`
+> Son güncelleme: 10 Aralık 2026 — CRM son commit `a431a79` · Teklif Programı `b480c5f` (ikisi de canlı)
 > Geliştirme geçmişi (Mayıs–Kasım 2026): `progress-arsiv-2026.md`
 
 ---
@@ -12,7 +12,7 @@
 | **GitHub Repo** | apromuh-gif/A-PRO-CRM |
 | **Firebase Proje** | a-pro-crm |
 | **Teklif Programı** | apromuh-gif/apro-platform (Vercel) |
-| **Teklif Programı Canlı** | https://apro-platform.vercel.app |
+| **Teklif Programı Canlı** | https://apro-teklif.nextaura.tr (eski adres: https://apro-platform.vercel.app) |
 
 ---
 
@@ -149,6 +149,26 @@
 
 ## 📋 Aralık 2026 Özet Değişiklikleri
 
+### 10 Aralık — Özet (canlı — `2d19436` … `a431a79`)
+**Konu:** periyodik bakım teklifinin tekliften sözleşmeye uçtan uca kurulması.
+
+| Adım | Nerede |
+|---|---|
+| 1. Teklif: il, sistem, adet, bakım sayısı | Servis Talepleri → "+ Yeni Bakım Teklifi" |
+| 2. Fiyat ve çıktı (kapsam, hizmet içeriği) | Teklif Programı (A-Pro-BT) |
+| 3. Değişiklik / revizyon | Yalnız CRM: taslakta Düzenle, sonrasında "📝 Revize Et" |
+| 4. Gönderildi → fırsat otomatik açılır | Fırsatlar (satış cirosuna girmez, servis hedefine yazılır) |
+| 5. KAZANILDI → lokasyon başına sözleşme taslağı | Bakım Sözleşmeleri |
+| 6. Yenileme teklifi (tüm lokasyonlar tek teklifte) | Bakım Sözleşmeleri → "🔄 Yenileme Teklifi" |
+
+**Kullanıcı kararları:** 2,66 liste katsayısı bakım ve servis tekliflerinde de KALIR (girilen fiyat = maliyet) · bakım teklifi yalnız CRM'den, diğerleri yalnız Teklif Programı'ndan revize edilir · gazlı söndürmede tüp sayısı istenmez.
+
+**Canlı kontrol (Chrome, deneme modu):** çok illi teklif açma, taslakta il/adet değişikliği, fiyat koruma, il bazında tutar ve yazdırma sayfası çalıştı.
+
+### 10 Aralık — Servis Talepleri ve Fırsatlar listeleri (canlı — `3ab5fa8`, `1211065`, `a431a79`)
+- Servis Talepleri: teklif düğmeleri yalnız İşlem sütununda; iş adında yalnız proje adı; "Teklif" sütunu yerine Fırsatlar ile aynı **Ref.** (`servRef`, `refCell`). Hazırlanmış teklifin numarası talebe de eşitlenir (`proposal.quotationRef`).
+- Fırsatlar: **Satış Türü** filtresi — Servis + Bakım, Satış (türü boş eski kayıtlar dahil, `_isSalesOpp`) ve tek tek türler.
+
 ### 10 Aralık — CRM: bakım teklifleri Servis Talepleri'nde
 - **Servis Talepleri:** "+ Yeni Bakım Teklifi" + Tümü / Arıza-Servis / Periyodik Bakım Teklifleri sekmeleri. Bakım satırları Teklif Talebi kaydıdır (`mtPropList`), ayrı servis kaydı açılmaz. Teklif türü A-Pro-BT'ye sabit.
 - **Bakım Sözleşmeleri** (eski Periyodik Bakım): yalnız sözleşmeler; "Bakım Teklifi İste" kaldırıldı, satıra "Yenileme Teklifi" eklendi (`proposal.maintenanceId`). Kazanılınca yeni kayıt açılmaz: `mtRenewal` → "Programı Yenile" ile uygulanır.
@@ -160,13 +180,12 @@
 - Bakım teklifi formunda kapsam zorunlu (`proposal.mtScope`); önerinin altı gerekçe ister. Teklif Programı'na `maintenanceScope` gider → hazır kalemler (kod `BKM-<sistem>-<adet>`) + çıktıda "Bakım Kapsamı ve Periyotları" tablosu.
 - **Revizyon:** yalnız bakım teklifleri CRM'den revize edilir ("📝 Revize Et", `buildMtReviseModal` → `crm/maintenance-scope`); taslakta kapsam değişince Teklif Programı otomatik güncellenir. Diğer türlerde revizyon yalnız Teklif Programı'nda.
 - Kazanılınca sistemler sözleşmeye geçer (`mtNeedDates`: yalnız tarih onayı); yenilemede mevcut sistemler hazır gelir.
-- Gazlı söndürmeye alt tip: Temiz Gaz / CO₂ (NFPA 12). CO₂ kontrol listesi ortak gazlı maddeler + tüp tartımı (%10); NFPA 12 madde numaraları **doğrulanıp eklenmedi**.
+- Gazlı söndürmeye alt tip: Temiz Gaz / CO₂ (NFPA 12). CO₂ kontrol listesi ortak gazlı maddeler + tüp tartımı. 6 ayda bir tartım ve %10 kayıp sınırı NFPA 302 Ek E'deki NFPA 12 alıntısından doğrulandı (4.8.3.5.1–2, 2017 tarihli belge); güncel baskı numaraları değişebileceği için raporda madde no yazılmaz.
 
 ### 10 Aralık — Bakım tekliflerinde lokasyon (il) ve sistem adedi
 - Teklif formunda il ve sistem büyüklüğü zorunlu (`SYS_META.qty`: gazlı = mahal, algılama = cihaz, sprinkler = zon, pompa, hidrant/dolap, depo, köpük, davlumbaz; tüp sayısı istenmez). Kapsam satırı: `lid` (sabit lokasyon kimliği), `il`, `site`, `qty`.
 - Kazanılınca **lokasyon başına ayrı sözleşme** (`mt_<fırsat>_<lid>`, `mtGroupId`); tutar Teklif Programı lokasyon toplamları oranında bölünür (`mtLocShares`). Yenileme: grubun tüm lokasyonları tek teklifte (`maintenanceIds`).
 - Pompa bakım raporu: haftalık/aylık maddeler her ziyarette (ara ziyarette rapor boştu).
-- [ ] Sonraki aşama: mahal / tüp bazında bakım raporu ve tartım tablosu.
 
 ### 7 Aralık — Teklif Programı (canlı — `f7bc4f7`)
 - **"Hazırla" → "Islem basarisiz" / referans gelmiyor:** numara üreteci son numarayı org'a göre ve metin sırasıyla arıyordu; `Quotation.number` DB genelinde benzersiz olduğundan çakışma oluyordu. Artık önek eşleşen tüm numaralar sayısal karşılaştırılıyor, kullanılan numara atlanıyor (`src/lib/quotation/number.ts`).
@@ -189,14 +208,20 @@
 
 ### Acil / Veri Girişi Gerekli
 - [ ] Her aktif projede **hakediş günü** seçilmeli (zorunlu alan — seçilmeden aşama geçişi ve aylık görev kapalı)
-- [ ] **Bakım tutarları** (€) girilmeli (fatura görevi açıklaması için)
+- [x] **Bakım tutarları** girildi (üç sözleşmede ₺ ve € karşılığı var — 10 Aralık)
 - [x] Canlı **Firestore kuralı** yayınlandı: `evaluations` çalışan görünümü (25 Kasım 1:43)
 
 - [ ] Teknik servis personeline **servis hedefi** girilmeli (Hedefler ekranı) — yoksa `servis_hedef` kriteri "veri yok" sayılır, prim kapsam eşiği düşebilir (7 Aralık)
 
 ### Teknik / Tasarım
+- [ ] **İlk gerçek bakım teklifinde kontrol:** "📝 Revize Et" ve KAZANILDI sonrası lokasyon başına sözleşme/tutar bölünmesi (yalnız test ortamında denendi; canlı deneme gerçek A-Pro-BT numarası harcar)
+- [ ] **Deneme modunda teklifi "Hazırla"ya almayın:** numara serisi demo ve gerçek hesapta ortak, gerçek seriden numara atlar
+- [ ] **Kârlılık KDV düzeltmesi** (Teklif Programı `078468a`): bir sonraki prim ödemesinden önce kârlılık ve hak edişler yeniden gözden geçirilmeli; kaç teklifin etkilendiği bakılmadı
+- [ ] Mahal / tüp bazında bakım raporu ve tartım tablosu (bugün tüm mahaller tek kontrol listesinde)
+- [ ] Ticari site (teklif.nextaura.tr) `main` yayınlarını almıyor; Vercel proje bağlantısı kontrol edilmeli (A-PRO etkilenmez)
+- [ ] "rr" deneme teklifi (gerçek hesapta, numarasız taslak) işi bitince silinebilir
 - [ ] Teklif Programı "Hazırla" düzeltmesi (Limak ATY teklifi) **kullanıcı tarafından test edilmedi** (7 Aralık)
-- [ ] 7 Aralık CRM form değişiklikleri (eksik alan uyarısı, Satış Türü kilidi, Bakım Teklifi İste) tarayıcıda **elle test edilmedi**
+- [x] 7 Aralık CRM form değişiklikleri (eksik alan uyarısı, Satış Türü kilidi) bakım teklifi formunda denendi (10 Aralık); "Bakım Teklifi İste" kaldırıldı
 - [x] Servis Talepleri listesindeki "Dead Line" sütun başlığı → "Son Gönderim Tarihi" (9 Aralık, canlı — `91ead13`)
 - [ ] PDF indirme canlı tarayıcıda kullanıcı tarafından **henüz teyit edilmedi** (html2canvas + jsPDF, cdnjs)
 - [ ] Dinî bayram tarihleri **2028+** için tanımlı değil (iş programı tatilleri — özel tatil ekle kullanılır)
@@ -206,8 +231,8 @@
 
 ### Kayıt / Veri
 - [ ] **RİVULİS SULAMA SİSTEMLERİ** (KAZANILDI) fırsatı Teklif Programı'nda bulunmayan teklife bağlı (`cmue2movv…`) → kullanıcı kararı (9 Ara): yeni teklif oluşturulacak; oluşturulup onaylanınca proje bütçesi / sevk talebi çalışır. (TP'deki A-Pro-T-26-0080 "Burdur fabrika depo" ayrı bir teklif — SENT.)
-- [ ] **Vitra Karo Eczacıbaşı** (vade 03.03.2026, ~258 gün gecikmiş) gerçek durumu netleştirilecek
-- [ ] **The Bodrum Edition Hotel** bakım kaydı: müşteri/sistem/vade yok
+- [ ] **Vitra Karo Eczacıbaşı**: 2/2 bakım tamamlandı, program bitti → yenileme teklifi hazırlanmalı (Bakım Sözleşmeleri → "🔄 Yenileme Teklifi")
+- [x] **The Bodrum Edition Hotel** bakım kaydı tamamlandı (1/4. bakım 30.12.2026)
 - [ ] Bakım programı **en fazla 12 ay** üretir; 2+ yıllık sözleşmelerde yıl sonunda "Programı Yenile" kullanılmalı
 - [ ] **TİCARİ CRM & TEKLİF** A-PRO `default-org` anahtarı kullanıyor mu? (anahtar dönüşü bozabilir)
 - [x] Görev **yumuşak silme** (9 Aralık): elle silme → `softDeleteTask` (`deletedAt/deletedBy/deletedByEmail/deletedAtTs/deleteReason`, sebep zorunlu); yönetici "Silinenler"de görür, 30 gün geri yükler, sonra otomatik kalıcı silinir. Personel vadesi geçmiş kendi görevini silemez (`canDeleteTask`). Silinen otomatik görev (aynı `dedupeKey`) yeniden doğmaz. Sistem temizlikleri (bağlı kayıt silinince otomatik görevler, sevk talebi iptali) kalıcı silmeye devam eder.
