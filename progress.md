@@ -149,6 +149,12 @@
 
 ## 📋 Aralık 2026 Özet Değişiklikleri
 
+### 10 Aralık — CRM: bakım teklifleri Servis Talepleri'nde
+- **Servis Talepleri:** "+ Yeni Bakım Teklifi" + Tümü / Arıza-Servis / Periyodik Bakım Teklifleri sekmeleri. Bakım satırları Teklif Talebi kaydıdır (`mtPropList`), ayrı servis kaydı açılmaz. Teklif türü A-Pro-BT'ye sabit.
+- **Bakım Sözleşmeleri** (eski Periyodik Bakım): yalnız sözleşmeler; "Bakım Teklifi İste" kaldırıldı, satıra "Yenileme Teklifi" eklendi (`proposal.maintenanceId`). Kazanılınca yeni kayıt açılmaz: `mtRenewal` → "Programı Yenile" ile uygulanır.
+- **Dönem bazlı ciro:** önceki dönemler `mtTerms`'te dondurulur; her dönem kazanıldığı yılda sayılır (`_maintWonEntries`).
+- Yenileme ve garanti sonu görevleri telafili (son 60 gün içinde CRM ne zaman açılırsa); yenileme görevi dönem başına ayrı.
+
 ### 7 Aralık — Teklif Programı (canlı — `f7bc4f7`)
 - **"Hazırla" → "Islem basarisiz" / referans gelmiyor:** numara üreteci son numarayı org'a göre ve metin sırasıyla arıyordu; `Quotation.number` DB genelinde benzersiz olduğundan çakışma oluyordu. Artık önek eşleşen tüm numaralar sayısal karşılaştırılıyor, kullanılan numara atlanıyor (`src/lib/quotation/number.ts`).
 - `status` ve `send` route'larına try-catch eklendi → hata olursa ekranda gerçek mesaj görünür.

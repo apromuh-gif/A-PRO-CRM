@@ -112,13 +112,28 @@ function _isSalesOpp(o){ return !(o && (o.salesType==='servis' || o.salesType===
 // Fırsattan açılan bakım sözleşmelerinin tutarı (servis hedefi gerçekleşmesine eklenir; repName verilirse satış temsilcisine göre).
 // Bakım sözleşmesi aktif mali yıl için servis cirosuna sayılır mı? KAZANILAN İŞ = sözleşmenin kayıt (oluşturma) yılı — ziyaret takvimi
 // ileri yıllara uzansa bile tutar bir kez, kaydın yapıldığı yılda sayılır (m.fiscalYear varsa o). Tutar = € karşılığı (amount) > 0.
-function _maintCountsForYear(m){
-  if(!m || !(Number(m.amount)>0)) return false;
-  const y=activeFiscalYear();
-  const my=(m.fiscalYear!=null && m.fiscalYear!=='') ? Number(m.fiscalYear) : Number(String(m.createdAt||'').slice(0,4));
-  return my===y;
+// DÖNEMLER: sözleşme yenilenince tutar değişir; önceki dönemler mtTerms'te dondurulur, her dönem kazanıldığı yılda BİR KEZ sayılır
+// (yoksa yenileme geçen yılın cirosunu/primini değiştirirdi). mtRenewal = kazanılmış ama programı henüz yenilenmemiş dönem.
+function maintPendingRenewal(m){
+  const r=m && m.mtRenewal; if(!r || !r.oppId) return null;
+  const o=(state.opportunities||[]).find(function(x){ return x.id===r.oppId; });
+  return (o && o.stage!=='KAZANILDI') ? null : r;   // fırsat KAZANILDI'dan geri alındıysa yenileme geçersiz
 }
-function _svcExtraWon(repName){ return (state.maintenances||[]).filter(function(m){ return _maintCountsForYear(m) && (!repName || m.assignedTo===repName); }).reduce(function(a,m){ return a+(Number(m.amount)||0); },0); }
+function _maintCurTerm(m){
+  const y=(m.mtTermYear!=null && m.mtTermYear!=='') ? m.mtTermYear : m.fiscalYear, d=m.mtTermDate||m.createdAt||'';
+  return { amount:Number(m.amount)||0, assignedTo:m.assignedTo||'', year:(y!=null && y!=='') ? Number(y) : Number(String(d).slice(0,4)), date:d };
+}
+function _maintWonEntries(m){
+  if(!m) return [];
+  const r=maintPendingRenewal(m);
+  return (Array.isArray(m.mtTerms)?m.mtTerms:[]).concat([_maintCurTerm(m)], r?[{amount:r.amount, assignedTo:r.assignedTo, year:r.year, date:r.wonAt}]:[]).filter(function(t){ return Number(t.amount)>0; });
+}
+function _maintCountsForYear(m){ const y=activeFiscalYear(); return _maintWonEntries(m).some(function(t){ return Number(t.year)===y; }); }
+function _svcExtraWon(repName){
+  const y=activeFiscalYear(); let a=0;
+  (state.maintenances||[]).forEach(function(m){ _maintWonEntries(m).forEach(function(t){ if(Number(t.year)===y && (!repName || t.assignedTo===repName)) a+=Number(t.amount)||0; }); });
+  return a;
+}
 const JOB_ST = ["SON KULLANICI","ALMIŞ MÜTEAHHİT","ALMIŞ TAŞERON","MÜTEAHHİT İHALESİ","TAŞERON İHALESİ","KEŞİF","BAYİ","OEM"];
 const PROP_ST = ["Hazırlanıyor","Gönderildi","Revize","Onaylandı","Reddedildi"];
 const SERV_ST = ["Hazırlanıyor","Gönderildi","Revize","Kazanıldı","Randevu","Kaçtı"];
@@ -638,7 +653,7 @@ function syncCustomerToTeklif(customer) {
 }
 
 // Teklif türü seçim ekranı — Promise döndürür (format kodu veya null)
-function selectTeklifFormat(defaultFormat) {
+function selectTeklifFormat(defaultFormat, locked) {
   return new Promise(resolve => {
     let selFormat = null, selCurrency = null, selLanguage = null;
     const overlay = document.createElement('div');
@@ -656,7 +671,7 @@ function selectTeklifFormat(defaultFormat) {
       {value:'UNIT_PRICE',    icon:'📊', label:'Birim Fiyatlı',  desc:'Kalem bazlı birim fiyat teklifi'},
       {value:'SYSTEM_ROLLUP', icon:'🗂️', label:'Sistem Master',  desc:'Çoklu sistem master teklif'},
       {value:'SERVICE',       icon:'🔧', label:'Teknik Servis',  desc:'Bakım/servis teklifi — A-Pro-BT numara serisi'},
-    ];
+    ].filter(f => !locked || f.value === defaultFormat);   // bakım teklifi: yalnız A-Pro-BT (satış karlılığına karışmasın)
     formats.forEach(f => {
       const b = document.createElement('button');
       b.style.cssText = 'display:flex;align-items:center;gap:14px;width:100%;padding:12px 16px;border:2px solid #e2e8f0;border-radius:12px;background:#fff;cursor:pointer;font-family:inherit;text-align:left;margin-bottom:8px;transition:all .15s;';
@@ -870,6 +885,46 @@ function servTeklifBtns(s, pad){
   if(o) return oppTeklifBtns(o, pad);
   if(!s.customerId) return [];
   return [ btn('📋 Teklif Oluştur',function(){ servToProposal(s, true); },'#ecfdf5','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'}) ];
+}
+// ═══ PERİYODİK BAKIM TEKLİFLERİ (Servis Talepleri listesinde) ═══
+// Ayrı kayıt AÇILMAZ: satırlar Satış Türü 'Periyodik Bakım' olan Teklif Talepleri'dir (ciro iki kez sayılmaz). İmzalı sözleşme takibi: Bakım Sözleşmeleri.
+function mtPropOpp(p){ return p && p.opportunityId ? (state.opportunities||[]).find(function(o){ return o.id===p.opportunityId; }) || null : null; }
+function mtPropIs(p){ if(!p || p.serviceId) return false; const o=mtPropOpp(p); return (p.salesType||(o&&o.salesType))==='bakim'; }
+function mtPropStatus(p){
+  const o=mtPropOpp(p);
+  if(o && o.stage==='KAZANILDI') return 'Kazanıldı';
+  if(o && _LOST_STAGES.indexOf(o.stage)>=0) return 'Kaçtı';
+  return p.status||'Hazırlanıyor';
+}
+function mtPropList(){   // yıl merceği Teklif Talepleri ile aynı: yılın talepleri + önceki yıllardan açık kalanlar
+  const fy=activeFiscalYear();
+  return (state.proposals||[]).filter(function(p){ if(!mtPropIs(p)) return false; const y=recFY(p); return y===fy || (y<fy && (p.status==='Hazırlanıyor'||p.status==='Revize')); });
+}
+function mtPropContract(p){
+  const o=mtPropOpp(p), M=state.maintenances||[];
+  return (o && (M.find(function(m){ return m.id==='mt_'+o.id; }) || M.find(function(m){ return m.mtTermOppId===o.id || (m.mtRenewal && m.mtRenewal.oppId===o.id) || (m.mtTerms||[]).some(function(t){ return t.oppId===o.id; }); }))) || null;
+}
+// Sıradaki adım: gönderildiyse fırsat (Kazanıldı/Kaçtı kararı), kazanıldıysa sözleşme.
+function mtPropNextBtn(p, pad){
+  const o=mtPropOpp(p), m=mtPropStatus(p)==='Kazanıldı' ? mtPropContract(p) : null;
+  if(m) return btn('📑 Sözleşmeyi Aç',function(){ setState({modal:{type:'maintenance',item:m}}); },'#f0fdf4','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'});
+  if(o) return btn('🎯 Fırsatı Aç',function(){ setState({modal:{type:'opportunity',item:o}}); },'#fff7ed','#c2410c',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #fdba74',borderRadius:'7px'});
+  return h('span');
+}
+function newMaintQuote(prefill){ setState({ modal:{ type:'proposal', item:null, prefill:Object.assign({ salesType:'bakim', maintQuote:true }, prefill||{}) } }); }
+// Sözleşmenin sonuçlanmamış yenileme talebi (varsa ikinci yenileme teklifi açılmaz).
+function maintOpenRenewal(m){
+  return (state.proposals||[]).find(function(p){ return p.maintenanceId===m.id && ['Kazanıldı','Kaçtı','Reddedildi'].indexOf(mtPropStatus(p))<0; }) || null;
+}
+function maintRenewQuoteBtn(m, pad, extra){
+  if(!m || !m.id || !m.customerId) return h('span');
+  const st=Object.assign({fontSize:'12px',whiteSpace:'nowrap',borderRadius:'7px'}, extra||{});
+  if(maintPendingRenewal(m)) return btn('🔄 Programı Yenile (kazanıldı)',function(){ maintRenewProgram(m); },'linear-gradient(135deg,#0ea5e9,#0369a1)','#fff',pad,st);
+  const p=maintOpenRenewal(m);
+  if(p) return btn('🔄 Yenileme: '+mtPropStatus(p),function(){ setState({modal:{type:'proposal',item:p}}); },'#fffbeb','#b45309',pad,Object.assign({border:'1px solid #fcd34d'},st));
+  return btn('🔄 Yenileme Teklifi',function(){
+    newMaintQuote({ title:(m.jobName||'Bakım')+' — bakım sözleşmesi yenileme'+(m.mtEndDate?(' ('+String(m.mtEndDate).slice(0,4)+')'):''), customerId:m.customerId, salesRep:m.assignedTo||'', preparedBy:m.serviceContact||'', maintenanceId:m.id, dupReason:'Bakım sözleşmesi yenilemesi' });
+  },'#e0f2fe','#0369a1',pad,Object.assign({border:'1px solid #7dd3fc'},st));
 }
 // Teklif Talebi satırı: teklif yoksa Oluştur/Kopyala/Bağla, varsa Taslağı Aç/Format.
 function propTeklifBtns(p, pad){
@@ -1103,8 +1158,9 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
       }
     }
   }
+  const _st = (proposal && proposal.salesType) || ((state.opportunities||[]).find(function(x){ return x.id===opportunityId; })||{}).salesType || '';
   // Format + para birimi + dil seçimi. Yükleme sekmesi, seçim onaylanınca (tıklamayla senkron) açılır.
-  const selection = await selectTeklifFormat((proposal && proposal.salesType==='servis') ? 'SERVICE' : null);
+  const selection = await selectTeklifFormat((_st==='servis' || _st==='bakim') ? 'SERVICE' : null, _st==='bakim');
   if (!selection) return;
   const { format, currency, language } = selection;
   const _win = selection.win;
@@ -2508,9 +2564,28 @@ async function createServiceFromOpp(o){
   if(created){ await servStart(rec); showToast('\u{1F527} Servis kaydı açıldı ve servis icrası başlatıldı.','#0891b2'); }
 }
 // Periyodik Bakım: sistem/periyot bilgisi fırsatta olmadığı için taslak bakım kaydı + "bakım kaydını tamamla" görevi açılır.
+// YENİLEME teklifiyse (maintenanceId) ikinci sözleşme AÇILMAZ: kazanılan dönem mevcut sözleşmeye işlenir; tarihler "Programı Yenile" ile onaylanır
+// (dönem bitmeden kazanılırsa kalan ziyaretler silinmesin).
+async function applyMaintRenewalWon(o){
+  const pr=(state.proposals||[]).find(function(p){ return p.maintenanceId && (p.id===o.proposalId || p.opportunityId===o.id); });
+  const mid=o.maintenanceId || (pr&&pr.maintenanceId); if(!mid) return false;
+  const m=(state.maintenances||[]).find(function(x){ return x.id===mid; }); if(!m) return false;   // sözleşme silinmiş → yeni taslak
+  if((m.mtRenewal&&m.mtRenewal.oppId===o.id) || m.mtTermOppId===o.id || (m.mtTerms||[]).some(function(t){ return t.oppId===o.id; })) return true;
+  if(maintPendingRenewal(m)) return false;
+  const wonAt=String(o.wonAt||today()).slice(0,10);
+  const patch={ mtRenewal:{ oppId:o.id, amount:Number(o.value)||0, assignedTo:o.assignedTo||m.assignedTo||'', wonAt:wonAt, year:Number(wonAt.slice(0,4)) }, ...stamp() };
+  await db.collection('maintenances').doc(String(m.id)).set(patch, { merge:true });
+  setState({ maintenances:(state.maintenances||[]).map(function(x){ return x.id===m.id ? {...x, ...patch} : x; }) });
+  await autoCreateTask({ dedupeKey:'bakim_yenilendi_'+o.id, title:'\u{1F504} Bakım programını yenile — '+_wonLbl(o),
+    desc:'Yenileme teklifi kazanıldı. Servis → Bakım Sözleşmeleri → ilgili sözleşme → "Programı Yenile" ile yeni dönem tarihlerini girin, ardından ₺ tutarını güncelleyin.',
+    dept:'teknik', assignedTo:m.serviceContact||undefined, context:'bakim', linkType:'maintenance', linkId:m.id, linkLabel:m.jobName||'', dueOffset:7, priority:'yuksek' });
+  showToast('\u{1F504} Yenileme kazanıldı — mevcut sözleşmeye işlendi; "Programı Yenile" ile yeni dönemi başlatın.','#0369a1');
+  return true;
+}
 async function createMaintFromOpp(o){
   const id='mt_'+o.id;
   if((state.maintenances||[]).some(function(x){ return x.id===id; })) return;
+  if(await applyMaintRenewalWon(o)) return;
   const owner=leastBusyInDept('teknik');
   const rec={ id:id, jobName:o.title||'Bakım', customerId:o.customerId||'', serviceContact:owner, assignedTo:o.assignedTo||'', amount:Number(o.value)||0,
     status:'Hizmet Henüz Verilmedi', notes:'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemleri, periyodu ve sözleşme tarihlerini girin.',
@@ -2519,7 +2594,7 @@ async function createMaintFromOpp(o){
   if(!(state.maintenances||[]).some(function(x){ return x.id===id; })) setState({ maintenances:[...(state.maintenances||[]), rec] });
   if(created){
     await autoCreateTask({ dedupeKey:'bakim_taslak_'+o.id, title:'\u{1F501} Bakım kaydını tamamla (sistem, periyot, sözleşme tarihleri) — '+_wonLbl(o),
-      desc:'Bakım teklifi kazanıldı; taslak bakım kaydı açıldı. Servis → Periyodik Bakım Sözleşmeleri\'nden kaydı açıp sistem, periyot ve sözleşme başlangıç/bitiş tarihlerini girin.',
+      desc:'Bakım teklifi kazanıldı; taslak bakım kaydı açıldı. Servis → Bakım Sözleşmeleri\'nden kaydı açıp sistem, periyot ve sözleşme başlangıç/bitiş tarihlerini girin.',
       dept:'teknik', assignedTo:owner||undefined, context:'bakim', linkType:'maintenance', linkId:id, linkLabel:o.title||'', dueOffset:7, priority:'yuksek' });
     showToast('\u{1F501} Taslak bakım kaydı açıldı; tamamlama görevi Teknik Servis\'e atandı.','#b45309');
   }
@@ -2598,7 +2673,7 @@ async function _onCommissioningDone(rec){
   const done=String(rec.completedAt||today()).slice(0,10);
   await _oppPatch(o, { warrantyStartAt:done, warrantyEndDate:o.warrantyEndDate||_addMonth(done,12), warrantyScope:o.warrantyScope||(o.contractorId?'yalniz_malzeme':'malzeme_iscilik'), ...stamp() });
   const t=await autoCreateTask({ dedupeKey:'bakim_kaydi_'+o.id, title:'\u{1F501} Periyodik bakım kaydı aç / bakım teklifi — '+_wonLbl(o),
-    desc:'Devreye alma tamamlandı; garanti '+_toTR(_addMonth(done,12))+' tarihine kadar. Servis → Periyodik Bakım Sözleşmeleri\'nden sistem ve periyot girilerek bakım kaydı açılmalı (garanti sonrası bakım teklifi için).',
+    desc:'Devreye alma tamamlandı; garanti '+_toTR(_addMonth(done,12))+' tarihine kadar. Servis → Bakım Sözleşmeleri\'nden sistem ve periyot girilerek bakım kaydı açılmalı (garanti sonrası bakım teklifi için).',
     dept:'teknik', context:'bakim', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'', dueOffset:14, priority:'orta' });
   if(t) showToast('\u{1F6E1}\u{FE0F} Devreye alma tamamlandı — garanti başladı; bakım kaydı görevi açıldı.','#7c3aed');
 }
@@ -2628,7 +2703,7 @@ async function proposalToOpportunity(prop){
       value:Number(prop.amount)||0, stage:'TEKLİF', jobStatus:JOB_ST[0], sector:SEC_O[0], assignedTo:prop.salesRep||'',
       dueDate:'', tenderRef:'', probability:50, notes:prop.notes||'',
       createdAt:today(), fiscalYear:Number(sent.slice(0,4))||activeFiscalYear(),     // mali yıl: teklifin GÖNDERİLDİĞİ yıl
-      source:'proposal', proposalId:prop.id, proposalSentDate:sent, salesType:prop.salesType||'',
+      source:'proposal', proposalId:prop.id, proposalSentDate:sent, salesType:prop.salesType||'', ...(prop.maintenanceId?{maintenanceId:prop.maintenanceId}:{}),
       ...(prop.quotationId ? { quotationId:prop.quotationId, quotationUrl:prop.quotationUrl||'', quotationStatus:prop.quotationStatus||'', ...(prop.quotationFormat?{quotationFormat:prop.quotationFormat}:{}) } : {}),
       ...stamp()
     };
@@ -2637,7 +2712,7 @@ async function proposalToOpportunity(prop){
     // Olası mükerrer fırsat: oluşur ama yöneticiye görev düşer (otomatik bağlanmaz/birleştirilmez)
     try{
       const sim=(state.opportunities||[]).filter(function(o){ return o.id!==oid && ['KAÇTI','NO GO','FIRSAT ÖLDÜ'].indexOf(o.stage)<0 && _dupLevel(opp,o)===2; });
-      if(sim.length) (state.users||[]).filter(function(u){return u.isAdmin&&u.active!==false&&u.displayName;}).forEach(function(u){
+      if(sim.length && !prop.maintenanceId) (state.users||[]).filter(function(u){return u.isAdmin&&u.active!==false&&u.displayName;}).forEach(function(u){
         const k='dup_opp_'+oid+'_'+u.displayName;
         autoCreateTask({ id:k, dedupeKey:k, title:'\u{26A0}\u{FE0F} Olası mükerrer fırsat — '+(opp.title||'')+' ↔ '+(sim[0].title||''), desc:'Yeni açılan fırsat, aynı müşterinin mevcut bir fırsatına çok benziyor. Fırsatlar → Olası mükerrer kayıtlar ekranından inceleyin.',
           dept:'proje', assignedTo:u.displayName, context:'genel', dueOffset:2, priority:'orta' });
@@ -2904,7 +2979,7 @@ function buildDupModal(){
   return modal('🔎 Olası Mükerrer Kayıtlar', body, ()=>setState({modal:null}), '760px');
 }
 async function saveProp(form, isEdit) {
-  const _autoQuote = !!(form && form.autoQuote); if(form) delete form.autoQuote;   // yalnız akış bayrağı, kayda yazılmaz
+  const _autoQuote = !!(form && form.autoQuote); if(form){ delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
   setState({saving:true});
   const id = isEdit ? form.id : genId();
   const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
@@ -2932,6 +3007,10 @@ async function saveProp(form, isEdit) {
       } else showToast('🔗 Servis kaydına bağlandı — satırdaki "Teklif Oluştur" ile teklifi hazırlayın.','#0891b2');
     }
   }catch(e){ showToast('⚠ Talep kaydedildi ama servis kaydına bağlanamadı: '+((e&&e.message)||e),'#d97706'); }
+  if(!isEdit && !data.serviceId && _autoQuote){
+    const cust=(state.customers||[]).find(function(c){ return c.id===data.customerId; });
+    if(cust) teklifOlustur(cust, data.title, data.opportunityId||'', data);
+  }
   // Potansiyelden açılan talep: potansiyel "Teklife dönüştü" olur
   try{ if(!isEdit && data.leadId){ const lp={ status:'Teklife dönüştü', proposalId:id, lastActivityAt:today(), ...stamp() }; await db.collection('leads').doc(String(data.leadId)).set(lp,{merge:true}); setState({ leads:(state.leads||[]).map(l=>l.id===data.leadId?{...l,...lp}:l) }); } }catch(e){}
   // Satış türü sonradan değiştiyse bağlı fırsata da yansır (KAZANILDI ise ilgili süreç görevleri tamamlanır)
@@ -3620,8 +3699,11 @@ function buildPropModal(item) {
   // Başka tür seçilirse servis teklifi A-Pro-T numarası alır, satış cirosuna/primine yazılır, servis kaydı askıda kalır.
   const _svcLinked = !!f.serviceId;
   if(_svcLinked) f.salesType='servis';
-  const _stOpts = (_svcLinked ? SALES_TYPES.filter(t=>t.v==='servis') : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
-  const fSalesType=sel(_svcLinked ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>f.salesType=v);
+  const _mtQuote = !!(f.maintQuote || f.maintenanceId);   // Servis Talepleri → Yeni Bakım Teklifi / sözleşme yenileme: tür sabit
+  if(_mtQuote) f.salesType='bakim';
+  const _stLock = _svcLinked || _mtQuote;
+  const _stOpts = (_stLock ? SALES_TYPES.filter(t=>t.v===f.salesType) : SALES_TYPES).map(t=>({v:t.v,l:t.l}));
+  const fSalesType=sel(_stLock ? _stOpts : [{v:'',l:'Seçin…'},..._stOpts], f.salesType||'', v=>f.salesType=v);
   const fSt=sel(PROP_ST.filter(s=>s!=='Gönderildi'||f.status==='Gönderildi'),f.status,v=>{
     f.status=v;
     if(v==='Gönderildi'&&!f.sentDate){f.sentDate=today();fSentDate.value=fmtSent(f.sentDate);}
@@ -3638,7 +3720,8 @@ function buildPropModal(item) {
     dupBox,
     field('Satış Türü *',fSalesType),
     _svcLinked ? h('div',{style:{fontSize:'11px',color:'#0e7490',margin:'-8px 0 10px',fontWeight:'600'}},'Bu talep bir Teknik Servis kaydından açıldı: Satış Türü Teknik Servis olarak sabittir (satış cirosuna girmez, servis hedefine yazılır).') : h('span'),
-    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Ürün-Malzeme: sipariş, sevkiyat, fatura-tahsilat · Sistem: ürün süreci + check list + devreye alma · Anahtar Teslim: proje icrası · Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı (Servis ve Bakım satış cirosuna girmez, servis hedefine yazılır). Kapsam değişirse sonradan değiştirebilirsiniz.'),
+    _mtQuote ? h('div',{style:{fontSize:'11px',color:'#b45309',margin:'-8px 0 10px',fontWeight:'600'}}, f.maintenanceId ? 'Sözleşme yenileme teklifi: kazanılınca yeni kayıt açılmaz, mevcut sözleşme yenilenir.' : 'Bakım teklifi: kazanılınca Bakım Sözleşmeleri\'nde sözleşme taslağı otomatik açılır.')
+    : h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Ürün-Malzeme: sipariş, sevkiyat, fatura-tahsilat · Sistem: ürün süreci + check list + devreye alma · Anahtar Teslim: proje icrası · Teknik Servis: servis kaydı + icra · Periyodik Bakım: bakım kaydı (Servis ve Bakım satış cirosuna girmez, servis hedefine yazılır). Kapsam değişirse sonradan değiştirebilirsiniz.'),
     row(field('Hazırlayan *',prepContainer,true),field('Durum',fSt,true)),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'“Gönderildi” durumu elle seçilemez: teklif Teklif Programı’nda gönderilince otomatik atanır ve fırsat otomatik açılır.'),
     field('Fırsat bağlantısı (ops.)',fOpp),
@@ -3649,7 +3732,7 @@ function buildPropModal(item) {
     field('Notlar',fNotes),
     propErrBox,
     h('div',{style:{display:'flex',gap:'10px'}},
-      btn('Kaydet',()=>{
+      ...[false].concat((_mtQuote && !(item&&item.id)) ? [true] : []).map(_auto=>btn(_auto?'📋 Kaydet ve Teklif Oluştur':'Kaydet',()=>{
         const _draft = (!item || f.status==='Hazırlanıyor' || f.status==='Revize');
         if(!_formMissing(propErrBox, [
           {label:'Fırsat Başlığı', el:fTitle, ok:!!String(f.title||'').trim()},
@@ -3659,11 +3742,11 @@ function buildPropModal(item) {
           {label:'Hazırlayan', el:prepContainer, ok:!!f.preparedBy},
           {label:'Son Gönderim Tarihi', el:fValid, ok:!!f.validUntil || !_draft},
         ])) return;
-        {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0},!!item);}},'linear-gradient(135deg,#3b82f6,#6366f1)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+        {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();saveProp({...f,amount:Number(f.amount)||0,...(_auto?{autoQuote:true}:{})},!!item);}},_auto?'#ecfdf5':'linear-gradient(135deg,#3b82f6,#6366f1)',_auto?'#15803d':'#fff','11px 16px',{flex:'1',fontSize:'14px',...(_auto?{border:'1px solid #86efac'}:{})})),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
-  return modal(item?'Teklifi Düzenle':'Yeni Teklif', content, ()=>setState({modal:null}), '680px');
+  return modal(item?'Teklifi Düzenle':(f.maintenanceId?'Sözleşme Yenileme Teklifi':(_mtQuote?'Yeni Bakım Teklifi':'Yeni Teklif')), content, ()=>setState({modal:null}), '680px');
 }
 
 function buildServModal(item) {
@@ -3688,7 +3771,7 @@ function buildServModal(item) {
   fSrvRef.addEventListener('input',e=>f.tenderRef=e.target.value);
   const fRepSvc = sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v);
   // Satış Türü SABİT 'Teknik Servis' (Aralık 2026 yapı kararı): periyodik bakım teklifi servis kaydından değil,
-  // Periyodik Bakım → "Bakım Teklifi İste"den açılır (servis kaydından açılan bakım teklifi askıda servis kaydı bırakıyordu).
+  // Servis Talepleri → "+ Yeni Bakım Teklifi"nden açılır (servis kaydından açılan bakım teklifi askıda servis kaydı bırakıyordu).
   f.salesType='servis';
   const fSvcType = inp('',salesTypeLabel('servis'),()=>{},'text',{background:'#e4ebf3',color:'#0e7490',cursor:'not-allowed',fontWeight:'700'});
   fSvcType.readOnly=true; fSvcType.tabIndex=-1;
@@ -3697,7 +3780,7 @@ function buildServModal(item) {
     field('İşin Adı *',fJob),
     field('Müşteri *',fCust),
     field('Satış Türü',fSvcType),
-    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Servis kaydı her zaman Teknik Servis\'tir (satış cirosuna girmez, servis hedefine yazılır). Periyodik bakım teklifi için: Periyodik Bakım Sözleşmeleri → "Bakım Teklifi İste".'),
+    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Servis kaydı her zaman Teknik Servis\'tir (satış cirosuna girmez, servis hedefine yazılır). Periyodik bakım teklifi için: Servis Talepleri → "+ Yeni Bakım Teklifi".'),
     row(field('Hazırlayan *',fPrep,true),field('T.Servis İlgilisi',fContact,true)),
     field('Satış Temsilcisi * (servis hedefi için)', fRepSvc),
     row(field('Tutar (€)',fAmt,true),field('Durum',fSt,true)),
@@ -3735,12 +3818,6 @@ function buildServModal(item) {
   return modal(item?'Teknik Servisi Düzenle':'Yeni Teknik Servis', content, ()=>setState({modal:null}), '660px');
 }
 
-// Periyodik bakım TEKLİFİ: standart Teklif Talebi açılır (Satış Türü 'Periyodik Bakım'); kazanılınca taslak bakım sözleşmesi
-// + "bakım kaydını tamamla" görevi otomatik açılır (createMaintFromOpp). Teklifsiz/devralınan sözleşme için "Yeni Bakım Sözleşmesi".
-function maintRequestBtn(isMob){
-  return btn(isMob?'📋 Teklif':'📋 Bakım Teklifi İste',()=>setState({ modal:{ type:'proposal', item:null, prefill:{ salesType:'bakim' } } }),
-    '#ecfdf5','#15803d',isMob?'9px 14px':'10px 18px',{fontSize:'14px',borderRadius:'10px',border:'1px solid #86efac'});
-}
 function buildMaintModal(item) {
   const f = item ? JSON.parse(JSON.stringify(item)) : {jobName:'',customerId:'',serviceContact:'',amount:'',status:'Hizmet Henüz Verilmedi',notes:'',mtPeriod:'',mtPeriodDays:'',mtNextDue:'',createdAt:today()};
   const custOpts = [{v:'',l:'Seçin…'},...[...state.customers].sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr')).map(c=>({v:c.id,l:c.firmName}))];
@@ -3982,6 +4059,8 @@ function maintPlanEntries(days){
 }
 // Program yenileme: 12 aylık program bitince (ya da sözleşme yenilenince) yeni baz/bitiş tarihiyle sayaçları sıfırlar; bakım GEÇMİŞİ korunur.
 async function maintRenewProgram(m){
+  m = (state.maintenances||[]).find(x=>x.id===m.id) || m;
+  const _rn = maintPendingRenewal(m), _pg = maintProgressLabel(m);   // kazanılmış yenileme teklifi varsa yeni dönem tutarı ondan gelir
   if(!maintHasSystems(m)){ showToast('⚠️ Yenilenecek sistemli program yok.','#d97706'); return; }
   const oldBase = m.mtBaseDate || m.createdAt || today();
   const capEnd = _addMonth(oldBase, 12);
@@ -3992,9 +4071,11 @@ async function maintRenewProgram(m){
   let ne = prompt('Yeni program BİTİŞ tarihi (YYYY-AA-GG):', _addMonth(nb, 12)); if(ne===null) return;
   ne = _toISO((ne||'').trim());
   if(!ne || !_isSaneISODate(ne) || ne<=nb){ showToast('⚠️ Bitiş tarihi geçersiz ya da başlangıçtan önce.','#d97706'); return; }
-  if(!confirm('Program yenilenecek:\n'+_toTR(nb)+' → '+_toTR(ne)+'\n\nSistem sayaçları sıfırlanır, ilk vadeler yeniden hesaplanır. Bakım geçmişi korunur. Devam edilsin mi?')) return;
+  if(!confirm('Program yenilenecek:\n'+_toTR(nb)+' → '+_toTR(ne)+(_rn?('\nYeni dönem tutarı: '+eur(_rn.amount)+' (kazanılan yenileme teklifi)'):'')+((_pg&&!_pg.done)?'\n\n⚠ Bu dönemde tamamlanmamış bakım var ('+_pg.text+'); yenilerseniz kalan ziyaretler programdan düşer.':'')+'\n\nSistem sayaçları sıfırlanır, ilk vadeler yeniden hesaplanır. Bakım geçmişi korunur. Devam edilsin mi?')) return;
   const systems = (m.mtSystems||[]).map(s=> s.freq ? Object.assign({}, s, {due:mtSysFirstDue(nb, s.freq), lastDone:'', doneCount:0}) : s);
   const data = {...m, mtBaseDate:nb, mtEndDate:ne, mtSystems:systems, mtNextDue:mtRecordNextDue(systems), ...stamp()};
+  if(_rn) Object.assign(data, { mtTerms:(m.mtTerms||[]).concat([Object.assign(_maintCurTerm(m), { amountTRY:Number(m.amountTRY)||0, endDate:m.mtEndDate||'', oppId:m.mtTermOppId||m.opportunityId||'' })]),
+    amount:Number(_rn.amount)||0, amountTRY:0, eurRate:'', eurRateDate:'', assignedTo:_rn.assignedTo||m.assignedTo||'', mtTermDate:_rn.wonAt, mtTermYear:_rn.year, mtTermOppId:_rn.oppId, mtRenewal:null });
   setState({saving:true});
   await persistMaint(data);
   setState({modal:null, saving:false});
@@ -7318,7 +7399,7 @@ async function soRunMigration(){
 function renderServiceOppsRetired(){
   return h('div',{style:{padding:'28px',background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',textAlign:'center',color:'#334155'}},
     h('div',{style:{fontSize:'18px',fontWeight:'800',marginBottom:'8px'}},'🔧 T. Servis Teklif Takip kaldırıldı'),
-    h('div',{style:{fontSize:'13px',marginBottom:'14px'}},'Tüm servis işleri artık tek yerden yürür: Servis Talepleri → "+ Yeni Teknik Servis". Teklif gerekiyorsa "Kaydet ve Teklif Oluştur". Periyodik bakım teklifi için: Periyodik Bakım Sözleşmeleri → "Bakım Teklifi İste".'),
+    h('div',{style:{fontSize:'13px',marginBottom:'14px'}},'Tüm servis işleri artık tek yerden yürür: Servis Talepleri → "+ Yeni Teknik Servis". Teklif gerekiyorsa "Kaydet ve Teklif Oluştur". Periyodik bakım teklifi için: Servis Talepleri → "+ Yeni Bakım Teklifi".'),
     btn('Servis Talepleri\'ne git →',()=>setState({tab:'services'}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff','10px 18px',{fontSize:'14px'}));
 }
 // ═══════════════════════════════════════════════════════
@@ -7445,27 +7526,36 @@ function renderServices() {
   const sf=state.svcFilters;
   const EMPTY=FILTER_EMPTY;
   const _fySvc = filterFY(state.services, activeFiscalYear());   // yıl merceği
-  const svcFiltered=_fySvc.filter(s=>{
+  const _svcMatch=s=>{
     if(sf.q){const _q=sf.q.toLowerCase();const _cn=(custById(s.customerId)?.firmName||'').toLowerCase();if(!(s.jobName||'').toLowerCase().includes(_q)&&!_cn.includes(_q)&&!(s.preparedBy||'').toLowerCase().includes(_q))return false;}
     if(sf.job){if(sf.job===EMPTY){if((s.jobName||'').trim())return false;}else if(s.jobName!==sf.job)return false;}
     if(sf.prep){if(sf.prep===EMPTY){if((s.preparedBy||'').trim())return false;}else if(s.preparedBy!==sf.prep)return false;}
     if(sf.cust){if(sf.cust===EMPTY){if(s.customerId)return false;}else if(s.customerId!==sf.cust)return false;}
     return true;
-  });
+  };
+  const _mtAll = mtPropList();                                     // periyodik bakım teklifleri (Teklif Talepleri kaydı)
+  const _svcView = PMOD.svcView||'tumu';
+  const _svcHit=_fySvc.filter(_svcMatch), _mtHit=_mtAll.filter(p=>_svcMatch({jobName:p.title,customerId:p.customerId,preparedBy:p.preparedBy}));
+  const svcFiltered = _svcView==='bakim' ? [] : _svcHit, mtFiltered = _svcView==='servis' ? [] : _mtHit;
+  const svcViewBar = h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'10px'}},
+    ...[['tumu','📋 Tümü',_svcHit.length+_mtHit.length],['servis','🔧 Arıza / Servis',_svcHit.length],['bakim','🔁 Periyodik Bakım Teklifleri',_mtHit.length]].map(x=>
+      btn(x[1]+' ('+x[2]+')',()=>{PMOD.svcView=x[0];render();},_svcView===x[0]?'#0e7490':'#e8eef7',_svcView===x[0]?'#fff':'#2a5080','7px 13px',{fontSize:'12px'})));
+  const mtChip=p=>h('span',{style:{display:'inline-block',background:'#fef3c7',color:'#b45309',borderRadius:'10px',padding:'2px 8px',fontSize:'10.5px',fontWeight:'800',whiteSpace:'nowrap'}},p.maintenanceId?'🔄 Bakım yenileme':'🔁 Periyodik bakım');
+  const mtAmount=p=>{ const o=mtPropOpp(p); return Number(o&&o.value)||Number(p.amount)||0; };
   const svcFilterBox=h('div',{style:{background:'#edf5fc',border:'1px solid #b0c8e0',borderRadius:'12px',padding:'12px 14px',marginBottom:'14px'}},
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#1e3a5f',textTransform:'uppercase',letterSpacing:'.05em',marginBottom:'10px'}},'🔍 Filtreler'),
     h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',alignItems:'flex-end'}},
       makeSearchInput(sf.q||'',function(v){state.svcFilters.q=v;render();}),
       h('div',{},(()=>{
         const s=h('select',{style:{padding:'8px 10px',background:'#fff',border:`1px solid ${G4}`,borderRadius:'8px',fontSize:'12px',color:T1,outline:'none',width:'170px'}});
-        const jobs=[...new Set(state.services.map(x=>x.jobName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr'));
+        const jobs=[...new Set(state.services.map(x=>x.jobName).concat(_mtAll.map(p=>p.title)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr'));
         [{v:'',l:'Tüm İşler'},{v:EMPTY,l:'(Boş)'},...jobs.map(j=>({v:j,l:j}))].forEach(opt=>{const o=document.createElement('option');o.value=opt.v;o.textContent=opt.l;if(sf.job===opt.v)o.selected=true;s.appendChild(o);});
         s.onchange=e=>{state.svcFilters.job=e.target.value;render();};
         return h('div',{},lbl('İşin Adı'),s);
       })()),
       h('div',{},(()=>{
         const s=h('select',{style:{padding:'8px 10px',background:'#fff',border:`1px solid ${G4}`,borderRadius:'8px',fontSize:'12px',color:T1,outline:'none',width:'160px'}});
-        const preps=[...new Set(state.services.map(x=>x.preparedBy).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr'));
+        const preps=[...new Set(state.services.map(x=>x.preparedBy).concat(_mtAll.map(p=>p.preparedBy)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr'));
         [{v:'',l:'Tüm Hazırlayanlar'},{v:EMPTY,l:'(Boş)'},...preps.map(p=>({v:p,l:p}))].forEach(opt=>{const o=document.createElement('option');o.value=opt.v;o.textContent=opt.l;if(sf.prep===opt.v)o.selected=true;s.appendChild(o);});
         s.onchange=e=>{state.svcFilters.prep=e.target.value;render();};
         return h('div',{},lbl('Hazırlayan'),s);
@@ -7524,6 +7614,22 @@ function renderServices() {
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'nowrap',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'service',item:s}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),...servTeklifBtns(s,'6px 10px'),_icraGitBtn(s,'6px 10px'),(()=>{const cust=state.customers.find(c=>String(c.id)===String(s.customerId)||c.name===s.customerName);return cust&&cust.phone?h('a',{href:'https://wa.me/90'+cust.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{display:'inline-flex',alignItems:'center',background:'#dcfce7',color:'#15803d',padding:'6px 10px',borderRadius:'7px',fontSize:'14px',textDecoration:'none',border:'1px solid #86efac'}},'💬'):h('span')})(),btn('Sil',()=>delItem('services',s.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
     ));
   });
+  mtFiltered.forEach((p,k)=>{
+    const c=custById(p.customerId), st=mtPropStatus(p), _tq=p.quotationId&&!p.quotationDeleted ? (TP_STATUS_LABEL[p.quotationStatus]||['Teklif var','#0284c7']) : null;
+    const td=(v,x)=>h('td',{style:Object.assign({padding:'10px 11px',fontSize:'12px',color:T2},x||{})},v), tb=propTeklifBtns(p,'5px 9px');
+    tbody.appendChild(h('tr',{className:'rh',style:{background:(svcFiltered.length+k)%2===0?'#edf5fc':'#dde8f6'}},
+      td(h('div',{},h('div',{style:{marginBottom:'4px'}},p.title||'-'),mtChip(p)),{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
+      td(c?.firmName||'-',{fontSize:'13px',color:T3,whiteSpace:'nowrap'}),
+      td(p.preparedBy||''), td('-',{color:T4}),
+      td(eur(mtAmount(p)),{fontSize:'13px',fontWeight:'700',color:'#06b6d4'}),
+      td(badge(st,PS[st]||T3)),
+      td(h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-start',minWidth:'150px'}}, _tq?badge(_tq[0],_tq[1]):h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok'), tb[0]||h('span'))),
+      td(p.createdAt||'',{fontSize:'11px',color:T3}), td(p.validUntil||'',{fontSize:'11px',color:T3}), td('-',{fontSize:'11px',color:T4}),
+      td(p._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},p._editedBy),h('br'),h('span',{style:{color:T4}},p._editedAt||'')):h('span',{style:{color:T4}},'—'),{fontSize:'11px',whiteSpace:'nowrap'}),
+      td(h('div',{style:{display:'flex',gap:'5px',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'proposal',item:p}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),mtPropNextBtn(p,'6px 10px'),...propTeklifBtns(p,'6px 10px').slice(1),
+        btn('Sil',()=>delItem('proposals',p.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
+    ));
+  });
   const isMobSvc = window.innerWidth <= 768;
   // ── FAZ 3a: Arıza icra sekmeleri ──
   const _svcAll=filterFY(state.services, activeFiscalYear());
@@ -7543,10 +7649,11 @@ function renderServices() {
         h('div',{style:{color:'#0e7490',fontWeight:'600'}},'🧭 Akış: 1) Servis Kazanıldı olunca icra otomatik başlar (başlamadıysa "🚀 İcrayı başlat") → 2) Kartı açıp aşamayı ilerlet → 3) Checklist + Servis Formu (imza) → 4) Kapat'),
         h('div',{style:{marginTop:'3px'}},'Yeni kayıt ve teklif için: Servis ▾ → Servis Talepleri.'))
     : h('div',{style:{fontSize:'11px',color:T4,marginBottom:'10px'}},
-        h('div',{},'ℹ️ Burada servis kaydı ve teklif hazırlanır. Kazanılan servis otomatik icraya alınır ("🚀 İcrayı başlat"); Checklist/Servis Formu için satırdaki "🚀 İcraya git" ya da Servis ▾ → Servis İcra.')); }
+        h('div',{},'ℹ️ Tüm servis ve periyodik bakım teklifleri burada hazırlanır. Kazanılan bakım teklifi Servis ▾ → Bakım Sözleşmeleri\'ne geçer. Kazanılan servis otomatik icraya alınır ("🚀 İcrayı başlat"); Checklist/Servis Formu için satırdaki "🚀 İcraya git" ya da Servis ▾ → Servis İcra.')); }
   const headerRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
-    h('h2',{style:{fontSize:isMobSvc?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},_icra?'🚀 Servis İcra ':'🔧 Servis Talepleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},_icra?('('+(awaitingS.length+activeS.length+closedS.length)+')'):('('+svcFiltered.length+'/'+state.services.length+')'))),
-    _icra ? h('span') : btn('+ Yeni Teknik Servis',()=>setState({modal:{type:'service',item:null}}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(8,145,178,.3)'})
+    h('h2',{style:{fontSize:isMobSvc?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},_icra?'🚀 Servis İcra ':'🔧 Servis Talepleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},_icra?('('+(awaitingS.length+activeS.length+closedS.length)+')'):('('+(svcFiltered.length+mtFiltered.length)+'/'+(state.services.length+_mtAll.length)+')'))),
+    _icra ? h('span') : h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}}, btn('+ Yeni Teknik Servis',()=>setState({modal:{type:'service',item:null}}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(8,145,178,.3)'}),
+      btn('+ Yeni Bakım Teklifi',()=>newMaintQuote(),'linear-gradient(135deg,#d97706,#b45309)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(180,83,9,.3)'}))
   );
 
   if(arTab==='bekleyen'){
@@ -7576,10 +7683,11 @@ function renderServices() {
   return h('div',{style:{animation:'fu .3s ease'}},
     headerRow, tabBar, infoNote,
     fyEmptyBanner('services','teknik servis'),
+    svcViewBar,
     svcFilterBox,
     isMobSvc ?
     h('div',{style:{display:'flex',flexDirection:'column',gap:'10px'}},
-      svcFiltered.length ? svcFiltered.map(s=>{
+      (svcFiltered.length+mtFiltered.length) ? svcFiltered.map(s=>{
         const c2=custById(s.customerId);
         return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
           h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},s.jobName||''),
@@ -7596,9 +7704,20 @@ function renderServices() {
             btn('🗑️',()=>delItem('services',s.id),'#fef2f2','#dc2626','7px 12px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'})
           )
         );
-      }) : [h('div',{style:{padding:'32px',textAlign:'center',color:T4,background:G2,borderRadius:'12px'}},'Filtre sonucu yok.')]
+      }).concat(mtFiltered.map(p=>{
+        const c2=custById(p.customerId), st=mtPropStatus(p);
+        return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
+          h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},p.title||''),
+          h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, mtChip(p), badge(st,PS[st]||T3),
+            c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
+            p.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+p.preparedBy):h('span')),
+          h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
+            btn('✏️ Düzenle',()=>setState({modal:{type:'proposal',item:p}}),'#e0f2fe','#0891b2','7px 14px',{fontSize:'12px',border:'1px solid #bae6fd',borderRadius:'7px',flex:'1'}),
+            mtPropNextBtn(p,'7px 12px'),...propTeklifBtns(p,'7px 12px'),
+            btn('🗑️',()=>delItem('proposals',p.id),'#fef2f2','#dc2626','7px 12px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'})));
+      })) : [h('div',{style:{padding:'32px',textAlign:'center',color:T4,background:G2,borderRadius:'12px'}},'Filtre sonucu yok.')]
     ) :
-    makeScrollTable(thead, tbody, [160,150,120,130,110,110,190,110,110,110,130,110], !svcFiltered.length, 'Henüz teknik servis kaydı yok.')
+    makeScrollTable(thead, tbody, [160,150,120,130,110,110,190,110,110,110,130,110], !(svcFiltered.length+mtFiltered.length), _svcView==='bakim'?'Henüz bakım teklifi yok. "+ Yeni Bakım Teklifi" ile başlayın.':'Henüz kayıt yok.')
   );
 }
 // Servis Talepleri satırından Servis İcra sayfasına (ilgili sekme) geçiş; yalnız icraya alınmış / alınmayı bekleyen / kapanmış kayıtlarda.
@@ -9117,7 +9236,7 @@ function renderMaintenances() {
   );
   const maintInfoNote=h('div',{style:{fontSize:'12.5px',color:'#14532d',background:'#f0fdf4',border:'1px solid #86efac',borderLeft:'4px solid #16a34a',borderRadius:'8px',padding:'9px 12px',marginBottom:'12px',lineHeight:'1.5'}},
     h('b',{},'📑 Bu ekran sözleşmeli işler içindir: '),'bakım sözleşmesi yapılan müşterilerin ziyaret ve vade takibi burada yürür. ',
-    'Henüz sözleşmesi olmayan müşteri için "📋 Bakım Teklifi İste" kullanılır; talep Teklif Talepleri\'nde takip edilir, iş kazanılınca sözleşme taslağı bu listeye otomatik düşer.');
+    'Yeni bakım teklifi burada değil, ',h('a',{href:'#',style:{color:'#15803d',fontWeight:'800'},onClick:e=>{e.preventDefault();PMOD.svcView='bakim';setState({tab:'services'});}},'Servis Talepleri → + Yeni Bakım Teklifi'),' ile hazırlanır; iş kazanılınca sözleşme taslağı bu listeye otomatik düşer.');
   const maintDueRow=m=>{
     const stt=maintDueStatus(m), c=stt==='geciken'?'#dc2626':stt==='yaklasan'?'#d97706':'#16a34a';
     const dl=maintDaysLeft(m), cust=custById(m.customerId);
@@ -9129,7 +9248,7 @@ function renderMaintenances() {
       ),
       h('span',{style:{background:c+'18',color:c,border:'1px solid '+c+'55',borderRadius:'20px',padding:'4px 10px',fontSize:'12px',fontWeight:'700'}},dl<0?Math.abs(dl)+' gün gecikti':dl+' gün kaldı'),
       maintPrimaryBtn(m),
-      maintReportsBtn(m,'7px 12px'),
+      maintReportsBtn(m,'7px 12px'),maintRenewQuoteBtn(m,'7px 12px'),
       btn('📅 Randevu',()=>maintNewAppt(m),'#f5f3ff','#6d28d9','7px 12px',{fontSize:'12px',border:'1px solid #c4b5fd'}),
       btn('Düzenle',()=>setState({modal:{type:'maintenance',item:m}}),'#eff6ff','#1d4ed8','7px 12px',{fontSize:'12px',border:'1px solid #bfdbfe'}),
       btn('Sil',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','7px 12px',{fontSize:'12px',border:'1px solid #fecaca'})
@@ -9178,12 +9297,12 @@ function renderMaintenances() {
           h('span',{title:'Takip başlamaz: '+_mm.join(', ')+' eksik',style:{background:'#fee2e2',color:'#b91c1c',padding:'3px 9px',borderRadius:'20px',fontSize:'10.5px',fontWeight:'800',whiteSpace:'nowrap'}},'⚠ Eksik bilgi: '+_mm.join(', '))) : mainBadge;
       })()),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',whiteSpace:'nowrap'}},m._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},m._editedBy),h('br'),h('span',{style:{color:T4}},m._editedAt||'')):h('span',{style:{color:T4}},'—')),
-      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},maintPrimaryBtn(m,'6px 10px'),maintReportsBtn(m,'6px 10px'),btn('Düzenle',()=>setState({modal:{type:'maintenance',item:m}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),(()=>{const cust=state.customers.find(c=>String(c.id)===String(m.customerId)||c.name===m.customerName);return cust&&cust.phone?h('a',{href:'https://wa.me/90'+cust.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{display:'inline-flex',alignItems:'center',background:'#dcfce7',color:'#15803d',padding:'6px 10px',borderRadius:'7px',fontSize:'14px',textDecoration:'none',border:'1px solid #86efac'}},'💬'):h('span')})(),btn('Sil',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
+      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},maintPrimaryBtn(m,'6px 10px'),maintReportsBtn(m,'6px 10px'),maintRenewQuoteBtn(m,'6px 10px'),btn('Düzenle',()=>setState({modal:{type:'maintenance',item:m}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),(()=>{const cust=state.customers.find(c=>String(c.id)===String(m.customerId)||c.name===m.customerName);return cust&&cust.phone?h('a',{href:'https://wa.me/90'+cust.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{display:'inline-flex',alignItems:'center',background:'#dcfce7',color:'#15803d',padding:'6px 10px',borderRadius:'7px',fontSize:'14px',textDecoration:'none',border:'1px solid #86efac'}},'💬'):h('span')})(),btn('Sil',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
     ));
   });
   const maintHeaderRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
     h('h2',{style:{fontSize:isMobM?'16px':'20px',fontWeight:'800',color:'#0f1f35'}},'⚙️ Periyodik Bakım Sözleşmeleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},'('+maintFiltered.length+'/'+state.maintenances.length+')')),
-    maintRequestBtn(isMobM), btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
+    btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
   );
   if(mTab==='plan'){
     const _ents = maintPlanEntries(90).filter(e=>maintFiltered.indexOf(e.m)>=0);
@@ -9232,7 +9351,7 @@ function renderMaintenances() {
   return h('div',{style:{animation:'fu .3s ease'}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
       h('h2',{style:{fontSize:isMobM?'16px':'20px',fontWeight:'800',color:'#0f1f35'}},'⚙️ Periyodik Bakım Sözleşmeleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},'('+maintFiltered.length+'/'+state.maintenances.length+')')),
-      maintRequestBtn(isMobM), btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
+      btn(isMobM?'+ Sözleşme':'+ Yeni Bakım Sözleşmesi',()=>setState({modal:{type:'maintenance',item:null}}),'linear-gradient(135deg,#16a34a,#15803d)','#fff',isMobM?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(22,163,74,.3)'})
     ),
     maintTabBar,
     maintInfoNote,
@@ -9251,7 +9370,7 @@ function renderMaintenances() {
           (maintIcraActive(m)||maintYearlyVisit(m))?h('div',{style:{marginBottom:'8px'}},maintIcraChip(m),maintYearlyChip(m)):h('span'),
           h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
             maintPrimaryBtn(m,'8px 12px'),
-            maintReportsBtn(m,'8px 12px'),
+            maintReportsBtn(m,'8px 12px'),maintRenewQuoteBtn(m,'8px 12px'),
             btn('✏️',()=>setState({modal:{type:'maintenance',item:m}}),'#f0fdf4','#059669','8px 14px',{fontSize:'12px',border:'1px solid #86efac',borderRadius:'7px',flex:'1'}),
             btn('🗑️',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','8px 12px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'})
           )
@@ -9274,11 +9393,10 @@ function _svcRepWonYtd(name, period){
   const fy=_periodYear(period);
   const sv=(state.services||[]).filter(s=>s.assignedTo===name && _svcIsWon(s) && recFY(s)===fy
     && _pYtdInPeriod(s.wonAt||s.execStartedAt||s.createdAt||(fy+'-01-01'), period)).reduce((a,s)=>a+(Number(s.amount)||0),0);
-  const mt=(state.maintenances||[]).filter(m=>{
-    if(m.assignedTo!==name || !(Number(m.amount)>0)) return false;
-    const my=(m.fiscalYear!=null && m.fiscalYear!=='') ? Number(m.fiscalYear) : Number(String(m.createdAt||'').slice(0,4));
-    return my===fy && _pYtdInPeriod(m.createdAt||(fy+'-01-01'), period);
-  }).reduce((a,m)=>a+(Number(m.amount)||0),0);
+  let mt=0;
+  (state.maintenances||[]).forEach(m=>_maintWonEntries(m).forEach(t=>{
+    if(t.assignedTo===name && Number(t.year)===fy && _pYtdInPeriod(t.date||(fy+'-01-01'), period)) mt+=Number(t.amount)||0;
+  }));
   return sv+mt;
 }
 function _pYtdInPeriod(s, period){
@@ -12318,7 +12436,7 @@ function _taskFormGate(t){
   if(t && t.linkType==='maintenance' && /^auto_maint_/.test(String(t.id||''))){
     const _m=(state.maintenances||[]).find(x=>x.id===t.linkId);
     if(_m && _m.mtNextDue && String(_m.mtNextDue).slice(0,10)===String(t.dueDate||'').slice(0,10))
-      return 'Bakım görevi elle kapatılamaz: Periyodik Bakım Sözleşmeleri → ilgili kayıt → "Servis Hizmetini Tamamla" (imzalı Periyodik Bakım Raporu gerekir). Bakım tamamlanınca bu görev otomatik kapanır.';
+      return 'Bakım görevi elle kapatılamaz: Bakım Sözleşmeleri → ilgili kayıt → "Servis Hizmetini Tamamla" (imzalı Periyodik Bakım Raporu gerekir). Bakım tamamlanınca bu görev otomatik kapanır.';
   }
   if(!t || t.linkType!=='opportunity' || !t.linkId) return '';
   { const _m=/^is_programi_(.+)_(\d+)$/.exec(k);
@@ -14724,10 +14842,11 @@ function _renderInner() {
   const SERVICE_TABS = [
     {id:'services',   l:'🔧 Servis Talepleri'},
     {id:'servisicra', l:'🚀 Servis İcra'},
-    {id:'maintenance',l:'⚙️ Periyodik Bakım Sözleşmeleri'},
+    {id:'maintenance',l:'⚙️ Bakım Sözleşmeleri', bar:'⚙️ Sözleşmeler'},
   ];
   const isServiceTab = ['services','serviceopps','servisicra','maintenance'].includes(state.tab);
-  const serviceLabel = SERVICE_TABS.find(t=>t.id===state.tab)?.l || '🔧 Servis';
+  const _svcTab = SERVICE_TABS.find(t=>t.id===state.tab);
+  const serviceLabel = (_svcTab && (_svcTab.bar||_svcTab.l)) || '🔧 Servis';   // bar: üst menü taşmasın diye kısa ad
 
   const tabBar = h('div',{className:'tab-scroll',style:{background:'#c0daf0',borderBottom:'1px solid #a8c8e4',padding:window.innerWidth<=768?'0 6px':'0 24px',overflowX:'auto'}},
     h('div',{style:{maxWidth:'1400px',margin:'0 auto',display:'flex',gap:'2px',minWidth:'max-content'}},
@@ -15391,8 +15510,13 @@ function checkAllNotifications() {
     // GAP 1: Bakım sözleşmesi yenileme — bitimine 60 gün kala görev (dedupeKey'li), 30 gün kala bildirim; saat penceresi kaldırıldı
     if(m.mtEndDate){
       const endDiff = _diffDays(_toISO(m.mtEndDate));
-      if(endDiff===60){
-        autoCreateTask({ dedupeKey:'sozlesme_yenile_'+m.id, title:'\u{1F504} Bakım sözleşmesi yenileme teklifi hazırla — '+(cn||'')+' '+(m.jobName||''), dept:'teknik', context:'bakim', linkType:'maintenance', linkId:m.id, linkLabel:m.jobName||'', dueOffset:25, priority:'orta' });
+      // Telafili: 60. gün CRM açılmamışsa da görev oluşur; anahtar dönem bitiş tarihli → her yenileme dönemi için ayrı görev.
+      const _rk='sozlesme_yenile_'+m.id+'_'+String(_toISO(m.mtEndDate)).slice(0,10);
+      window._renewTried=window._renewTried||{};
+      if(endDiff<=60 && endDiff>=0 && (state.tasks||[]).length && !window._renewTried[_rk] && !maintPendingRenewal(m) && !maintOpenRenewal(m)
+        && !(state.tasks||[]).some(t=>t.dedupeKey==='sozlesme_yenile_'+m.id && _diffDays(String(t.createdAt||'').slice(0,10))>=-90)){   // eski anahtarla bu dönem için açılmış görev
+        window._renewTried[_rk]=1;
+        autoCreateTask({ id:_rk, dedupeKey:_rk, title:'\u{1F504} Bakım sözleşmesi yenileme teklifi hazırla — '+(cn||'')+' '+(m.jobName||''), desc:'Sözleşme bitişi: '+_toTR(m.mtEndDate)+'. Servis → Bakım Sözleşmeleri → ilgili satır → "Yenileme Teklifi".', dept:'teknik', context:'bakim', linkType:'maintenance', linkId:m.id, linkLabel:m.jobName||'', dueOffset:Math.max(1,Math.min(25,Math.floor(endDiff/2))), priority:'orta' }).catch(()=>{ delete window._renewTried[_rk]; });
       }
       if(endDiff<=30 && endDiff>=0){
         if(!_mSeen('maint_renew_'+m.id)) showNotification('maint_renew_'+m.id,'📋 Sözleşme '+endDiff+' Gün Sonra Bitiyor',(m.jobName||'Bakım')+' · '+cn+' · '+_toTR(m.mtEndDate),'warning','admin');
@@ -15406,9 +15530,11 @@ function checkAllNotifications() {
     if(!o.warrantyEndDate || !(o.execClosedAt || o.warrantyStartAt)) return;
     const wDiff = _diffDays(_toISO(o.warrantyEndDate));
     const cn = _custName(o.customerId);
-    if(wDiff===60 && now>=540 && now<=544){
+    const _gk='garanti_bitis_'+o.id; window._renewTried=window._renewTried||{};
+    if(wDiff<=60 && wDiff>=0 && (state.tasks||[]).length && !window._renewTried[_gk]){   // telafili (eskiden yalnız 60. gün 09:00–09:04)
+      window._renewTried[_gk]=1;
       const assignee = o.serviceContact || o.assignedTo || '';
-      autoCreateTask({ dedupeKey:'garanti_bitis_'+o.id, title:'\u{1F6E1}\u{FE0F} Bakım teklifi hazırlanmalı — '+(cn||'')+' garanti bitiyor', dept:'teknik', assignedTo:assignee||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'', dueOffset:30, priority:'orta' });
+      autoCreateTask({ id:_gk, dedupeKey:_gk, desc:'Garanti bitişi: '+_toTR(o.warrantyEndDate)+'. Servis → Servis Talepleri → "+ Yeni Bakım Teklifi".', title:'\u{1F6E1}\u{FE0F} Bakım teklifi hazırlanmalı — '+(cn||'')+' garanti bitiyor', dept:'teknik', assignedTo:assignee||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'', dueOffset:Math.max(1,Math.min(30,Math.floor(wDiff/2))), priority:'orta' }).catch(()=>{ delete window._renewTried[_gk]; });
     }
     if(wDiff===30 && now>=540 && now<=544){
       showNotification('warranty_end_'+o.id,'🛡️ Garanti 30 Gün Sonra Bitiyor',(o.title||'Proje')+' · '+cn+' · '+_toTR(o.warrantyEndDate),'warning','admin');
