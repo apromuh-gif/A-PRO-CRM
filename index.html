@@ -870,13 +870,12 @@ function servQuoteStatus(s){
   if(o && o.quotationId && !o.quotationDeleted){ const l=lab(o.quotationStatus)||['Teklif var','#0284c7']; return {t:l[0], c:l[1], note:'Fırsattan gelen teklif'}; }
   return null;
 }
-// Tablo hücresi: durum rozeti + not + ilk teklif düğmesi (Teklif Oluştur / Taslağı Aç / Teklif Programı) — sağa kaydırmaya gerek kalmaz.
+// Tablo hücresi: yalnız durum rozeti + not. Teklif düğmeleri TEK yerde: sağdaki İşlem sütunu (kullanıcı kararı 10 Aralık 2026).
 function servQuoteCell(s){
-  const q=servQuoteStatus(s), first=servTeklifBtns(s,'5px 9px')[0];
+  const q=servQuoteStatus(s);
   return h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-start',minWidth:'150px'}},
     q ? badge(q.t,q.c) : h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok'),
-    q ? h('div',{style:{fontSize:'10.5px',color:T3,lineHeight:'1.3'}},q.note) : h('span'),
-    first || h('span'));
+    q ? h('div',{style:{fontSize:'10.5px',color:T3,lineHeight:'1.3'}},q.note) : h('span'));
 }
 // Servis satırındaki teklif düğmeleri: bağlı talep varsa onun düğmeleri; fırsattan doğmuş servisse fırsatın teklifi; yoksa 'Teklif Oluştur'.
 function servTeklifBtns(s, pad){
@@ -7671,8 +7670,6 @@ function renderServices() {
   const svcViewBar = h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginBottom:'10px'}},
     ...[['tumu','📋 Tümü',_svcHit.length+_mtHit.length],['servis','🔧 Arıza / Servis',_svcHit.length],['bakim','🔁 Periyodik Bakım Teklifleri',_mtHit.length]].map(x=>
       btn(x[1]+' ('+x[2]+')',()=>{PMOD.svcView=x[0];render();},_svcView===x[0]?'#0e7490':'#e8eef7',_svcView===x[0]?'#fff':'#2a5080','7px 13px',{fontSize:'12px'})));
-  const mtChip=p=>h('span',{style:{display:'inline-block',background:'#fef3c7',color:'#b45309',borderRadius:'10px',padding:'2px 8px',fontSize:'10.5px',fontWeight:'800',whiteSpace:'nowrap'}},p.maintenanceId?'🔄 Bakım yenileme':'🔁 Periyodik bakım');
-  const mtScopeLine=p=>{ const t=mtScopeText(p.mtScope); return t ? h('div',{style:{fontSize:'10.5px',color:T3,fontWeight:'500',marginTop:'3px',lineHeight:'1.35'}},t) : h('span'); };
   const mtAmount=p=>{ const o=mtPropOpp(p); return Number(o&&o.value)||Number(p.amount)||0; };
   const svcFilterBox=h('div',{style:{background:'#edf5fc',border:'1px solid #b0c8e0',borderRadius:'12px',padding:'12px 14px',marginBottom:'14px'}},
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#1e3a5f',textTransform:'uppercase',letterSpacing:'.05em',marginBottom:'10px'}},'🔍 Filtreler'),
@@ -7748,17 +7745,17 @@ function renderServices() {
   });
   mtFiltered.forEach((p,k)=>{
     const c=custById(p.customerId), st=mtPropStatus(p), _tq=p.quotationId&&!p.quotationDeleted ? (TP_STATUS_LABEL[p.quotationStatus]||['Teklif var','#0284c7']) : null;
-    const td=(v,x)=>h('td',{style:Object.assign({padding:'10px 11px',fontSize:'12px',color:T2},x||{})},v), tb=propTeklifBtns(p,'5px 9px');
+    const td=(v,x)=>h('td',{style:Object.assign({padding:'10px 11px',fontSize:'12px',color:T2},x||{})},v);
     tbody.appendChild(h('tr',{className:'rh',style:{background:(svcFiltered.length+k)%2===0?'#edf5fc':'#dde8f6'}},
-      td(h('div',{},h('div',{style:{marginBottom:'4px'}},p.title||'-'),mtChip(p),mtScopeLine(p)),{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
+      td(p.title||'-',{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
       td(c?.firmName||'-',{fontSize:'13px',color:T3,whiteSpace:'nowrap'}),
       td(p.preparedBy||''), td('-',{color:T4}),
       td(eur(mtAmount(p)),{fontSize:'13px',fontWeight:'700',color:'#06b6d4'}),
       td(badge(st,PS[st]||T3)),
-      td(h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-start',minWidth:'150px'}}, _tq?badge(_tq[0],_tq[1]):h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok'), tb[0]||h('span'))),
+      td(_tq?badge(_tq[0],_tq[1]):h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok')),
       td(p.createdAt||'',{fontSize:'11px',color:T3}), td(p.validUntil||'',{fontSize:'11px',color:T3}), td('-',{fontSize:'11px',color:T4}),
       td(p._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},p._editedBy),h('br'),h('span',{style:{color:T4}},p._editedAt||'')):h('span',{style:{color:T4}},'—'),{fontSize:'11px',whiteSpace:'nowrap'}),
-      td(h('div',{style:{display:'flex',gap:'5px',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'proposal',item:p}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),mtPropNextBtn(p,'6px 10px'),...propTeklifBtns(p,'6px 10px').slice(1),
+      td(h('div',{style:{display:'flex',gap:'5px',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'proposal',item:p}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),mtPropNextBtn(p,'6px 10px'),...propTeklifBtns(p,'6px 10px'),
         btn('Sil',()=>delItem('proposals',p.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
     ));
   });
@@ -7840,7 +7837,7 @@ function renderServices() {
         const c2=custById(p.customerId), st=mtPropStatus(p);
         return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
           h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},p.title||''),
-          h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, mtChip(p), mtScopeLine(p), badge(st,PS[st]||T3),
+          h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, badge(st,PS[st]||T3),
             c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
             p.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+p.preparedBy):h('span')),
           h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
