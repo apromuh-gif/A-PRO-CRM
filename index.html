@@ -857,26 +857,14 @@ function servToProposal(s, autoQuote){
   setState({ modal:{ type:'proposal', item:null, prefill:{ title:s.jobName||'', customerId:s.customerId||'', preparedBy:s.preparedBy||'',
     salesRep:s.assignedTo||'', salesType:'servis', validUntil:s.validUntil||'', notes:s.notes||'', serviceId:s.id, autoQuote:!!autoQuote } } });
 }
-// Servis satırında bağlı teklifin DURUMU (Servis Talepleri'nde "Teklif" sütunu): {t,c,note} ya da null (teklif/talep yok).
-function servQuoteStatus(s){
-  const p=servLinkedProposal(s);
-  const o=s.opportunityId ? (state.opportunities||[]).find(function(x){ return x.id===s.opportunityId; }) : null;
-  const lab=function(code){ return (code && TP_STATUS_LABEL[code]) || null; };
-  if(p){
-    const sg=p.validUntil?(' · Son gönderim: '+_toTR(p.validUntil)):'';
-    if(p.quotationId && !p.quotationDeleted){ const l=lab(p.quotationStatus)||['Teklif var','#0284c7']; return {t:l[0], c:l[1], note:'Teklif Talebi: '+(p.status||'-')+sg}; }
-    return {t:'Talep açıldı · teklif yok', c:'#b45309', note:"Teklif Programı'nda teklif oluşturulmadı"+sg};
-  }
-  if(o && o.quotationId && !o.quotationDeleted){ const l=lab(o.quotationStatus)||['Teklif var','#0284c7']; return {t:l[0], c:l[1], note:'Fırsattan gelen teklif'}; }
-  return null;
+// Servis Talepleri "Ref." sütunu — Fırsatlar ile AYNI yapı (kullanıcı kararı 10 Aralık 2026): yalnız teklif referansı; durum Durum sütununda, düğmeler İşlem'de.
+// Kaynak: bağlı fırsatın REF.'i; fırsat henüz doğmadıysa (hazırlanmış, gönderilmemiş) talebe eşitlenen numara; yoksa servis kaydına elle girilen ref.
+function _quoteRefOf(p, o){ return (o&&o.tenderRef) || (p&&!p.quotationDeleted&&p.quotationRef) || ''; }
+function servRef(s){
+  const p=servLinkedProposal(s), oid=s.opportunityId||(p&&p.opportunityId), o=oid?(state.opportunities||[]).find(function(x){ return x.id===oid; }):null;
+  return _quoteRefOf(p,o) || s.tenderRef || '';
 }
-// Tablo hücresi: yalnız durum rozeti + not. Teklif düğmeleri TEK yerde: sağdaki İşlem sütunu (kullanıcı kararı 10 Aralık 2026).
-function servQuoteCell(s){
-  const q=servQuoteStatus(s);
-  return h('div',{style:{display:'flex',flexDirection:'column',gap:'4px',alignItems:'flex-start',minWidth:'150px'}},
-    q ? badge(q.t,q.c) : h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok'),
-    q ? h('div',{style:{fontSize:'10.5px',color:T3,lineHeight:'1.3'}},q.note) : h('span'));
-}
+function refCell(ref){ return h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3,minWidth:'140px',maxWidth:'200px',wordBreak:'break-all',whiteSpace:'normal'}},(ref&&ref.startsWith('http'))?h('a',{href:ref,target:'_blank',style:{color:'#2563eb',textDecoration:'none',fontWeight:'600'}},'📎 Aç'):ref||''); }
 // Servis satırındaki teklif düğmeleri: bağlı talep varsa onun düğmeleri; fırsattan doğmuş servisse fırsatın teklifi; yoksa 'Teklif Oluştur'.
 function servTeklifBtns(s, pad){
   const p = servLinkedProposal(s);
@@ -7724,7 +7712,7 @@ function renderServices() {
     ));
   });
 
-  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Tutar (€)","Durum","Teklif","Talep Tarihi","Son Gönderim Tarihi","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
+  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Tutar (€)","Durum","Ref.","Talep Tarihi","Son Gönderim Tarihi","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
   const tbody=h('tbody',{});
   svcFiltered.forEach((s,i)=>{
     const c=custById(s.customerId);
@@ -7735,7 +7723,7 @@ function renderServices() {
       h('td',{style:{padding:'10px 11px',fontSize:'12px',color:T2}},s.serviceContact||''),
       h('td',{style:{padding:'10px 11px',fontSize:'13px',fontWeight:'700',color:'#06b6d4'}},eur(s.amount)),
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},badge(s.status,PS[s.status]||T3)),
-      h('td',{style:{padding:'10px 11px',fontSize:'12px'}},servQuoteCell(s)),
+      refCell(servRef(s)),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},s.createdAt||''),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},s.validUntil||''),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:s.appointmentDate?'#06b6d4':T4,fontWeight:s.appointmentDate?'600':'400'}},s.appointmentDate||'-'),
@@ -7744,7 +7732,7 @@ function renderServices() {
     ));
   });
   mtFiltered.forEach((p,k)=>{
-    const c=custById(p.customerId), st=mtPropStatus(p), _tq=p.quotationId&&!p.quotationDeleted ? (TP_STATUS_LABEL[p.quotationStatus]||['Teklif var','#0284c7']) : null;
+    const c=custById(p.customerId), st=mtPropStatus(p);
     const td=(v,x)=>h('td',{style:Object.assign({padding:'10px 11px',fontSize:'12px',color:T2},x||{})},v);
     tbody.appendChild(h('tr',{className:'rh',style:{background:(svcFiltered.length+k)%2===0?'#edf5fc':'#dde8f6'}},
       td(p.title||'-',{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
@@ -7752,7 +7740,7 @@ function renderServices() {
       td(p.preparedBy||''), td('-',{color:T4}),
       td(eur(mtAmount(p)),{fontSize:'13px',fontWeight:'700',color:'#06b6d4'}),
       td(badge(st,PS[st]||T3)),
-      td(_tq?badge(_tq[0],_tq[1]):h('span',{style:{fontSize:'11px',color:T4,fontWeight:'600'}},'Teklif yok')),
+      refCell(_quoteRefOf(p,mtPropOpp(p))),
       td(p.createdAt||'',{fontSize:'11px',color:T3}), td(p.validUntil||'',{fontSize:'11px',color:T3}), td('-',{fontSize:'11px',color:T4}),
       td(p._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},p._editedBy),h('br'),h('span',{style:{color:T4}},p._editedAt||'')):h('span',{style:{color:T4}},'—'),{fontSize:'11px',whiteSpace:'nowrap'}),
       td(h('div',{style:{display:'flex',gap:'5px',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'proposal',item:p}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),mtPropNextBtn(p,'6px 10px'),...propTeklifBtns(p,'6px 10px'),
@@ -7822,7 +7810,7 @@ function renderServices() {
           h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},s.jobName||''),
           h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}},
             s.status?badge(s.status,'#0891b2'):h('span'),
-            (function(){ const q=servQuoteStatus(s); return q ? badge('📄 Teklif: '+q.t,q.c) : h('span'); })(),
+            servRef(s)&&!servRef(s).startsWith('http')?h('span',{style:{background:'#f1f5f9',color:'#334155',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'700'}},'Ref. '+servRef(s)):h('span'),
             c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
             s.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+s.preparedBy):h('span')
           ),
@@ -7838,6 +7826,7 @@ function renderServices() {
         return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
           h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'6px'}},p.title||''),
           h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}}, badge(st,PS[st]||T3),
+            _quoteRefOf(p,mtPropOpp(p))?h('span',{style:{background:'#f1f5f9',color:'#334155',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'700'}},'Ref. '+_quoteRefOf(p,mtPropOpp(p))):h('span'),
             c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
             p.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+p.preparedBy):h('span')),
           h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}},
@@ -7846,7 +7835,7 @@ function renderServices() {
             btn('🗑️',()=>delItem('proposals',p.id),'#fef2f2','#dc2626','7px 12px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'})));
       })) : [h('div',{style:{padding:'32px',textAlign:'center',color:T4,background:G2,borderRadius:'12px'}},'Filtre sonucu yok.')]
     ) :
-    makeScrollTable(thead, tbody, [160,150,120,130,110,110,190,110,110,110,130,110], !(svcFiltered.length+mtFiltered.length), _svcView==='bakim'?'Henüz bakım teklifi yok. "+ Yeni Bakım Teklifi" ile başlayın.':'Henüz kayıt yok.')
+    makeScrollTable(thead, tbody, [160,150,120,130,110,110,150,110,110,110,130,110], !(svcFiltered.length+mtFiltered.length), _svcView==='bakim'?'Henüz bakım teklifi yok. "+ Yeni Bakım Teklifi" ile başlayın.':'Henüz kayıt yok.')
   );
 }
 // Servis Talepleri satırından Servis İcra sayfasına (ilgili sekme) geçiş; yalnız icraya alınmış / alınmayı bekleyen / kapanmış kayıtlarda.
@@ -16335,6 +16324,15 @@ async function syncQuotationRefs() {
           updatedProps = updatedProps.map(x => x.id === p.id ? pa : x);
           changed = true;
           p.amount = total;
+        }
+        // Teklif referansı talebe de yazılır: fırsat teklif GÖNDERİLİNCE doğar, hazırlanmış teklifin numarası o zamana kadar yalnız burada görünür.
+        if (ref != null && ref !== p.quotationRef) {
+          const cur = updatedProps.find(x => x.id === p.id) || p;
+          const pr = { ...cur, quotationRef: ref };
+          await saveDoc('proposals', p.id, pr);
+          updatedProps = updatedProps.map(x => x.id === p.id ? pr : x);
+          changed = true;
+          p.quotationRef = ref;
         }
         // ESKİ AKIŞ kayıtları (fırsattan açılan): CRM'deki durum alanı hiç güncellenmemişti ('Hazırlanıyor' kalmış). Durum artık Teklif Programı'ndaki
         // gerçek duruma uyar (SENT→Gönderildi, APPROVED→Onaylandı, REJECTED→Reddedildi); geri gitmez, Revize'ye dokunmaz. Fırsat oluşturulmaz (zaten var).
