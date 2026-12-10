@@ -10835,7 +10835,7 @@ function printPersonelReport(person, period, isAdmin){
         const m = String((o && o.method) || 'GET').toUpperCase();
         // Deneme modunda yalnız teklif akışının gerektirdiği Teklif Programı uçlarına (demo kurumuna) yazılabilir.
         const _okTP = (function(){ try{ const us=String(typeof u==='string'?u:(u&&u.url)||''); if(typeof TEKLIF_APP_URL==='undefined' || us.indexOf(TEKLIF_APP_URL)!==0) return false;
-          return ['/api/v1/crm/auth','/api/v1/crm/open-quotation','/api/v1/crm/convert-quotation','/api/v1/crm/approve-quotation'].some(function(e){ return us.indexOf(TEKLIF_APP_URL+e)===0; }); }catch(e){ return false; } })();
+          return ['/api/v1/crm/auth','/api/v1/crm/open-quotation','/api/v1/crm/convert-quotation','/api/v1/crm/approve-quotation','/api/v1/crm/maintenance-scope'].some(function(e){ return us.indexOf(TEKLIF_APP_URL+e)===0; }); }catch(e){ return false; } })();
         if(on() && m!=='GET' && m!=='HEAD' && !_okTP){
           console.warn('[DENEME] dış yazma isteği engellendi: '+m+' '+u);
           return Promise.resolve(new Response(JSON.stringify({ error:{ message:'Deneme modu açık: Teklif Programı\'na yazma kapalı.' } }), { status:503, headers:{'Content-Type':'application/json'} }));
