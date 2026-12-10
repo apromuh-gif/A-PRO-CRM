@@ -909,20 +909,22 @@ function mtPropList(){   // yıl merceği Teklif Talepleri ile aynı: yılın ta
   const fy=activeFiscalYear();
   return (state.proposals||[]).filter(function(p){ if(!mtPropIs(p)) return false; const y=recFY(p); return y===fy || (y<fy && (p.status==='Hazırlanıyor'||p.status==='Revize')); });
 }
-function mtPropContract(p){
-  const o=mtPropOpp(p), M=state.maintenances||[];
-  return (o && (M.find(function(m){ return m.id==='mt_'+o.id; }) || M.find(function(m){ return m.mtTermOppId===o.id || (m.mtRenewal && m.mtRenewal.oppId===o.id) || (m.mtTerms||[]).some(function(t){ return t.oppId===o.id; }); }))) || null;
-}
-// Sıradaki adım: gönderildiyse fırsat (Kazanıldı/Kaçtı kararı), kazanıldıysa sözleşme.
+function _mtOppApplied(m, oppId){ return !!((m.mtRenewal&&m.mtRenewal.oppId===oppId) || m.mtTermOppId===oppId || (m.mtTerms||[]).some(function(t){ return t.oppId===oppId; })); }
+function mtPropContracts(p){ const o=mtPropOpp(p); return o ? (state.maintenances||[]).filter(function(m){ return m.opportunityId===o.id || _mtOppApplied(m,o.id); }) : []; }
+// Sıradaki adım: gönderildiyse fırsat (Kazanıldı/Kaçtı kararı), kazanıldıysa sözleşme(ler).
 function mtPropNextBtn(p, pad){
-  const o=mtPropOpp(p), m=mtPropStatus(p)==='Kazanıldı' ? mtPropContract(p) : null;
-  if(m) return btn('📑 Sözleşmeyi Aç',function(){ setState({modal:{type:'maintenance',item:m}}); },'#f0fdf4','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'});
+  const o=mtPropOpp(p), M=mtPropStatus(p)==='Kazanıldı' ? mtPropContracts(p) : [];
+  if(M.length) return btn(M.length>1?('📑 Sözleşmeler ('+M.length+')'):'📑 Sözleşmeyi Aç',function(){
+    if(M.length===1){ setState({modal:{type:'maintenance',item:M[0]}}); return; }
+    state.maintFilters={job:'',cust:'',ids:M.map(function(m){ return m.id; }),idsLabel:p.title||''}; PMOD.maintTab='tumu'; setState({tab:'maintenance'});
+  },'#f0fdf4','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'});
   if(o) return btn('🎯 Fırsatı Aç',function(){ setState({modal:{type:'opportunity',item:o}}); },'#fff7ed','#c2410c',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #fdba74',borderRadius:'7px'});
   return h('span');
 }
 // ═══ BAKIM TEKLİFİ REVİZYONU — YALNIZ bakım teklifleri CRM'den revize edilir (kullanıcı kararı 10 Aralık 2026); diğer türler Teklif Programı'ndan. ═══
 const MT_REV_REASONS = [{v:'',l:'Neden seçin…'},{v:'MUSTERI_TALEBI',l:'Müşteri talebi (kapsam / miktar / sistem değişikliği)'},{v:'FIYAT',l:'Fiyat / kur güncellemesi'},{v:'IC_HATA',l:'İç hata (eksik kalem / yanlış hesap / gözden kaçan)'},{v:'DIGER',l:'Diğer (açıklama zorunlu)'}];
-function mtScopePayload(scope){ return mtScopeClean(scope).map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq] }; }); }
+function mtScopePayload(scope){ return mtScopeClean(scope).map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq], ...(s.lid?{locId:s.lid, location:mtLocName(s)}:{}), ...(s.qty?{qty:s.qty}:{}) }; }); }
+function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.added&&d.added.length)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
 // Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
 async function mtPushScope(p, scope, revise){
   if(!_sbxQuoteOk(p.quotationId)) throw new Error('Deneme modunda bu teklife yazılamaz.');
@@ -954,7 +956,7 @@ function buildMtReviseModal(propId){
       const np={ ...cur, mtScope:scope, quotationStatus:'DRAFT', ...stamp() };
       await saveDoc('proposals', np.id, np);
       setState({ proposals:(state.proposals||[]).map(function(x){ return x.id===np.id?np:x; }), modal:null });
-      showToast('✅ '+(d.mode==='revised'?('Revizyon #'+(Number(d.revisionNumber)-1)+' açıldı'):'Taslak güncellendi')+(d.added&&d.added.length?(' — fiyat girilecek: '+d.added.join(', ')):'')+'. "Taslağı Aç" ile fiyatları tamamlayıp gönderin.','#16a34a');
+      showToast('✅ '+(d.mode==='revised'?('Revizyon #'+(Number(d.revisionNumber)-1)+' açıldı'):'Taslak güncellendi')+'.'+mtPushNote(d)+' "Taslağı Aç" ile fiyatları tamamlayıp gönderin.','#16a34a');
     }catch(e){ busy=false; showToast('⚠ Revizyon oluşturulamadı: '+((e&&e.message)||e),'#dc2626'); }
   };
   return modal('Bakım Teklifini Revize Et', h('div',{},
@@ -964,10 +966,11 @@ function buildMtReviseModal(propId){
       btn('Revizyonu Oluştur',save,'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',close,'#21262d','#8b949e','11px 20px',{fontSize:'14px'}))), close, '680px');
 }
+function mtContractLid(m){ return m.mtLocId || ('m'+m.id); }
 function newMaintQuote(prefill){ setState({ modal:{ type:'proposal', item:null, prefill:Object.assign({ salesType:'bakim', maintQuote:true }, prefill||{}) } }); }
 // Sözleşmenin sonuçlanmamış yenileme talebi (varsa ikinci yenileme teklifi açılmaz).
 function maintOpenRenewal(m){
-  return (state.proposals||[]).find(function(p){ return p.maintenanceId===m.id && ['Kazanıldı','Kaçtı','Reddedildi'].indexOf(mtPropStatus(p))<0; }) || null;
+  return (state.proposals||[]).find(function(p){ return (p.maintenanceId===m.id || (p.maintenanceIds||[]).indexOf(m.id)>=0) && ['Kazanıldı','Kaçtı','Reddedildi'].indexOf(mtPropStatus(p))<0; }) || null;
 }
 function maintRenewQuoteBtn(m, pad, extra){
   if(!m || !m.id || !m.customerId) return h('span');
@@ -975,8 +978,12 @@ function maintRenewQuoteBtn(m, pad, extra){
   if(maintPendingRenewal(m)) return btn('🔄 Programı Yenile (kazanıldı)',function(){ maintRenewProgram(m); },'linear-gradient(135deg,#0ea5e9,#0369a1)','#fff',pad,st);
   const p=maintOpenRenewal(m);
   if(p) return btn('🔄 Yenileme: '+mtPropStatus(p),function(){ setState({modal:{type:'proposal',item:p}}); },'#fffbeb','#b45309',pad,Object.assign({border:'1px solid #fcd34d'},st));
-  return btn('🔄 Yenileme Teklifi',function(){
-    newMaintQuote({ title:(m.jobName||'Bakım')+' — bakım sözleşmesi yenileme'+(m.mtEndDate?(' ('+String(m.mtEndDate).slice(0,4)+')'):''), customerId:m.customerId, salesRep:m.assignedTo||'', preparedBy:m.serviceContact||'', maintenanceId:m.id, mtScope:mtScopeClean(m.mtSystems), dupReason:'Bakım sözleşmesi yenilemesi' });
+  // Aynı tekliften doğan lokasyon sözleşmeleri tek yenileme teklifinde toplanır (istenmeyen lokasyon formdan silinir)
+  const grp = m.mtGroupId ? (state.maintenances||[]).filter(function(x){ return x.mtGroupId===m.mtGroupId && x.customerId===m.customerId && !maintPendingRenewal(x) && !maintOpenRenewal(x); }) : [m];
+  return btn('🔄 Yenileme Teklifi'+(grp.length>1?(' ('+grp.length+' lokasyon)'):''),function(){
+    newMaintQuote({ title:((grp.length>1&&m.mtGroupTitle)||m.jobName||'Bakım')+' — bakım sözleşmesi yenileme'+(m.mtEndDate?(' ('+String(m.mtEndDate).slice(0,4)+')'):''), customerId:m.customerId, salesRep:m.assignedTo||'', preparedBy:m.serviceContact||'',
+      maintenanceId:m.id, maintenanceIds:grp.map(function(x){ return x.id; }), dupReason:'Bakım sözleşmesi yenilemesi',
+      mtScope:[].concat(...grp.map(function(x){ const S=mtScopeClean(x.mtSystems); return (S.length?S:[{sysKey:'',subType:'',freq:'',auto:true}]).map(function(y){ return Object.assign({},y,{ lid:mtContractLid(x), il:x.mtIl||'', site:x.mtSite||'' }); }); })) });
   },'#e0f2fe','#0369a1',pad,Object.assign({border:'1px solid #7dd3fc'},st));
 }
 // Teklif Talebi satırı: teklif yoksa Oluştur/Kopyala/Bağla, varsa Taslağı Aç/Format.
@@ -2630,43 +2637,73 @@ async function createServiceFromOpp(o){
   if(created){ await servStart(rec); showToast('\u{1F527} Servis kaydı açıldı ve servis icrası başlatıldı.','#0891b2'); }
 }
 // Periyodik Bakım: sistem/periyot bilgisi fırsatta olmadığı için taslak bakım kaydı + "bakım kaydını tamamla" görevi açılır.
-// YENİLEME teklifiyse (maintenanceId) ikinci sözleşme AÇILMAZ: kazanılan dönem mevcut sözleşmeye işlenir; tarihler "Programı Yenile" ile onaylanır
+// LOKASYON BAŞINA AYRI SÖZLEŞME: her ilin takvimi, teknisyeni, raporu, imzası ve faturası ayrıdır (aynı gün vade tek ziyaret sayıldığı için tek kayıtta tutulamaz).
+// YENİLEME teklifiyse (maintenanceIds) mevcut lokasyon sözleşmesine işlenir, yalnız yeni lokasyon için kayıt açılır; tarihler "Programı Yenile" ile onaylanır
 // (dönem bitmeden kazanılırsa kalan ziyaretler silinmesin).
-async function applyMaintRenewalWon(o){
-  const pr=(state.proposals||[]).find(function(p){ return p.maintenanceId && (p.id===o.proposalId || p.opportunityId===o.id); });
-  const mid=o.maintenanceId || (pr&&pr.maintenanceId); if(!mid) return false;
-  const m=(state.maintenances||[]).find(function(x){ return x.id===mid; }); if(!m) return false;   // sözleşme silinmiş → yeni taslak
-  if((m.mtRenewal&&m.mtRenewal.oppId===o.id) || m.mtTermOppId===o.id || (m.mtTerms||[]).some(function(t){ return t.oppId===o.id; })) return true;
-  if(maintPendingRenewal(m)) return false;
-  const wonAt=String(o.wonAt||today()).slice(0,10);
-  const patch={ mtRenewal:{ oppId:o.id, amount:Number(o.value)||0, assignedTo:o.assignedTo||m.assignedTo||'', wonAt:wonAt, year:Number(wonAt.slice(0,4)), scope:mtScopeClean(pr ? pr.mtScope : []) }, ...stamp() };
-  await db.collection('maintenances').doc(String(m.id)).set(patch, { merge:true });
-  setState({ maintenances:(state.maintenances||[]).map(function(x){ return x.id===m.id ? {...x, ...patch} : x; }) });
-  await autoCreateTask({ dedupeKey:'bakim_yenilendi_'+o.id, title:'\u{1F504} Bakım programını yenile — '+_wonLbl(o),
-    desc:'Yenileme teklifi kazanıldı. Servis → Bakım Sözleşmeleri → ilgili sözleşme → "Programı Yenile" ile yeni dönem tarihlerini girin, ardından ₺ tutarını güncelleyin.',
-    dept:'teknik', assignedTo:m.serviceContact||undefined, context:'bakim', linkType:'maintenance', linkId:m.id, linkLabel:m.jobName||'', dueOffset:7, priority:'yuksek' });
-  showToast('\u{1F504} Yenileme kazanıldı — mevcut sözleşmeye işlendi; "Programı Yenile" ile yeni dönemi başlatın.','#0369a1');
-  return true;
+// Teklif tutarını lokasyonlara böler: Teklif Programı'ndaki lokasyon toplamları oranında, kuruşu kuruşuna (toplam = fırsat değeri, ciro bir kez sayılır).
+async function mtLocShares(o, pr, locs){
+  const val=Math.round((Number(o.value)||0)*100);
+  if(locs.length<2) return { a:[val/100], ok:true };
+  let T=null;
+  try{
+    const qid=(pr&&pr.quotationId)||o.quotationId;
+    if(qid && _sbxQuoteOk(qid)){
+      const res=await fetch(TEKLIF_MTSCOPE_URL+'?quotationId='+encodeURIComponent(qid),{ headers:{'x-crm-key':TEKLIF_API_KEY} }), b=await res.json().catch(function(){ return null; });
+      if(res.ok && b && b.data) T=locs.map(function(g){ const x=(b.data.locations||[]).find(function(y){ return y.locId===g.lid; }); return x?Number(x.total)||0:0; });
+    }
+  }catch(e){}
+  const sum=T?T.reduce(function(a,b){ return a+b; },0):0;
+  if(!(sum>0)) return { a:locs.map(function(g,i){ return i?0:val/100; }), ok:!val };   // bölünemedi: toplam ilk lokasyonda kalır, kullanıcı uyarılır
+  let left=val; const a=T.map(function(t,i){ const c=i===T.length-1?left:Math.round(val*t/sum); left-=c; return c/100; });
+  return { a:a, ok:true };
 }
 async function createMaintFromOpp(o){
-  const id='mt_'+o.id;
-  if((state.maintenances||[]).some(function(x){ return x.id===id; })) return;
-  if(await applyMaintRenewalWon(o)) return;
-  const scope=mtScopeOfOpp(o);
-  const owner=leastBusyInDept('teknik');
-  const rec={ id:id, jobName:o.title||'Bakım', customerId:o.customerId||'', serviceContact:owner, assignedTo:o.assignedTo||'', amount:Number(o.value)||0,
-    status:'Hizmet Henüz Verilmedi', notes:scope.length ? 'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemler ve periyotlar tekliften geldi; sözleşme tarihlerini onaylayın.' : 'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemleri, periyodu ve sözleşme tarihlerini girin.',
-    ...(scope.length ? { mtSystems:mtScopeToSystems(scope,''), mtNeedDates:true } : {}),
-    mtPeriod:'', mtPeriodDays:'', mtNextDue:'', createdAt:today(), opportunityId:o.id, source:'opportunity', ...stamp() };
-  const created=await _createIfAbsent('maintenances', id, rec);
-  if(!(state.maintenances||[]).some(function(x){ return x.id===id; })) setState({ maintenances:[...(state.maintenances||[]), rec] });
-  if(created){
-    await autoCreateTask({ dedupeKey:'bakim_taslak_'+o.id, title:(scope.length?'\u{1F501} Bakım sözleşmesinin tarihlerini onayla — ':'\u{1F501} Bakım kaydını tamamla (sistem, periyot, sözleşme tarihleri) — ')+_wonLbl(o),
-      desc:'Bakım teklifi kazanıldı; taslak bakım kaydı açıldı. Servis → Bakım Sözleşmeleri\'nden kaydı açıp sistem, periyot ve sözleşme başlangıç/bitiş tarihlerini girin.',
-      dept:'teknik', assignedTo:owner||undefined, context:'bakim', linkType:'maintenance', linkId:id, linkLabel:o.title||'', dueOffset:7, priority:'yuksek' });
-    showToast('\u{1F501} Taslak bakım kaydı açıldı; tamamlama görevi Teknik Servis\'e atandı.','#b45309');
+  const pr=(state.proposals||[]).find(function(p){ return p.id===o.proposalId || p.opportunityId===o.id; });
+  const scope=mtScopeOfOpp(o), L=mtScopeLocs(scope), locs=L.length?L:[{lid:'',il:'',site:'',rows:[]}], multi=locs.length>1;
+  const mid=o.maintenanceId||(pr&&pr.maintenanceId), ids=(pr&&pr.maintenanceIds&&pr.maintenanceIds.length)?pr.maintenanceIds:(mid?[mid]:[]);
+  const byId=function(id){ return (state.maintenances||[]).find(function(x){ return x.id===id; }); };
+  if(!multi && !ids.length && byId('mt_'+o.id)) return;
+  const sh=await mtLocShares(o, pr, locs), owner=leastBusyInDept('teknik'), wonAt=String(o.wonAt||today()).slice(0,10);
+  const group=multi ? (ids.map(byId).filter(Boolean).map(function(m){ return m.mtGroupId; }).find(Boolean) || o.id) : '';
+  const splitNote=sh.ok?'':' ⚠ Teklif tutarı lokasyonlara bölünemedi; toplam ilk lokasyona yazıldı, elle dağıtın.';
+  const made=[], renewed=[];
+  for(let i=0;i<locs.length;i++){
+    const g=locs[i], name=mtLocName(g);
+    const m=(ids.length===1 && !multi) ? byId(ids[0]) : ids.map(byId).find(function(x){ return x && mtContractLid(x)===g.lid; });
+    if(m && _mtOppApplied(m,o.id)) continue;
+    if(m && !maintPendingRenewal(m)){
+      const patch={ mtRenewal:{ oppId:o.id, amount:sh.a[i], assignedTo:o.assignedTo||m.assignedTo||'', wonAt:wonAt, year:Number(wonAt.slice(0,4)), scope:g.rows },
+        ...(g.il?{ mtIl:g.il, mtSite:g.site, mtLocId:mtContractLid(m) }:{}), ...(group?{ mtGroupId:group, mtGroupTitle:m.mtGroupTitle||o.title||'' }:{}), ...stamp() };
+      await db.collection('maintenances').doc(String(m.id)).set(patch, { merge:true });
+      setState({ maintenances:(state.maintenances||[]).map(function(x){ return x.id===m.id ? {...x, ...patch} : x; }) });
+      renewed.push(m); continue;
+    }
+    const id='mt_'+o.id+(multi?('_'+g.lid):'');
+    if(byId(id)) continue;
+    const rec={ id:id, jobName:(o.title||'Bakım')+(multi&&name?(' — '+name):''), customerId:o.customerId||'', serviceContact:owner, assignedTo:o.assignedTo||'', amount:sh.a[i],
+      status:'Hizmet Henüz Verilmedi', notes:(g.rows.length ? 'Kazanılan bakım teklifinden otomatik taslak açıldı. Lokasyon, sistem, adet ve periyotlar tekliften geldi; sözleşme tarihlerini onaylayın.' : 'Kazanılan bakım teklifinden otomatik taslak açıldı. Sistemleri, periyodu ve sözleşme tarihlerini girin.')+splitNote,
+      ...(g.rows.length ? { mtSystems:mtScopeToSystems(g.rows,''), mtNeedDates:true } : {}), ...(g.lid?{ mtLocId:g.lid, mtIl:g.il, mtSite:g.site }:{}), ...(group?{ mtGroupId:group, mtGroupTitle:o.title||'' }:{}),
+      mtPeriod:'', mtPeriodDays:'', mtNextDue:'', createdAt:today(), opportunityId:o.id, source:'opportunity', ...stamp() };
+    const created=await _createIfAbsent('maintenances', id, rec);
+    if(!byId(id)) setState({ maintenances:[...(state.maintenances||[]), rec] });
+    if(created) made.push(rec);
+  }
+  const nTxt=function(a){ return a.length>1?(' ('+a.length+' lokasyon)'):''; };
+  if(renewed.length){
+    await autoCreateTask({ dedupeKey:'bakim_yenilendi_'+o.id, title:'\u{1F504} Bakım programını yenile'+nTxt(renewed)+' — '+_wonLbl(o),
+      desc:'Yenileme teklifi kazanıldı. Servis → Bakım Sözleşmeleri → '+(renewed.length>1?'her lokasyon için':'ilgili sözleşme →')+' "Programı Yenile" ile yeni dönem tarihlerini girin, ardından ₺ tutarını güncelleyin.'+splitNote,
+      dept:'teknik', assignedTo:renewed[0].serviceContact||undefined, context:'bakim', linkType:'maintenance', linkId:renewed[0].id, linkLabel:renewed[0].jobName||'', dueOffset:7, priority:'yuksek' });
+    showToast('\u{1F504} Yenileme kazanıldı'+nTxt(renewed)+' — mevcut sözleşmeye işlendi; "Programı Yenile" ile yeni dönemi başlatın.'+splitNote, sh.ok?'#0369a1':'#d97706');
+  }
+  if(made.length){
+    await autoCreateTask({ dedupeKey:'bakim_taslak_'+o.id, title:(scope.length?('\u{1F501} Bakım sözleşmesinin tarihlerini onayla'+nTxt(made)+' — '):'\u{1F501} Bakım kaydını tamamla (sistem, periyot, sözleşme tarihleri) — ')+_wonLbl(o),
+      desc:'Bakım teklifi kazanıldı; '+(made.length>1?(made.length+' lokasyon için ayrı taslak sözleşme açıldı ('+made.map(mtContractLoc).join(', ')+')'):'taslak bakım kaydı açıldı')+'. Servis → Bakım Sözleşmeleri\'nden '+(made.length>1?'her kaydı':'kaydı')+' açıp '+(scope.length?'sözleşme başlangıç/bitiş tarihlerini onaylayın.':'sistem, periyot ve sözleşme başlangıç/bitiş tarihlerini girin.')+splitNote,
+      dept:'teknik', assignedTo:owner||undefined, context:'bakim', linkType:'maintenance', linkId:made[0].id, linkLabel:o.title||'', dueOffset:7, priority:'yuksek' });
+    showToast('\u{1F501} '+(made.length>1?(made.length+' lokasyon için ayrı taslak sözleşme açıldı'):'Taslak bakım kaydı açıldı')+'; görev Teknik Servis\'e atandı.'+splitNote, '#b45309');
   }
 }
+function mtContractLoc(m){ return mtLocName({il:m.mtIl, site:m.mtSite}); }
+function mtContractLocTag(m){ const n=mtContractLoc(m); return n ? h('div',{style:{fontSize:'11px',fontWeight:'700',color:'#0369a1',marginTop:'2px'}},'📍 '+n) : h('span'); }
 function _wonLbl(o){ const cn=_custName(o.customerId); return (o.title||'Proje')+(cn?' — '+cn:''); }
 // Ürün satışı süreci: sevkiyat ve fatura MALZEME TEDARİK SÜRESİNE bağlıdır.
 //   KAZANILDI → satın alma "Tedarik süresini gir (gün)" görevi alır; süre girilince sevkiyat görevi (sipariş/süre tarihine vadeli) açılır.
@@ -3792,7 +3829,7 @@ function buildPropModal(item) {
     try{
       if(item && f.salesType==='bakim' && _scMode==='sync' && JSON.stringify(mtScopePayload(f.mtScope))!==JSON.stringify(mtScopePayload(item.mtScope))){
         const d=await mtPushScope(item, f.mtScope);
-        if(d.added && d.added.length) setTimeout(()=>showToast('📋 Teklif Programı güncellendi — fiyat girilecek: '+d.added.join(', '),'#0369a1'),600);
+        if(mtPushNote(d)) setTimeout(()=>showToast('📋 Teklif Programı güncellendi.'+mtPushNote(d),'#0369a1'),600);
       }
       await saveProp({...f,amount:Number(f.amount)||0,...(_auto?{autoQuote:true}:{})},!!item);
     }catch(e){ showToast('⚠ Kaydedilemedi: '+((e&&e.message)||e),'#dc2626'); }
@@ -3961,6 +3998,7 @@ function buildMaintModal(item) {
   const content = h('div',{},
     field('İşin Adı *',fJob),
     field('Müşteri',fCust),
+    row(field('Lokasyon (il)',mtIlSel(f.mtIl,v=>f.mtIl=v),true),field('Tesis adı',inp('Aynı ilde birden çok tesis varsa',f.mtSite||'',v=>f.mtSite=String(v).slice(0,80)),true)),
     row(field('Teknik Servis İlgilisi',fContact,true),field('Tutar (₺)',fTry,true)),
     row(field('Kur (₺ / €) · TCMB otomatik',h('div',{},fRate,rateNote,rateBtn),true),field('€ Karşılığı (dashboard / hedef)',fAmt,true)),
     field('Satış Temsilcisi * (servis hedefi için)', sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v)),
@@ -4037,7 +4075,7 @@ function maintSysSection(f){
     f.mtEndDate=v; rerender();
   }, 'date', {}, 'change');
   const rows = f.mtSystems.map((s,i)=>{
-    const selSys = sel(sysOpts, s.sysKey||'', v=>{ const o=mtRecFreq(f.mtSystems[i], f.mtSystems); f.mtSystems[i].sysKey=v; f.mtSystems[i].subType=''; applyRec(i,o); rerender(); });
+    const selSys = sel(sysOpts, s.sysKey||'', v=>{ const o=mtRecFreq(f.mtSystems[i], f.mtSystems); f.mtSystems[i].sysKey=v; f.mtSystems[i].subType=''; f.mtSystems[i].qty={}; applyRec(i,o); rerender(); });
     const selFreq = sel(s.freq==='aylik' ? MT_FREQ_OPTS.concat([{v:'aylik',l:'Aylık (eski kayıt)'}]) : MT_FREQ_OPTS, s.freq||'', v=>{ f.mtSystems[i].freq=v; f.mtSystems[i].due=mtSysFirstDue(f.mtBaseDate, v); f.mtSystems[i].lastDone=''; f.mtSystems[i].doneCount=0; rerender(); });
     const dueInp = inp('', s.due||'', v=>{
       if(v && !_isSaneISODate(v)){ showToast('⚠️ Geçersiz tarih. Yıl 4 haneli olmalı (ör. 28.02.2027).','#d97706'); return; }
@@ -4066,6 +4104,7 @@ function maintSysSection(f){
         h('div',{style:{flex:'1.2',display:'flex',alignItems:'center'}}, dueInp, driftBadge),
         btn('✕',()=>{ f.mtSystems.splice(i,1); rerender(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'12px'})
       ),
+      s.sysKey ? h('div',{style:{display:'flex',gap:'14px',flexWrap:'wrap',marginTop:'4px'}}, ...mtQtyInputs(s)) : h('span'),
       mtRecVisits(s,f.mtSystems) ? h('div',{style:{fontSize:'11px',fontWeight:'600',marginTop:'3px',color:mtBelowRec(s,f.mtSystems)?'#b45309':'#15803d'}}, mtStd(s)+' · Önerilen: yılda '+mtRecVisits(s,f.mtSystems)+' bakım'+(mtBelowRec(s,f.mtSystems)?' — ⚠ seçilen sayı önerinin altında':'')) : h('span'),
       scheduleBlock
     );
@@ -9314,7 +9353,9 @@ function renderMaintenances() {
   const mf=state.maintFilters;
   const EMPTY=FILTER_EMPTY;
   const maintFiltered=state.maintenances.filter(m=>{
-    if(mf.q){const _q=mf.q.toLowerCase();const _cn=(custById(m.customerId)?.firmName||'').toLowerCase();if(!(m.jobName||'').toLowerCase().includes(_q)&&!_cn.includes(_q))return false;}
+    if(mf.q){const _q=mf.q.toLowerCase();const _cn=(custById(m.customerId)?.firmName||'').toLowerCase();if(!(m.jobName||'').toLowerCase().includes(_q)&&!_cn.includes(_q)&&!mtContractLoc(m).toLocaleLowerCase('tr').includes(mf.q.toLocaleLowerCase('tr')))return false;}
+    if(mf.il&&(m.mtIl||'')!==mf.il)return false;
+    if(mf.ids&&mf.ids.indexOf(m.id)<0)return false;
     if(mf.job){if(mf.job===EMPTY){if((m.jobName||'').trim())return false;}else if(m.jobName!==mf.job)return false;}
     if(mf.cust){if(mf.cust===EMPTY){if(m.customerId)return false;}else if(m.customerId!==mf.cust)return false;}
     return true;
@@ -9336,6 +9377,7 @@ function renderMaintenances() {
     return h('div',{style:{background:'#fff',border:'1px solid '+(stt==='geciken'?'#fca5a5':'#d0daea'),borderRadius:'12px',padding:'12px 14px',marginBottom:'8px',display:'flex',flexWrap:'wrap',alignItems:'center',gap:'10px'}},
       h('div',{style:{flex:'1',minWidth:'160px'}},
         h('div',{style:{fontWeight:'700',color:'#0f2040'}},(stt==='geciken'?'🔴 ':'')+(m.jobName||'(başlıksız)')+' ',maintIcraChip(m),maintYearlyChip(m)),
+        mtContractLocTag(m),
         cust?h('div',{style:{fontSize:'12px',color:T3}},'👤 '+(cust.firmName||'')):h('span'),
         h('div',{style:{fontSize:'11px',color:T4}},'Vade: '+(maintNextDue(m)?_toTR(maintNextDue(m)):'-')+' · '+(maintHasSystems(m)?(m.mtSystems.length+' sistem'):maintPeriodLabel(maintPeriod(m))))
       ),
@@ -9364,7 +9406,9 @@ function renderMaintenances() {
         s.onchange=e=>{state.maintFilters.cust=e.target.value;render();};
         return h('div',{},lbl('Müşteri'),s);
       })()),
-      (mf.job||mf.cust)?btn('✕ Temizle',()=>{state.maintFilters={job:'',cust:''};render();},'#fef2f2','#dc2626','7px 12px',{fontSize:'12px',alignSelf:'flex-end',border:'1px solid #fecaca',borderRadius:'8px'}):h('span')
+      h('div',{style:{width:'150px'}},lbl('Lokasyon'),sel([{v:'',l:'Tüm İller'}].concat([...new Set(state.maintenances.map(m=>m.mtIl).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'tr')).map(x=>({v:x,l:x}))),mf.il||'',v=>{state.maintFilters.il=v;render();},{padding:'8px 10px',fontSize:'12px'})),
+      mf.ids?h('span',{style:{alignSelf:'center',fontSize:'12px',fontWeight:'700',color:'#0369a1'}},'🔗 Aynı teklif: '+(mf.idsLabel||'')):h('span'),
+      (mf.job||mf.cust||mf.il||mf.ids)?btn('✕ Temizle',()=>{state.maintFilters={job:'',cust:''};render();},'#fef2f2','#dc2626','7px 12px',{fontSize:'12px',alignSelf:'flex-end',border:'1px solid #fecaca',borderRadius:'8px'}):h('span')
     )
   );
   const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","T.Servis İlgilisi","Satış Temsilcisi","Tutar (₺)","Durum","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
@@ -9372,7 +9416,7 @@ function renderMaintenances() {
   maintFiltered.forEach((m,i)=>{
     const c=custById(m.customerId);
     tbody.appendChild(h('tr',{className:'rh',style:{background:i%2===0?'#edf5fc':'#dde8f6'}},
-      h('td',{style:{padding:'10px 11px',fontSize:'13px',fontWeight:'700',maxWidth:'160px'}},m.jobName||'-'),
+      h('td',{style:{padding:'10px 11px',fontSize:'13px',fontWeight:'700',maxWidth:'160px'}},m.jobName||'-',mtContractLocTag(m)),
       h('td',{style:{padding:'10px 11px',fontSize:'13px',color:T3,whiteSpace:'nowrap'}},c?.firmName||'-'),
       h('td',{style:{padding:'10px 11px',fontSize:'12px',color:T2}},m.serviceContact||''),
       h('td',{style:{padding:'10px 11px',fontSize:'12px',color:T2}},m.assignedTo?m.assignedTo:h('span',{title:'Satış temsilcisi seçilmezse tutar toplam servis cirosuna girer ama temsilci bazlı servis hedefine yansımaz',style:{color:'#dc2626',fontWeight:'700',fontSize:'11px'}},'⚠ seçilmedi')),
@@ -9411,7 +9455,7 @@ function renderMaintenances() {
       return h('div',{style:{background:'#fff',border:'1px solid '+(late?'#fca5a5':'#d0daea'),borderRadius:'12px',padding:'10px 14px',marginBottom:'6px',display:'flex',flexWrap:'wrap',alignItems:'center',gap:'10px'}},
         h('div',{style:{minWidth:'92px',fontWeight:'800',color:'#0f2040',fontSize:'13px'}},_toTR(e.date)),
         h('div',{style:{flex:'1',minWidth:'170px'}},
-          h('div',{style:{fontWeight:'700',color:'#0f2040'}},e.m.jobName||'(başlıksız)'),
+          h('div',{style:{fontWeight:'700',color:'#0f2040'}},e.m.jobName||'(başlıksız)'),mtContractLocTag(e.m),
           h('div',{style:{fontSize:'11px',color:T4}},(cust?('👤 '+(cust.firmName||'')+' · '):'')+'🔧 '+(e.m.serviceContact||'Atanmamış')+(e.systems.length?(' · '+e.systems.join(', ')):''))),
         h('span',{style:{background:c+'18',color:c,border:'1px solid '+c+'55',borderRadius:'20px',padding:'3px 10px',fontSize:'11px',fontWeight:'700',whiteSpace:'nowrap'}},late?Math.abs(dl)+' gün gecikti':(dl===0?'Bugün':dl+' gün kaldı')),
         (String(e.date).slice(0,10)===String(maintNextDue(e.m)).slice(0,10)) ? h('span',{},maintIcraChip(e.m),maintYearlyChip(e.m)) : h('span'),
@@ -9454,7 +9498,7 @@ function renderMaintenances() {
       maintFiltered.length ? maintFiltered.map(m=>{
         const c2=custById(m.customerId);
         return h('div',{style:{background:'#fff',border:'1px solid #b0c8e0',borderRadius:'13px',padding:'13px',boxShadow:'0 2px 6px rgba(20,40,80,.07)'}},
-          h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'7px'}},m.jobName||''),
+          h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#0f1f35',marginBottom:'7px'}},m.jobName||'',mtContractLocTag(m)),
           h('div',{style:{display:'flex',flexWrap:'wrap',gap:'5px',marginBottom:'7px'}},
             c2?h('span',{style:{background:'#eff6ff',color:'#2563eb',padding:'3px 8px',borderRadius:'12px',fontSize:'11px',fontWeight:'600'}},c2.firmName):h('span'),
             m.preparedBy?h('span',{style:{background:'#f0fdf4',color:'#16a34a',padding:'3px 8px',borderRadius:'12px',fontSize:'11px'}},'👤 '+m.preparedBy):h('span')
@@ -11728,38 +11772,58 @@ const APRO_LOGO_DATAURI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQQAAAB
 // rec: önerilen YILLIK BAKIM SAYISI (kullanıcı kararı 10 Aralık 2026): su bazlı 4 · dizel pompa 4, yalnız elektrikli pompa 2 · algılama, gazlı (CO₂ dahil), davlumbaz 2.
 // Tek kaynak: bakım teklifi formu, Teklif Programı kalemleri ve bakım sözleşmesi bunu kullanır. tp: Teklif Programı sistem kodu (src/lib/quotation/maintenance-scope.ts).
 const SYS_META = {
-  sprinkler:    { l: 'Sprinkler Sistemi',            std: 'NFPA 25/13', rec:4, tp:'SPR', subs: [{v:'islak',l:'Islak Borulu',tp:'SPI'},{v:'kuru',l:'Kuru Borulu',tp:'SPK'},{v:'ontepkili',l:'Ön Tepkili / Deluge',tp:'SPO'}] },
-  pompa:        { l: 'Yangın Pompası',               std: 'NFPA 25/20', rec:0, tp:'PMP', subs: [{v:'elektrik',l:'Elektrikli',rec:2,tp:'PME'},{v:'dizel',l:'Dizel',rec:4,tp:'PMD'}] },
-  hidrant_dolap:{ l: 'Hidrant ve Yangın Dolabı',     std: 'NFPA 25/14', rec:4, tp:'HYD', subs: [] },
-  su_deposu:    { l: 'Su Deposu',                    std: 'NFPA 25',    rec:4, tp:'TNK', subs: [] },
-  kopuk:        { l: 'Köpüklü Söndürme',             std: 'NFPA 25/11', rec:4, tp:'KPK', subs: [] },
-  algilama:     { l: 'Yangın Algılama ve Alarm',     std: 'NFPA 72',    rec:2, tp:'ALR', subs: [] },
-  gazli:        { l: 'Gazlı Söndürme',               std: 'NFPA 2001',  rec:2, tp:'GAZ', subs: [{v:'temizgaz',l:'Temiz Gaz (FM200, Novec, inert)',tp:'GAZ'},{v:'co2',l:'CO₂',std:'NFPA 12',tp:'CO2'}] },
-  davlumbaz:    { l: 'Davlumbaz / Mutfak Söndürme',  std: 'NFPA 17A',   rec:2, tp:'DVL', subs: [] }
+  sprinkler:    { l: 'Sprinkler Sistemi',            std: 'NFPA 25/13', rec:4, tp:'SPR', qty:[{k:'zone',l:'Alarm vanası / zon sayısı',u:'alarm vanası / zon'}], subs: [{v:'islak',l:'Islak Borulu',tp:'SPI'},{v:'kuru',l:'Kuru Borulu',tp:'SPK'},{v:'ontepkili',l:'Ön Tepkili / Deluge',tp:'SPO'}] },
+  pompa:        { l: 'Yangın Pompası',               std: 'NFPA 25/20', rec:0, tp:'PMP', qty:[{k:'pump',l:'Pompa sayısı',u:'pompa'}], subs: [{v:'elektrik',l:'Elektrikli',rec:2,tp:'PME'},{v:'dizel',l:'Dizel',rec:4,tp:'PMD'}] },
+  hidrant_dolap:{ l: 'Hidrant ve Yangın Dolabı',     std: 'NFPA 25/14', rec:4, tp:'HYD', qty:[{k:'hydrant',l:'Hidrant sayısı',u:'hidrant'},{k:'cabinet',l:'Yangın dolabı sayısı',u:'yangın dolabı'}], subs: [] },
+  su_deposu:    { l: 'Su Deposu',                    std: 'NFPA 25',    rec:4, tp:'TNK', qty:[{k:'tank',l:'Depo sayısı',u:'depo'}], subs: [] },
+  kopuk:        { l: 'Köpüklü Söndürme',             std: 'NFPA 25/11', rec:4, tp:'KPK', qty:[{k:'foam',l:'Köpük sistemi sayısı',u:'köpük sistemi'}], subs: [] },
+  algilama:     { l: 'Yangın Algılama ve Alarm',     std: 'NFPA 72',    rec:2, tp:'ALR', qty:[{k:'device',l:'Dedektör + buton + siren toplamı',u:'cihaz'}], subs: [] },
+  gazli:        { l: 'Gazlı Söndürme',               std: 'NFPA 2001',  rec:2, tp:'GAZ', qty:[{k:'room',l:'Mahal sayısı',u:'mahal'}], subs: [{v:'temizgaz',l:'Temiz Gaz (FM200, Novec, inert)',tp:'GAZ'},{v:'co2',l:'CO₂',std:'NFPA 12',tp:'CO2'}] },
+  davlumbaz:    { l: 'Davlumbaz / Mutfak Söndürme',  std: 'NFPA 17A',   rec:2, tp:'DVL', qty:[{k:'hood',l:'Davlumbaz sayısı',u:'davlumbaz'}], subs: [] }
 };
+// qty: teklifte ZORUNLU sistem büyüklüğü (birden çok alan varsa en az biri). Anahtarlar Teklif Programı QTY_UNITS ile aynı olmalı.
+const TR_ILLER = 'Adana,Adıyaman,Afyonkarahisar,Ağrı,Aksaray,Amasya,Ankara,Antalya,Ardahan,Artvin,Aydın,Balıkesir,Bartın,Batman,Bayburt,Bilecik,Bingöl,Bitlis,Bolu,Burdur,Bursa,Çanakkale,Çankırı,Çorum,Denizli,Diyarbakır,Düzce,Edirne,Elazığ,Erzincan,Erzurum,Eskişehir,Gaziantep,Giresun,Gümüşhane,Hakkari,Hatay,Iğdır,Isparta,İstanbul,İzmir,Kahramanmaraş,Karabük,Karaman,Kars,Kastamonu,Kayseri,Kırıkkale,Kırklareli,Kırşehir,Kilis,Kocaeli,Konya,Kütahya,Malatya,Manisa,Mardin,Mersin,Muğla,Muş,Nevşehir,Niğde,Ordu,Osmaniye,Rize,Sakarya,Samsun,Siirt,Sinop,Sivas,Şanlıurfa,Şırnak,Tekirdağ,Tokat,Trabzon,Tunceli,Uşak,Van,Yalova,Yozgat,Zonguldak,Yurt dışı'.split(',');
+function mtIlSel(v, fn){ return sel([{v:'',l:'-- İl --'}].concat(TR_ILLER.map(function(x){ return {v:x,l:x}; })), v||'', fn); }
+function mtLocName(s){ return [s.il, String(s.site||'').trim()].filter(Boolean).join(' / '); }
+function mtQtyDefs(s){ return ((SYS_META[s&&s.sysKey]||{}).qty)||[]; }
+function mtQtyClean(s){ const q={}; mtQtyDefs(s).forEach(function(d){ const n=Math.floor(Number(s.qty&&s.qty[d.k])); if(n>0) q[d.k]=n; }); return q; }
+function mtQtyText(s){ const q=mtQtyClean(s); return mtQtyDefs(s).filter(function(d){ return q[d.k]; }).map(function(d){ return q[d.k].toLocaleString('tr-TR')+' '+d.u; }).join(', '); }
+function mtQtyInputs(s, fn){ return mtQtyDefs(s).map(function(d){ return h('label',{style:{display:'flex',alignItems:'center',gap:'6px',fontSize:'11.5px',fontWeight:'700',color:'#166534'}}, d.l+':', h('span',{style:{width:'90px',display:'inline-block'}}, inp('0',(s.qty&&s.qty[d.k])||'',function(v){ s.qty=s.qty||{}; s.qty[d.k]=v; if(fn) fn(); },'number',{padding:'6px 8px',fontSize:'12px'}))); }); }
+// Kapsamı lokasyona göre gruplar: [{lid, il, site, rows}] (sıra korunur)
+function mtScopeLocs(scope){ const out=[]; mtScopeClean(scope).forEach(function(s){ const lid=s.lid||''; let g=out.find(function(x){ return x.lid===lid; }); if(!g){ g={lid:lid, il:s.il||'', site:s.site||'', rows:[]}; out.push(g); } g.rows.push(s); }); return out; }
 const MT_VISITS = { aylik:12, '3aylik':4, '6aylik':2, yillik:1 };
 function mtSubMeta(s){ const m=SYS_META[s&&s.sysKey]; return (m && (m.subs||[]).find(function(x){ return x.v===s.subType; })) || null; }
 function mtStd(s){ const m=SYS_META[s&&s.sysKey], u=mtSubMeta(s); return (u&&u.std) || (m&&m.std) || ''; }
 // Önerilen yıllık bakım sayısı (0 = belirlenemedi: pompa tipi seçilmemiş). Aynı tesiste dizel pompa varsa elektrikli pompa da 4.
 function mtRecVisits(s, all){
   const m=SYS_META[s&&s.sysKey]; if(!m) return 0;
-  if(s.sysKey==='pompa' && s.subType && (all||[]).some(function(x){ return x.sysKey==='pompa' && x.subType==='dizel'; })) return 4;
+  if(s.sysKey==='pompa' && s.subType && (all||[]).some(function(x){ return x.sysKey==='pompa' && x.subType==='dizel' && (x.lid||'')===(s.lid||''); })) return 4;
   const u=mtSubMeta(s); return (u&&u.rec) || m.rec || 0;
 }
 function mtRecFreq(s, all){ const n=mtRecVisits(s, all); return Object.keys(MT_VISITS).find(function(k){ return MT_VISITS[k]===n; }) || ''; }
 function mtSysLabel(s){ const m=SYS_META[s.sysKey], u=mtSubMeta(s); return (m?m.l:(s.sysKey||''))+(u?(' ('+u.l+')'):''); }
 function mtBelowRec(s, all){ const n=mtRecVisits(s, all); return !!(n && s.freq && MT_VISITS[s.freq]<n); }
-// Teklif/sözleşme kapsamı: yalnız sistem, alt tip, periyot (sayaç ve vade taşınmaz)
-function mtScopeClean(list){ return (list||[]).filter(function(s){ return s && s.sysKey && s.freq; }).map(function(s){ return Object.assign({ sysKey:s.sysKey, subType:s.subType||'', freq:s.freq }, s.reason?{reason:String(s.reason).trim()}:{}); }); }
-function mtScopeToSystems(scope, base){ return mtScopeClean(scope).map(function(s){ return { sysKey:s.sysKey, subType:s.subType, freq:s.freq, due:base?mtSysFirstDue(base, s.freq):'', lastDone:'', doneCount:0 }; }); }
-function mtScopeText(scope){ return mtScopeClean(scope).map(function(s){ return mtSysLabel(s)+': yılda '+MT_VISITS[s.freq]; }).join(' · '); }
+// Teklif/sözleşme kapsamı: lokasyon (lid sabit kimlik, il, tesis), sistem, alt tip, adet, periyot (sayaç ve vade taşınmaz)
+function mtScopeClean(list){ return (list||[]).filter(function(s){ return s && s.sysKey && s.freq; }).map(function(s){ return Object.assign({ sysKey:s.sysKey, subType:s.subType||'', freq:s.freq }, s.reason?{reason:String(s.reason).trim()}:{}, Object.keys(mtQtyClean(s)).length?{qty:mtQtyClean(s)}:{}, s.lid?{lid:s.lid, il:s.il||'', site:String(s.site||'').trim()}:{}); }); }
+function mtScopeToSystems(scope, base){ return mtScopeClean(scope).map(function(s){ return { sysKey:s.sysKey, subType:s.subType, freq:s.freq, due:base?mtSysFirstDue(base, s.freq):'', lastDone:'', doneCount:0, ...(s.qty?{qty:s.qty}:{}) }; }); }
+function mtScopeText(scope){
+  const L=mtScopeLocs(scope), one=function(s){ const q=mtQtyText(s); return mtSysLabel(s)+': '+(q?q+', ':'')+'yılda '+MT_VISITS[s.freq]; };
+  if(L.length>2) return L.length+' lokasyon ('+L.map(mtLocName).join(', ')+') · '+[...new Set(mtScopeClean(scope).map(mtSysLabel))].join(', ');
+  return L.map(function(g){ const n=mtLocName(g); return (n?('📍 '+n+' — '):'')+g.rows.map(one).join(' · '); }).join(' | ');
+}
 function mtScopeOfOpp(o){ const p=(state.proposals||[]).find(function(x){ return x.id===o.proposalId || x.opportunityId===o.id; }); return mtScopeClean(p&&p.mtScope); }
 // Teklif için eksikler: [] = tamam
 function mtScopeMissing(list){
   const L=(list||[]), out=[];
   if(!L.some(function(s){ return s.sysKey; })) return ['Bakım kapsamı (en az bir sistem)'];
+  const G={}; L.forEach(function(s){ const k=s.lid||''; (G[k]=G[k]||{s:s,n:0}).n+=s.sysKey?1:0; });
+  const K=Object.keys(G), names=K.map(function(k){ return mtLocName(G[k].s).toLocaleLowerCase('tr'); });
+  if(K.some(function(k){ return !G[k].s.il; })) out.push('Lokasyon (il)');
+  if(K.some(function(k){ return G[k].s.il && !G[k].n; })) out.push('Sistemi olmayan lokasyon: '+K.filter(function(k){ return G[k].s.il && !G[k].n; }).map(function(k){ return mtLocName(G[k].s); }).join(', '));
+  if(names.some(function(n,i){ return n && names.indexOf(n)!==i; })) out.push('Aynı ildeki lokasyonlar için farklı tesis adı');
   L.filter(function(s){ return s.sysKey; }).forEach(function(s){
-    const l=SYS_META[s.sysKey]?SYS_META[s.sysKey].l:s.sysKey;
+    const l=(s.il?(s.il+' '):'')+(SYS_META[s.sysKey]?SYS_META[s.sysKey].l:s.sysKey);
+    if(!Object.keys(mtQtyClean(s)).length) out.push(l+': '+mtQtyDefs(s).map(function(d){ return d.l; }).join(' veya '));
     if(((SYS_META[s.sysKey]||{}).subs||[]).length && !s.subType) out.push(l+' tipi');
     else if(!s.freq) out.push(l+' bakım sayısı');
     else if(mtBelowRec(s,L) && !String(s.reason||'').trim()) out.push(l+' için düşük bakım sayısı gerekçesi');
@@ -11777,30 +11841,50 @@ function mtScopeEditor(f, mode){
       h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'6px'}}, mode==='closed' ? 'Teklif sonuçlandı; kapsam değiştirilemez.' : 'Teklif hazırlanmış / gönderilmiş. Kapsam değişikliği için satırdaki "📝 Revize Et" düğmesini kullanın.')));
     return box;
   }
-  if(!Array.isArray(f.mtScope) || !f.mtScope.length) f.mtScope=[{sysKey:'',subType:'',freq:'',auto:true}];
+  const blank=function(g){ return { lid:g.lid, il:g.il||'', site:g.site||'', sysKey:'', subType:'', freq:'', auto:true }; };
+  if(!Array.isArray(f.mtScope)) f.mtScope=[];
+  const lid0='l'+genId(); f.mtScope.forEach(function(s){ if(!s.lid) s.lid=lid0; });   // lokasyonsuz eski kapsam → tek lokasyon
+  if(!f.mtScope.length) f.mtScope.push(blank({lid:lid0}));
   const draw=function(){
     const L=f.mtScope;
-    L.forEach(function(s){ if(s.auto) s.freq=mtRecFreq(s,L); });   // elle seçilmemiş satır öneriyi izler (dizel eklenince elektrikli de 4 olur)
+    L.forEach(function(s){ if(s.auto) s.freq=mtRecFreq(s,L); });   // elle seçilmemiş satır öneriyi izler (aynı lokasyona dizel eklenince elektrikli de 4 olur)
     box.innerHTML='';
-    const rows=L.map(function(s,i){
-      const m=SYS_META[s.sysKey], subs=(m&&m.subs)||[], rec=mtRecVisits(s,L), low=mtBelowRec(s,L);
+    const lids=[...new Set(L.map(function(s){ return s.lid; }))];
+    const sysRow=function(s){
+      const i=L.indexOf(s), m=SYS_META[s.sysKey], subs=(m&&m.subs)||[], rec=mtRecVisits(s,L), low=mtBelowRec(s,L);
       return h('div',{style:{background:'#fff',border:'1px solid '+(low?'#fcd34d':'#bbf7d0'),borderRadius:'8px',padding:'8px',marginBottom:'6px'}},
         h('div',{style:{display:'flex',gap:'6px',alignItems:'center',flexWrap:'wrap'}},
-          h('div',{style:{flex:'2 1 170px'}}, sel([{v:'',l:'-- Sistem --'}].concat(Object.keys(SYS_META).map(function(k){ return {v:k,l:SYS_META[k].l}; })), s.sysKey||'', function(v){ L[i]={sysKey:v,subType:'',freq:'',auto:true}; draw(); })),
+          h('div',{style:{flex:'2 1 170px'}}, sel([{v:'',l:'-- Sistem --'}].concat(Object.keys(SYS_META).map(function(k){ return {v:k,l:SYS_META[k].l}; })), s.sysKey||'', function(v){ L[i]=Object.assign(blank(s),{sysKey:v}); draw(); })),
           subs.length ? h('div',{style:{flex:'1.4 1 130px'}}, sel([{v:'',l:s.sysKey==='pompa'?'Dizel var mı?':'Tip seçin…'}].concat(subs), s.subType||'', function(v){ s.subType=v; draw(); })) : h('span'),
           h('div',{style:{flex:'1.5 1 150px'}}, sel(s.freq==='aylik'?MT_FREQ_OPTS.concat([{v:'aylik',l:'Yılda 12 bakım (aylık)'}]):MT_FREQ_OPTS, s.freq||'', function(v){ s.freq=v; s.auto=false; draw(); })),
-          btn('✕',function(){ L.splice(i,1); if(!L.length) L.push({sysKey:'',subType:'',freq:'',auto:true}); draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'12px'})),
+          btn('✕',function(){ L.splice(i,1); if(!L.some(function(x){ return x.lid===s.lid; })) L.splice(i,0,blank(s)); draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'12px'})),
+        s.sysKey ? h('div',{style:{display:'flex',gap:'14px',flexWrap:'wrap',marginTop:'6px'}}, ...mtQtyInputs(s)) : h('span'),
         s.sysKey ? h('div',{style:{fontSize:'11px',marginTop:'4px',fontWeight:'600',color:low?'#b45309':'#15803d'}},
           mtStd(s)+' · '+(rec ? ('Önerilen: yılda '+rec+' bakım'+(low?' — ⚠ seçilen sayı önerinin altında':'')) : 'Öneri için pompa tipini seçin')) : h('span'),
         low ? h('div',{style:{marginTop:'5px'}}, inp('Gerekçe (zorunlu) — ör. müşteri talebi', s.reason||'', function(v){ s.reason=v; })) : h('span'));
-    });
+    };
+    const locBox=function(lid,n){
+      const rows=L.filter(function(s){ return s.lid===lid; }), g=rows[0], setAll=function(k,v){ L.forEach(function(s){ if(s.lid===lid) s[k]=v; }); };
+      const addAfter=function(list){ L.splice(L.indexOf(rows[rows.length-1])+1,0,...list); draw(); };
+      return h('div',{style:{border:'1px solid #86efac',borderRadius:'9px',padding:'9px',marginBottom:'9px',background:'#f7fef9'}},
+        h('div',{style:{display:'flex',gap:'6px',alignItems:'center',flexWrap:'wrap',marginBottom:'7px'}},
+          h('b',{style:{fontSize:'12px',color:'#0f5132',whiteSpace:'nowrap'}},'📍 Lokasyon'+(lids.length>1?(' '+(n+1)):'')+' *'),
+          h('div',{style:{flex:'1 1 130px'}}, mtIlSel(g.il,function(v){ setAll('il',v); })),
+          h('div',{style:{flex:'2 1 170px'}}, inp('Tesis adı (aynı ilde birden çok tesis varsa zorunlu)',g.site||'',function(v){ setAll('site',String(v).slice(0,80)); })),
+          lids.length>1 ? btn('Lokasyonu sil',function(){ f.mtScope=L.filter(function(s){ return s.lid!==lid; }); draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'11px'}) : h('span')),
+        ...rows.map(sysRow),
+        h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
+          btn('+ Sistem Ekle',function(){ addAfter([blank(g)]); },'#dcfce7','#15803d','7px 12px',{fontSize:'12px'}),
+          // Adetler kopyalanmaz: her ilde farklıdır, yanlışlıkla aynı kalmasın
+          btn('⧉ Bu sistemlerle yeni lokasyon',function(){ const nl='l'+genId(); f.mtScope=L.concat(rows.map(function(s){ return Object.assign({},s,{lid:nl,il:'',site:'',qty:{}}); })); draw(); },'#e0f2fe','#0369a1','7px 12px',{fontSize:'12px'})));
+    };
     box.appendChild(h('div',{style:{background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',padding:'12px',marginBottom:'12px'}},
-      lbl('🔁 Bakım Kapsamı ve Periyotları *'),
-      ...rows,
-      btn('+ Sistem Ekle',function(){ L.push({sysKey:'',subType:'',freq:'',auto:true}); draw(); },'#dcfce7','#15803d','7px 12px',{fontSize:'12px'}),
-      h('div',{style:{fontSize:'11px',color:T4,marginTop:'6px'}}, mode==='revise' ? 'Yeni sistemler teklife fiyatsız eklenir, çıkarılanlar yeni revizyondan düşer.'
+      lbl('🔁 Bakım Kapsamı ve Periyotları *'+(lids.length>1?(' — '+lids.length+' lokasyon'):'')),
+      ...lids.map(locBox),
+      btn('+ Boş Lokasyon Ekle',function(){ L.push(blank({lid:'l'+genId()})); draw(); },'#fff','#0f5132','7px 12px',{fontSize:'12px',border:'1px solid #86efac'}),
+      h('div',{style:{fontSize:'11px',color:T4,marginTop:'6px'}}, mode==='revise' ? 'Yeni sistem ve lokasyonlar teklife fiyatsız eklenir, çıkarılanlar yeni revizyondan düşer.'
         : mode==='sync' ? 'Kaydedince Teklif Programı\'ndaki taslak da güncellenir; girilmiş fiyatlar korunur.'
-        : 'Sistemler Teklif Programı\'nda hazır kalem olarak açılır (adet = yıllık bakım sayısı); kazanılınca sözleşmeye geçer.')));
+        : 'Her lokasyon teklifte ayrı bölüm olur; kazanılınca her lokasyon için ayrı bakım sözleşmesi açılır.')));
   };
   draw();
   return box;
@@ -12256,7 +12340,9 @@ function clItemDueInVisit(item, system){
 function clVisitItems(system){
   var items = clItems('bakim', system.sysKey, system.subType || '');
   var vf = clVisitFreqEff(system);
-  if(vf !== 'haftalik' && vf !== 'aylik') items = items.filter(function(i){ return i.freq!=='haftalik' && i.freq!=='aylik'; });
+  // Pompa istisnası: 3/6 aylık maddesi neredeyse yok; ara ziyarette rapor boş kalmasın ve teklifteki "her bakımda" işleri (pompa dairesi, pano,
+  // çalıştırma testi) raporda karşılık bulsun diye haftalık/aylık maddeler her ziyarette yer alır. Müşteri föyünde de kalır.
+  if(vf !== 'haftalik' && vf !== 'aylik' && system.sysKey !== 'pompa') items = items.filter(function(i){ return i.freq!=='haftalik' && i.freq!=='aylik'; });
   if(vf === undefined || vf === '') return items;
   if(clFreqRank(vf) === undefined) return items;
   return items.filter(function(i){ return clItemDueInVisit(i, system); });
@@ -15680,7 +15766,7 @@ function checkAllNotifications() {
     if(m.mtEndDate){
       const endDiff = _diffDays(_toISO(m.mtEndDate));
       // Telafili: 60. gün CRM açılmamışsa da görev oluşur; anahtar dönem bitiş tarihli → her yenileme dönemi için ayrı görev.
-      const _rk='sozlesme_yenile_'+m.id+'_'+String(_toISO(m.mtEndDate)).slice(0,10);
+      const _rk='sozlesme_yenile_'+(m.mtGroupId||m.id)+'_'+String(_toISO(m.mtEndDate)).slice(0,10);
       window._renewTried=window._renewTried||{};
       if(endDiff<=60 && endDiff>=0 && (state.tasks||[]).length && !window._renewTried[_rk] && !maintPendingRenewal(m) && !maintOpenRenewal(m)
         && !(state.tasks||[]).some(t=>t.dedupeKey==='sozlesme_yenile_'+m.id && _diffDays(String(t.createdAt||'').slice(0,10))>=-90)){   // eski anahtarla bu dönem için açılmış görev

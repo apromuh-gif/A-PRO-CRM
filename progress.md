@@ -162,6 +162,12 @@
 - Kazanılınca sistemler sözleşmeye geçer (`mtNeedDates`: yalnız tarih onayı); yenilemede mevcut sistemler hazır gelir.
 - Gazlı söndürmeye alt tip: Temiz Gaz / CO₂ (NFPA 12). CO₂ kontrol listesi ortak gazlı maddeler + tüp tartımı (%10); NFPA 12 madde numaraları **doğrulanıp eklenmedi**.
 
+### 10 Aralık — Bakım tekliflerinde lokasyon (il) ve sistem adedi
+- Teklif formunda il ve sistem büyüklüğü zorunlu (`SYS_META.qty`: gazlı = mahal, algılama = cihaz, sprinkler = zon, pompa, hidrant/dolap, depo, köpük, davlumbaz; tüp sayısı istenmez). Kapsam satırı: `lid` (sabit lokasyon kimliği), `il`, `site`, `qty`.
+- Kazanılınca **lokasyon başına ayrı sözleşme** (`mt_<fırsat>_<lid>`, `mtGroupId`); tutar Teklif Programı lokasyon toplamları oranında bölünür (`mtLocShares`). Yenileme: grubun tüm lokasyonları tek teklifte (`maintenanceIds`).
+- Pompa bakım raporu: haftalık/aylık maddeler her ziyarette (ara ziyarette rapor boştu).
+- [ ] Sonraki aşama: mahal / tüp bazında bakım raporu ve tartım tablosu.
+
 ### 7 Aralık — Teklif Programı (canlı — `f7bc4f7`)
 - **"Hazırla" → "Islem basarisiz" / referans gelmiyor:** numara üreteci son numarayı org'a göre ve metin sırasıyla arıyordu; `Quotation.number` DB genelinde benzersiz olduğundan çakışma oluyordu. Artık önek eşleşen tüm numaralar sayısal karşılaştırılıyor, kullanılan numara atlanıyor (`src/lib/quotation/number.ts`).
 - `status` ve `send` route'larına try-catch eklendi → hata olursa ekranda gerçek mesaj görünür.
