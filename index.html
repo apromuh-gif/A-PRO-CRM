@@ -396,6 +396,7 @@ function openKartvizitPlatform(){ window.open(KARTVIZIT_URL, '_blank', 'noopener
 const TEKLIF_APP_URL  = 'https://apro-teklif.nextaura.tr';
 const TEKLIF_API_URL  = TEKLIF_APP_URL + '/api/v1/crm/open-quotation';
 const TEKLIF_MTSCOPE_URL = TEKLIF_APP_URL + '/api/v1/crm/maintenance-scope';
+const TEKLIF_MTCOST_URL = TEKLIF_APP_URL + '/api/v1/crm/maintenance-cost';
 const TEKLIF_COPY_URL = TEKLIF_APP_URL + '/api/v1/crm/copy-quotation';
 // Teklif Programı'na giden metni alan sınırına kısaltır (boşlukları sadeleştirir; sınır aşımı teklifi engellemesin).
 function _tpCut(v, n){ var s=String(v==null?'':v).replace(/\s+/g,' ').trim(); return s.length>n ? s.slice(0,n).trim() : s; }
@@ -910,23 +911,77 @@ function mtPropNextBtn(p, pad){
 }
 // ═══ BAKIM TEKLİFİ REVİZYONU — YALNIZ bakım teklifleri CRM'den revize edilir (kullanıcı kararı 10 Aralık 2026); diğer türler Teklif Programı'ndan. ═══
 const MT_REV_REASONS = [{v:'',l:'Neden seçin…'},{v:'MUSTERI_TALEBI',l:'Müşteri talebi (kapsam / miktar / sistem değişikliği)'},{v:'FIYAT',l:'Fiyat / kur güncellemesi'},{v:'IC_HATA',l:'İç hata (eksik kalem / yanlış hesap / gözden kaçan)'},{v:'DIGER',l:'Diğer (açıklama zorunlu)'}];
-function mtScopePayload(scope){ return mtScopeClean(scope).map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq], ...(s.lid?{locId:s.lid, location:mtLocName(s)}:{}), ...(s.qty?{qty:s.qty}:{}) }; }); }
-function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.added&&d.added.length)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
-// Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
-async function mtPushScope(p, scope, revise){
-  if(!_sbxQuoteOk(p.quotationId)) throw new Error('Deneme modunda bu teklife yazılamaz.');
-  const res=await fetch(TEKLIF_MTSCOPE_URL,{ method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY},
-    body:JSON.stringify({ quotationId:p.quotationId, maintenanceScope:mtScopePayload(scope), ...(revise?{revise:revise}:{}) }) });
+function mtScopePayload(scope){ const L=mtScopeClean(scope); return L.map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq], recVisits:mtRecVisits(s,L)||MT_VISITS[s.freq], ...(s.lid?{locId:s.lid, location:mtLocName(s)}:{}), ...(s.qty?{qty:s.qty}:{}) }; }); }
+// ═══ BAKIM FİYAT GİRDİLERİ — lokasyon (lid) başına; fiyat Teklif Programı'nda hesaplanır (CRM'de birim tutar TUTULMAZ). ═══
+const MT_MODE_OPTS = [{v:'CAR',l:'Şirket aracı'},{v:'BUS',l:'Otobüs'},{v:'PLANE',l:'Uçak'}];
+const MT_PKG_OPTS = [{v:'TEMEL',l:'Temel paket'},{v:'STANDART',l:'Standart paket'},{v:'KAPSAMLI',l:'Kapsamlı paket'}];
+function mtNum(v){ const t=String(v==null?'':v).trim().replace(',','.'); return t===''?null:Number(t); }
+function mtPricingFilled(pr){ return Object.values(pr||{}).some(function(p){ return p && (String(p.persons||'').trim() || String(p.workDays||'').trim()); }); }
+// Teklif Programı'na giden fiyat girdileri: yalnız kapsamdaki, kişi ve gün girilmiş lokasyonlar. Boş yol günü / gece → otomatik.
+function mtPricingPayload(scope, pr){
+  return mtScopeLocs(scope).map(function(g){
+    const lid=g.lid||'', p=(pr||{})[lid]; if(!p || mtNum(p.persons)==null || mtNum(p.workDays)==null) return null;
+    const t=mtNum(p.travelDays), n=mtNum(p.nights);
+    return { locId:lid, il:g.il||'', persons:mtNum(p.persons), workDays:mtNum(p.workDays), mode:p.mode||'CAR', ...(t==null?{}:{travelDays:t}), ...(n==null?{}:{nights:n}), extraCost:mtNum(p.extraCost)||0, extraKm:mtNum(p.extraKm)||0, pkg:p.pkg||'TEMEL' };
+  }).filter(Boolean);
+}
+// Fiyat bilgisi eksikleri: [] = tamam
+function mtPricingMissing(scope, pr){
+  const out=[];
+  mtScopeLocs(scope).forEach(function(g){
+    const p=(pr||{})[g.lid||'']||{}, ad=mtLocName(g)||'Lokasyon', k=mtNum(p.persons), d=mtNum(p.workDays);
+    if(!(Number.isInteger(k) && k>=1 && k<=50)) out.push(ad+': kişi sayısı (1-50)');
+    if(!(d>=0.5 && d<=60)) out.push(ad+': iş günü (en az 0,5)');
+    [['travelDays','yol günü',30],['extraKm','ek km',2000],['extraCost','ek gider',10000000]].forEach(function(x){ const v=mtNum(p[x[0]]); if(v!=null && !(v>=0 && v<=x[2])) out.push(ad+': '+x[1]); });
+    const n=mtNum(p.nights); if(n!=null && !(Number.isInteger(n) && n>=0 && n<=90)) out.push(ad+': gece sayısı (tam sayı)');
+  });
+  return out;
+}
+// Fiyat önizlemesi: yalnız liste ve net taban döner (maliyet CRM'e gelmez).
+async function mtPreviewPrice(scope, pr){
+  const res=await fetch(TEKLIF_MTCOST_URL,{ method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY},
+    body:JSON.stringify({ maintenanceScope:mtScopePayload(scope), maintenancePricing:mtPricingPayload(scope,pr) }) });
   const body=await res.json().catch(function(){ return null; });
   if(!res.ok || !body || !body.data) throw new Error((body&&body.error&&body.error.message)||('Teklif Programı yanıt vermedi (HTTP '+res.status+')'));
   return body.data;
+}
+function mtTl(n){ return Number(n||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' TL'; }
+// Lokasyon kutusundaki fiyat alanları (yazarken form yeniden çizilmez).
+function mtPricingFields(f, lid){
+  if(!f.mtPricing || typeof f.mtPricing!=='object') f.mtPricing={};
+  const p=f.mtPricing[lid]||(f.mtPricing[lid]={ persons:'', workDays:'', mode:'CAR', travelDays:'', nights:'', extraKm:'', extraCost:'', pkg:'TEMEL' });
+  const cell=function(t,el){ return h('div',{style:{flex:'1 1 105px'}}, h('div',{style:{fontSize:'11px',color:T4,marginBottom:'2px'}},t), el); };
+  const num=function(k,ph){ return inp(ph, p[k]==null?'':String(p[k]), function(v){ p[k]=v; }, 'text', {}, 'input'); };
+  return h('div',{style:{background:'#fff',border:'1px dashed #86efac',borderRadius:'8px',padding:'8px',marginBottom:'6px'}},
+    h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f5132',marginBottom:'5px'}},'💰 Fiyat bilgileri (bir ziyaret için)'),
+    h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
+      cell('Kişi sayısı *', num('persons','ör. 2')),
+      cell('İş günü *', num('workDays','ör. 1')),
+      cell('Ulaşım *', sel(MT_MODE_OPTS, p.mode||'CAR', function(v){ p.mode=v; })),
+      cell('Paket', sel(MT_PKG_OPTS, p.pkg||'TEMEL', function(v){ p.pkg=v; }))),
+    h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'5px'}},
+      cell('Yol günü', num('travelDays','otomatik')),
+      cell('Konaklama gecesi', num('nights','otomatik')),
+      cell('Ek km (tek yön)', num('extraKm','0')),
+      cell('Ek gider (TL)', num('extraCost','0'))));
+}
+function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.discountClamped!=null)?(' ⚠ İndirim, taban fiyat nedeniyle %'+(Math.round(d.discountClamped*1000)/10).toLocaleString('tr-TR')+' oranına çekildi.'):'')+((d.added&&d.added.length && !d.priced)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
+// Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
+async function mtPushScope(p, scope, revise, pricing){
+  const pl=mtPricingPayload(scope, pricing);
+  if(!_sbxQuoteOk(p.quotationId)) throw new Error('Deneme modunda bu teklife yazılamaz.');
+  const res=await fetch(TEKLIF_MTSCOPE_URL,{ method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY},
+    body:JSON.stringify({ quotationId:p.quotationId, maintenanceScope:mtScopePayload(scope), ...(pl.length?{maintenancePricing:pl}:{}), ...(revise?{revise:revise}:{}) }) });
+  const body=await res.json().catch(function(){ return null; });
+  if(!res.ok || !body || !body.data) throw new Error((body&&body.error&&body.error.message)||('Teklif Programı yanıt vermedi (HTTP '+res.status+')'));
+  return { ...body.data, priced:pl.length>0 };
 }
 function buildMtReviseModal(propId){
   const p=(state.proposals||[]).find(function(x){ return x.id===propId; });
   const close=function(){ setState({modal:null}); };
   if(!p || !mtPropIs(p) || mtScopeMode(p)!=='revise') return modal('Bakım Teklifini Revize Et', h('div',{style:{fontSize:'13px'}},'Bu teklif şu anda revize edilemez (taslak, sonuçlanmış ya da bakım teklifi değil).'), close, '520px');
   // Taslak state.modal'da tutulur: arka plan yeniden çiziminde girilenler kaybolmaz
-  const f=state.modal.draft || (state.modal.draft={ mtScope:mtScopeClean(p.mtScope), reason:'', note:'' });
+  const f=state.modal.draft || (state.modal.draft={ mtScope:mtScopeClean(p.mtScope), mtPricing:JSON.parse(JSON.stringify(p.mtPricing||{})), reason:'', note:'' });
   const fReason=sel(MT_REV_REASONS, f.reason, function(v){ f.reason=v; });
   const fNote=inp('Açıklama (ör. müşteri algılama sistemini de istedi)', f.note, function(v){ f.note=v; });
   const scopeBox=mtScopeEditor(f,'revise'), err=h('div',{});
@@ -934,20 +989,20 @@ function buildMtReviseModal(propId){
   const save=async function(){
     if(busy) return;
     if(!_formMissing(err, [{label:'Revizyon nedeni', el:fReason, ok:!!f.reason},{label:'Açıklama', el:fNote, ok:f.reason!=='DIGER' || !!String(f.note||'').trim()}]
-      .concat(mtScopeMissing(f.mtScope).map(function(l){ return {label:l, el:scopeBox, ok:false}; })))) return;
+      .concat(mtScopeMissing(f.mtScope).concat(mtPricingFilled(f.mtPricing)?mtPricingMissing(f.mtScope,f.mtPricing):[]).map(function(l){ return {label:l, el:scopeBox, ok:false}; })))) return;
     busy=true; showToast('⏳ Revizyon oluşturuluyor…','#2563eb');
     try{
       const scope=mtScopeClean(f.mtScope);
-      const d=await mtPushScope(p, scope, { reason:f.reason, note:String(f.note||'').trim()||null, by:((state.currentUser&&state.currentUser.displayName)||'').slice(0,80) });
+      const d=await mtPushScope(p, scope, { reason:f.reason, note:String(f.note||'').trim()||null, by:((state.currentUser&&state.currentUser.displayName)||'').slice(0,80) }, f.mtPricing);
       const cur=(state.proposals||[]).find(function(x){ return x.id===p.id; })||p;
-      const np={ ...cur, mtScope:scope, quotationStatus:'DRAFT', ...stamp() };
+      const np={ ...cur, mtScope:scope, mtPricing:f.mtPricing||{}, quotationStatus:'DRAFT', ...stamp() };
       await saveDoc('proposals', np.id, np);
       setState({ proposals:(state.proposals||[]).map(function(x){ return x.id===np.id?np:x; }), modal:null });
-      showToast('✅ '+(d.mode==='revised'?('Revizyon #'+(Number(d.revisionNumber)-1)+' açıldı'):'Taslak güncellendi')+'.'+mtPushNote(d)+' "Taslağı Aç" ile fiyatları tamamlayıp gönderin.','#16a34a');
+      showToast('✅ '+(d.mode==='revised'?('Revizyon #'+(Number(d.revisionNumber)-1)+' açıldı'):'Taslak güncellendi')+'.'+mtPushNote(d)+' "Taslağı Aç" ile fiyatı kontrol edip gönderin.','#16a34a');
     }catch(e){ busy=false; showToast('⚠ Revizyon oluşturulamadı: '+((e&&e.message)||e),'#dc2626'); }
   };
   return modal('Bakım Teklifini Revize Et', h('div',{},
-    h('div',{style:{fontSize:'12.5px',color:T2,marginBottom:'10px'}}, h('b',{},p.title||''),' — yeni revizyon taslak açılır, girilmiş fiyatlar korunur; önceki teklif geçmişte kalır.'),
+    h('div',{style:{fontSize:'12.5px',color:T2,marginBottom:'10px'}}, h('b',{},p.title||''),' — yeni revizyon taslak açılır (fiyat bilgileri girilmişse yeniden hesaplanır); önceki teklif geçmişte kalır.'),
     field('Revizyon Nedeni *',fReason), field('Açıklama',fNote), scopeBox, err,
     h('div',{style:{display:'flex',gap:'10px'}},
       btn('Revizyonu Oluştur',save,'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
@@ -1190,8 +1245,9 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
     return;
   }
   // Bakım teklifi: sistem ve periyotlar girilmeden teklif açılmaz (kalemler ve kapsam tablosu bundan oluşur).
-  if (proposal && proposal.salesType==='bakim' && mtScopeMissing(proposal.mtScope).length) {
-    showToast('⚠ Önce bakım kapsamı tamamlanmalı: ' + mtScopeMissing(proposal.mtScope).join(', '),'#dc2626');
+  const _mtEksik = (proposal && proposal.salesType==='bakim') ? mtScopeMissing(proposal.mtScope).concat(mtPricingMissing(proposal.mtScope, proposal.mtPricing)) : [];
+  if (_mtEksik.length) {
+    showToast('⚠ Önce bakım kapsamı ve fiyat bilgileri tamamlanmalı: ' + _mtEksik.join(', '),'#dc2626');
     setState({ modal:{ type:'proposal', item:(state.proposals||[]).find(function(x){ return x.id===proposal.id; }) || proposal } });
     return;
   }
@@ -1266,7 +1322,7 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
         currency: currency,
         language: language,
         isService: isService,
-        ...((isService && proposal && proposal.salesType==='bakim') ? { maintenanceScope: mtScopePayload(proposal.mtScope) } : {}),
+        ...((isService && proposal && proposal.salesType==='bakim') ? { maintenanceScope: mtScopePayload(proposal.mtScope), maintenancePricing: mtPricingPayload(proposal.mtScope, proposal.mtPricing) } : {}),
       }),
     });
     const body = await res.json().catch(() => null);
@@ -3071,7 +3127,7 @@ function buildDupModal(){
   return modal('🔎 Olası Mükerrer Kayıtlar', body, ()=>setState({modal:null}), '760px');
 }
 async function saveProp(form, isEdit) {
-  const _autoQuote = !!(form && form.autoQuote); if(form){ if(form.salesType==='bakim') form.mtScope=mtScopeClean(form.mtScope); else delete form.mtScope; delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
+  const _autoQuote = !!(form && form.autoQuote); if(form){ if(form.salesType==='bakim') form.mtScope=mtScopeClean(form.mtScope); else { delete form.mtScope; delete form.mtPricing; } delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
   setState({saving:true});
   const id = isEdit ? form.id : genId();
   const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
@@ -3814,8 +3870,9 @@ function buildPropModal(item) {
   const _save=async _auto=>{
     if(_busy) return; _busy=true;
     try{
-      if(item && f.salesType==='bakim' && _scMode==='sync' && JSON.stringify(mtScopePayload(f.mtScope))!==JSON.stringify(mtScopePayload(item.mtScope))){
-        const d=await mtPushScope(item, f.mtScope);
+      const _sig=function(x){ return JSON.stringify([mtScopePayload(x.mtScope), mtPricingPayload(x.mtScope, x.mtPricing)]); };
+      if(item && f.salesType==='bakim' && _scMode==='sync' && _sig(f)!==_sig(item)){
+        const d=await mtPushScope(item, f.mtScope, null, f.mtPricing);
         if(mtPushNote(d)) setTimeout(()=>showToast('📋 Teklif Programı güncellendi.'+mtPushNote(d),'#0369a1'),600);
       }
       await saveProp({...f,amount:Number(f.amount)||0,...(_auto?{autoQuote:true}:{})},!!item);
@@ -3851,7 +3908,7 @@ function buildPropModal(item) {
           {label:'Satış Türü', el:fSalesType, ok:!!f.salesType},
           {label:'Hazırlayan', el:prepContainer, ok:!!f.preparedBy},
           {label:'Son Gönderim Tarihi', el:fValid, ok:!!f.validUntil || !_draft},
-          ...((f.salesType==='bakim' && ((_scMode==='free' && _draft) || _scMode==='sync')) ? mtScopeMissing(f.mtScope).map(l=>({label:l, el:scopeBox, ok:false})) : []),
+          ...((f.salesType==='bakim' && ((_scMode==='free' && _draft) || _scMode==='sync')) ? mtScopeMissing(f.mtScope).concat((_scMode==='free' || mtPricingFilled(f.mtPricing))?mtPricingMissing(f.mtScope,f.mtPricing):[]).map(l=>({label:l, el:scopeBox, ok:false})) : []),
         ])) return;
         {if(!_dupGate(f,item)) return;if(['Gönderildi','Revize','Onaylandı'].indexOf(f.status)>=0 && (!item || item.status!==f.status) && !(f.quotationId && !f.quotationDeleted)){showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. Önce listeden "Teklif Oluştur" veya "Teklifi Kopyala" ile teklifi hazırlayın.','#dc2626');return;}if(f.status==='Gönderildi'&&!f.sentDate)f.sentDate=today();_save(_auto);}},_auto?'#ecfdf5':'linear-gradient(135deg,#3b82f6,#6366f1)',_auto?'#15803d':'#fff','11px 16px',{flex:'1',fontSize:'14px',...(_auto?{border:'1px solid #86efac'}:{})})),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
@@ -11852,6 +11909,22 @@ function mtScopeEditor(f, mode){
           mtStd(s)+' · '+(rec ? ('Önerilen: yılda '+rec+' bakım'+(low?' — ⚠ seçilen sayı önerinin altında':'')) : 'Öneri için pompa tipini seçin')) : h('span'),
         low ? h('div',{style:{marginTop:'5px'}}, inp('Gerekçe (zorunlu) — ör. müşteri talebi', s.reason||'', function(v){ s.reason=v; })) : h('span'));
     };
+    const priceOut=h('div',{style:{fontSize:'12.5px',color:T1,marginTop:'6px'}});
+    const priceBtn=btn('💰 Fiyatı Hesapla',async function(){
+      const miss=mtScopeMissing(f.mtScope).concat(mtPricingMissing(f.mtScope,f.mtPricing));
+      priceOut.innerHTML='';
+      if(miss.length){ priceOut.appendChild(h('div',{style:{color:'#b91c1c'}},'Eksik: '+miss.join(' · '))); return; }
+      priceOut.appendChild(h('div',{},'⏳ Hesaplanıyor…'));
+      try{
+        const d=await mtPreviewPrice(f.mtScope, f.mtPricing), locs=mtScopeLocs(f.mtScope);
+        priceOut.innerHTML='';
+        d.locations.forEach(function(x){
+          const g=locs.find(function(l){ return (l.lid||'')===x.locId; });
+          priceOut.appendChild(h('div',{}, h('b',{},(g&&mtLocName(g))||'Lokasyon'),' — yıllık liste: '+mtTl(x.listTotal)+' · indirimle inilebilecek en düşük net: '+mtTl(x.minNetTotal)+' · '+x.nights+' gece, '+x.travelDays+' yol günü'));
+        });
+        priceOut.appendChild(h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'3px'}},'Teklifte en yüksek indirim: %'+(Math.floor(d.maxDiscount*1000)/10).toLocaleString('tr-TR')+' · KDV hariç, TL (teklif dövizine kurla çevrilir). Bilgileri değiştirirseniz yeniden hesaplayın.'));
+      }catch(e){ priceOut.innerHTML=''; priceOut.appendChild(h('div',{style:{color:'#b91c1c'}},'⚠ '+((e&&e.message)||e))); }
+    },'#fef9c3','#854d0e','8px 14px',{fontSize:'12px',border:'1px solid #fde047',marginLeft:'6px'});
     const locBox=function(lid,n){
       const rows=L.filter(function(s){ return s.lid===lid; }), g=rows[0], setAll=function(k,v){ L.forEach(function(s){ if(s.lid===lid) s[k]=v; }); };
       const addAfter=function(list){ L.splice(L.indexOf(rows[rows.length-1])+1,0,...list); draw(); };
@@ -11860,8 +11933,9 @@ function mtScopeEditor(f, mode){
           h('b',{style:{fontSize:'12px',color:'#0f5132',whiteSpace:'nowrap'}},'📍 Lokasyon'+(lids.length>1?(' '+(n+1)):'')+' *'),
           h('div',{style:{flex:'1 1 130px'}}, mtIlSel(g.il,function(v){ setAll('il',v); })),
           h('div',{style:{flex:'2 1 170px'}}, inp('Tesis adı (aynı ilde birden çok tesis varsa zorunlu)',g.site||'',function(v){ setAll('site',String(v).slice(0,80)); })),
-          lids.length>1 ? btn('Lokasyonu sil',function(){ f.mtScope=L.filter(function(s){ return s.lid!==lid; }); draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'11px'}) : h('span')),
+          lids.length>1 ? btn('Lokasyonu sil',function(){ f.mtScope=L.filter(function(s){ return s.lid!==lid; }); if(f.mtPricing) delete f.mtPricing[lid]; draw(); },'#fee2e2','#b91c1c','6px 10px',{fontSize:'11px'}) : h('span')),
         ...rows.map(sysRow),
+        mtPricingFields(f, lid),
         h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
           btn('+ Sistem Ekle',function(){ addAfter([blank(g)]); },'#dcfce7','#15803d','7px 12px',{fontSize:'12px'}),
           // Adetler kopyalanmaz: her ilde farklıdır, yanlışlıkla aynı kalmasın
@@ -11871,8 +11945,9 @@ function mtScopeEditor(f, mode){
       lbl('🔁 Bakım Kapsamı ve Periyotları *'+(lids.length>1?(' — '+lids.length+' lokasyon'):'')),
       ...lids.map(locBox),
       btn('+ Boş Lokasyon Ekle',function(){ L.push(blank({lid:'l'+genId()})); draw(); },'#fff','#0f5132','7px 12px',{fontSize:'12px',border:'1px solid #86efac'}),
-      h('div',{style:{fontSize:'11px',color:T4,marginTop:'6px'}}, mode==='revise' ? 'Yeni sistem ve lokasyonlar teklife fiyatsız eklenir, çıkarılanlar yeni revizyondan düşer.'
-        : mode==='sync' ? 'Kaydedince Teklif Programı\'ndaki taslak da güncellenir; girilmiş fiyatlar korunur.'
+      priceBtn, priceOut,
+      h('div',{style:{fontSize:'11px',color:T4,marginTop:'6px'}}, mode==='revise' ? 'Fiyat, girilen bilgilerden yeniden hesaplanır; çıkarılan sistemler yeni revizyondan düşer.'
+        : mode==='sync' ? 'Kaydedince Teklif Programı\'ndaki taslak da güncellenir ve fiyat yeniden hesaplanır.'
         : 'Her lokasyon teklifte ayrı bölüm olur; kazanılınca her lokasyon için ayrı bakım sözleşmesi açılır.')));
   };
   draw();
