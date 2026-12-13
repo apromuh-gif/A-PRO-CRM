@@ -756,6 +756,8 @@ function selectTeklifFormat(defaultFormat, locked) {
     confirmBtn.onclick = () => { const win = openLoadingTab(); overlay.remove(); resolve({format: selFormat, currency: selCurrency, language: selLanguage, win}); };
     box.appendChild(confirmBtn);
     function syncConfirm() {
+      // Pasifken neyin eksik olduğu düğmede yazar.
+      confirmBtn.textContent = !selFormat ? 'Teklif türü seçin' : !selCurrency ? 'Para birimi seçin' : !selLanguage ? 'Teklif dili seçin' : 'Teklif Oluştur →';
       if(selFormat && selCurrency && selLanguage){
         confirmBtn.disabled = false;
         confirmBtn.style.background = '#2563eb';
@@ -769,6 +771,7 @@ function selectTeklifFormat(defaultFormat, locked) {
     box.appendChild(cancel);
     overlay.appendChild(box);
     document.body.appendChild(overlay);
+    langBtns[0].onclick();   // dil Türkçe seçili gelir; İngilizce gerekirse değiştirilir
     // Varsayılan tür (örn. servisten açılan talepte 'Teknik Servis') önceden seçili gelir.
     if(defaultFormat){ const _ix = formats.findIndex(x=>x.value===defaultFormat); if(_ix>=0 && fmtBtns[_ix]) fmtBtns[_ix].onclick(); }
   });
@@ -3978,28 +3981,25 @@ function brkFinalize(f){
   const c=brkContract(f.customerId, f.createdAt, f.id);
   b.contracted=!!c; b.contractId=c?c.m.id:''; b.included=!!(c && c.pkg==='KAPSAMLI' && c.used<2);
 }
-function brkPersons(b){ const n=mtNum(b.persons); return n==null ? 2 : n; }   // eski kayıtta kişi yok → 2
 function brkFree(s){ const b=s && s.breakdown; return !!(b && b.on && b.included); }
 function brkMissing(f){
   const b=f.breakdown; if(!b || !b.on) return [];
-  const out=[], d=mtNum(b.days), k=mtNum(b.extraKm), n=brkPersons(b);
+  const out=[], d=mtNum(b.days);
   if(!b.il) out.push('Arıza ili');
-  if(!(Number.isInteger(n) && n>=1 && n<=20)) out.push('Kişi sayısı (1-20 tam sayı)');
   if(!(Number.isInteger(d) && d>=1 && d<=30)) out.push('İş günü (1-30 tam sayı)');
-  if(k!=null && !(k>=0 && k<=2000)) out.push('Ek km (0-2000)');
   return out;
 }
+// Fiyat sabit tarifedir (Teklif Programı): yalnız il, iş günü, zaman ve sözleşme durumu belirler.
 function brkPayload(s){
   const b=s.breakdown;
-  const ids=(state.proposals||[]).filter(function(p){ return p.customerId===s.customerId && p.salesType==='bakim' && p.quotationId && !p.quotationDeleted; }).map(function(p){ return p.quotationId; }).slice(-20);
-  return { il:b.il, persons:brkPersons(b), mode:b.mode||'CAR', days:mtNum(b.days)||1, timing:b.timing||'NORMAL', extraKm:mtNum(b.extraKm)||0, contracted:!!b.contracted, included:!!b.included, maintenanceQuotationIds:ids };
+  return { il:b.il, days:mtNum(b.days)||1, timing:b.timing||'NORMAL', contracted:!!b.contracted, included:!!b.included };
 }
 // Servis talebi formundaki arıza kutusu. draw() yalnız bu kutuyu yeniden çizer.
 function brkBox(f){
   const box=h('div',{});
   const draw=function(){
     box.innerHTML='';
-    const b=f.breakdown||(f.breakdown={ on:false, il:'', persons:'2', mode:'CAR', days:'1', timing:'NORMAL', extraKm:'' });
+    const b=f.breakdown||(f.breakdown={ on:false, il:'', days:'1', timing:'NORMAL' });
     const locked=!!(f.proposalId || f.opportunityId);
     const chk=h('input',{type:'checkbox'}); chk.checked=!!b.on; chk.disabled=locked;
     chk.addEventListener('change',function(){ b.on=chk.checked; if(b.on && !b.il){ const c=brkContract(f.customerId,f.createdAt,f.id); if(c && c.m.mtIl) b.il=c.m.mtIl; } draw(); });
@@ -4020,15 +4020,12 @@ function brkBox(f){
     const cell=function(t,el){ return h('div',{style:{flex:'1 1 120px'}}, h('div',{style:{fontSize:'11px',color:T4,marginBottom:'2px'}},t), el); };
     const clear=function(){ out.textContent=''; };
     const il=mtIlSel(b.il,function(v){ b.il=v; clear(); });
-    const mode=sel(MT_MODE_OPTS,b.mode||'CAR',function(v){ b.mode=v; clear(); });
-    const persons=inp('2',b.persons==null?'2':b.persons,function(v){ b.persons=v; clear(); });
     const days=inp('1',b.days,function(v){ b.days=v; clear(); });
     const tm=sel(BRK_TIMING_OPTS,b.timing||'NORMAL',function(v){ b.timing=v; clear(); });
-    const km=inp('0',b.extraKm,function(v){ b.extraKm=v; clear(); });
-    [il,persons,mode,days,tm,km].forEach(function(e){ e.disabled=locked; });
+    [il,days,tm].forEach(function(e){ e.disabled=locked; });
     box.appendChild(h('div',{style:{background:'#fff',border:'1px dashed #fca5a5',borderRadius:'8px',padding:'8px',marginBottom:'10px'}},
       h('div',{style:{fontSize:'12px',marginBottom:'6px'}},info),
-      h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}}, cell('İl *',il), cell('Kişi sayısı *',persons), cell('Ulaşım *',mode), cell('İş günü *',days), cell('Zaman',tm), cell('Ek km (tek yön)',km)),
+      h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}}, cell('İl *',il), cell('İş günü *',days), cell('Zaman',tm)),
       btn('Fiyatı Hesapla',async function(){
         const miss=brkMissing(f); if(miss.length || !f.customerId){ out.textContent='⚠ Eksik: '+(f.customerId?miss:['Müşteri'].concat(miss)).join(', '); return; }
         out.textContent='⏳ Hesaplanıyor…';
@@ -4037,7 +4034,7 @@ function brkBox(f){
           const res=await fetch(TEKLIF_BRKCOST_URL,{ method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY}, body:JSON.stringify(brkPayload(copy)) });
           const body=await res.json().catch(function(){ return null; });
           if(!res.ok || !body || !body.data) throw new Error((body&&body.error&&body.error.message)||('Teklif Programı yanıt vermedi (HTTP '+res.status+')'));
-          out.textContent='Arıza bedeli: '+mtTl(body.data.listTotal)+' (KDV hariç, yedek parça ayrıca)';
+          out.textContent='Arıza bedeli: '+Number(body.data.listTotal||0).toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+' € (liste, KDV hariç, yedek parça ayrıca)';
         }catch(e){ out.textContent='⚠ '+((e&&e.message)||e); }
       },'#fef2f2','#b91c1c','6px 12px',{fontSize:'12px',marginTop:'8px',border:'1px solid #fca5a5',borderRadius:'7px'}),
       out));
