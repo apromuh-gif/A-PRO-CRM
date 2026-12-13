@@ -926,18 +926,38 @@ const MT_PKG_INFO = {
   STANDART:['Temel paket içeriği','Bakımda kullanılan sarf malzemeleri dahil','Yedek parça ayrıca'],
   KAPSAMLI:['Standart paket içeriği','Yılda 2 arıza çağrısı dahil (2 teknisyen, 1 güne kadar, ulaşım dahil)','Yedek parça ayrıca']
 };
-// Tıklanabilir paket kartları; seçim formu yeniden çizmeden işaretlenir.
+// Tıklanabilir paket kartları (zorunlu seçim); seçim formu yeniden çizmeden işaretlenir.
+// Seçim yokken kutu turuncu uyarı verir; seçilen kart dolu yeşil olur ve "SEÇİLDİ" yazar.
 function mtPkgCards(value, onPick){
-  const wrap=h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'8px'}});
+  const msg=h('div',{style:{fontSize:'12px',fontWeight:'800',marginTop:'4px'}});
+  const list=h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',marginTop:'6px'}});
+  const wrap=h('div',{style:{borderRadius:'10px',padding:'8px',marginTop:'4px'}},msg,list);
   const cards=MT_PKG_OPTS.map(function(o){
-    const card=h('button',{type:'button',style:{flex:'1 1 150px',textAlign:'left',cursor:'pointer',borderRadius:'8px',padding:'8px 10px',fontFamily:"'DM Sans',sans-serif",color:T1},
+    const mark=h('span',{style:{flex:'0 0 auto',fontSize:'18px',lineHeight:'1'}});
+    const tag=h('span',{style:{marginLeft:'auto',fontSize:'10px',fontWeight:'800',background:'#fff',color:'#15803d',borderRadius:'999px',padding:'2px 8px'}},'✓ SEÇİLDİ');
+    const card=h('button',{type:'button',style:{flex:'1 1 150px',textAlign:'left',cursor:'pointer',borderRadius:'8px',padding:'9px 10px',fontFamily:"'DM Sans',sans-serif"},
       onclick:function(){ value=o.v; onPick(o.v); paint(); }},
-      h('div',{style:{fontSize:'13px',fontWeight:'800',marginBottom:'4px'}},o.l),
+      h('div',{style:{display:'flex',alignItems:'center',gap:'6px',marginBottom:'5px'}}, mark, h('span',{style:{fontSize:'13px',fontWeight:'800'}},o.l), tag),
       ...MT_PKG_INFO[o.v].map(function(t){ return h('div',{style:{fontSize:'11px',lineHeight:'1.45'}},'• '+t); }));
-    wrap.appendChild(card);
-    return { v:o.v, el:card };
+    list.appendChild(card);
+    return { v:o.v, el:card, mark:mark, tag:tag };
   });
-  const paint=function(){ cards.forEach(function(c){ const on=c.v===value; c.el.style.border=on?'2px solid #15803d':'1px solid #cbd5e1'; c.el.style.background=on?'#f0fdf4':'#fff'; c.el.setAttribute('aria-pressed', String(on)); }); };
+  const paint=function(){
+    const picked=cards.some(function(c){ return c.v===value; });
+    wrap.style.border=picked?'2px solid #bbf7d0':'2px solid #ea580c';
+    wrap.style.background=picked?'transparent':'#fff7ed';
+    msg.textContent=picked?'✓ Paket seçildi':'⚠ Bir bakım paketi seçin (zorunlu)';
+    msg.style.color=picked?'#15803d':'#c2410c';
+    cards.forEach(function(c){
+      const on=c.v===value;
+      c.el.style.border=on?'2px solid #14532d':'2px solid #94a3b8';
+      c.el.style.background=on?'#15803d':'#fff';
+      c.el.style.color=on?'#fff':T1;
+      c.mark.textContent=on?'◉':'○';
+      c.tag.style.display=on?'inline-block':'none';
+      c.el.setAttribute('aria-pressed', String(on));
+    });
+  };
   paint();
   return wrap;
 }
@@ -951,6 +971,14 @@ function mtPricingPayload(scope, pr){
     return { locId:lid, il:g.il||'', persons:mtNum(p.persons), workDays:mtNum(p.workDays), mode:p.mode||'CAR', ...(t==null?{}:{travelDays:t}), ...(n==null?{}:{nights:n}), extraCost:mtNum(p.extraCost)||0, extraKm:mtNum(p.extraKm)||0, pkg:p.pkg||'TEMEL' };
   }).filter(Boolean);
 }
+// İş günü = TEK ziyaretin süresi. Yıllık toplamı göstererek yıllık sürenin yazılmasını önler.
+function mtDurationText(rows, workDays){
+  const freqs=(rows||[]).map(function(s){ return MT_VISITS[s.freq]||0; }).filter(Boolean);
+  const trips=freqs.length?Math.max.apply(null,freqs):0, d=mtNum(workDays);
+  if(!trips || !(d>0)) return '';
+  const tr=function(n){ return n.toLocaleString('tr-TR'); };
+  return 'Bu girişle: yılda '+trips+' ziyaret × '+tr(d)+' gün = '+tr(trips*d)+' iş günü.'+(new Set(freqs).size>1?' Ziyaretlerin süresi farklıysa ortalamasını girin.':'');
+}
 // Fiyat bilgisi eksikleri: [] = tamam
 function mtPricingMissing(scope, pr){
   const out=[];
@@ -960,6 +988,7 @@ function mtPricingMissing(scope, pr){
     if(!(d>=0.5 && d<=60)) out.push(ad+': iş günü (en az 0,5)');
     [['travelDays','yol günü',30],['extraKm','ek km',2000],['extraCost','ek gider',10000000]].forEach(function(x){ const v=mtNum(p[x[0]]); if(v!=null && !(v>=0 && v<=x[2])) out.push(ad+': '+x[1]); });
     const n=mtNum(p.nights); if(n!=null && !(Number.isInteger(n) && n>=0 && n<=90)) out.push(ad+': gece sayısı (tam sayı)');
+    if(!p.pkg) out.push(ad+': bakım paketi seçilmedi');
   });
   return out;
 }
@@ -975,14 +1004,21 @@ function mtTl(n){ return Number(n||0).toLocaleString('tr-TR',{minimumFractionDig
 // Lokasyon kutusundaki fiyat alanları (yazarken form yeniden çizilmez).
 function mtPricingFields(f, lid){
   if(!f.mtPricing || typeof f.mtPricing!=='object') f.mtPricing={};
-  const p=f.mtPricing[lid]||(f.mtPricing[lid]={ persons:'', workDays:'', mode:'CAR', travelDays:'', nights:'', extraKm:'', extraCost:'', pkg:'TEMEL' });
+  const p=f.mtPricing[lid]||(f.mtPricing[lid]={ persons:'', workDays:'', mode:'CAR', travelDays:'', nights:'', extraKm:'', extraCost:'', pkg:'' });
   const cell=function(t,el){ return h('div',{style:{flex:'1 1 105px'}}, h('div',{style:{fontSize:'11px',color:T4,marginBottom:'2px'}},t), el); };
   const num=function(k,ph){ return inp(ph, p[k]==null?'':String(p[k]), function(v){ p[k]=v; }, 'text', {}, 'input'); };
+  const total=h('div',{style:{fontWeight:'800',marginTop:'3px'}});
+  const paintTotal=function(){ total.textContent=mtDurationText(mtScopeClean(f.mtScope).filter(function(s){ return (s.lid||'')===(lid||''); }), p.workDays); };
+  const days=inp('ör. 1', p.workDays==null?'':String(p.workDays), function(v){ p.workDays=v; paintTotal(); }, 'text', {}, 'input');
+  paintTotal();
   return h('div',{style:{background:'#fff',border:'1px dashed #86efac',borderRadius:'8px',padding:'8px',marginBottom:'6px'}},
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f5132',marginBottom:'5px'}},'💰 Fiyat bilgileri (bir ziyaret için)'),
+    h('div',{style:{background:'#fffbeb',border:'1px solid #f59e0b',borderRadius:'8px',padding:'7px 9px',marginBottom:'7px',fontSize:'12px',lineHeight:'1.45',color:'#78350f'}},
+      h('div',{},'⏱ İş günü, TEK bir bakım ziyaretinde sahada gereken süredir (yıllık toplam değil). Maliyeti ve fiyatı doğrudan belirler; tüm sistemleri ve adetleri düşünerek girin.'),
+      total),
     h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
       cell('Kişi sayısı *', num('persons','ör. 2')),
-      cell('İş günü *', num('workDays','ör. 1')),
+      cell('İş günü (tek ziyaret) *', days),
       cell('Ulaşım *', sel(MT_MODE_OPTS, p.mode||'CAR', function(v){ p.mode=v; }))),
     h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'5px'}},
       cell('Yol günü', num('travelDays','otomatik')),
@@ -990,7 +1026,7 @@ function mtPricingFields(f, lid){
       cell('Ek km (tek yön)', num('extraKm','0')),
       cell('Ek gider (TL)', num('extraCost','0'))),
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f5132',marginTop:'10px'}},'📦 Bakım paketi *'),
-    mtPkgCards(p.pkg||'TEMEL', function(v){ p.pkg=v; }));
+    mtPkgCards(p.pkg||'', function(v){ p.pkg=v; }));
 }
 function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.discountClamped!=null)?(' ⚠ İndirim, taban fiyat nedeniyle %'+(Math.round(d.discountClamped*1000)/10).toLocaleString('tr-TR')+' oranına çekildi.'):'')+((d.added&&d.added.length && !d.priced)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
 // Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.

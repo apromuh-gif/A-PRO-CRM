@@ -32,4 +32,14 @@ assert.strictEqual(ctx.brkFree(brk({days:'3'})), true, 'dahil hak gün sayısın
 assert.deepStrictEqual([...ctx.brkMissing(brk({days:'0'}))], ['İş günü (1-30 tam sayı)']);
 assert.deepStrictEqual([...ctx.brkMissing(brk({il:''}))], ['Arıza ili']);
 assert.deepStrictEqual(Object.keys(ctx.brkPayload(brk({persons:'4'}))).sort(), ['contracted','days','il','included','timing'], 'sabit tarife: kişi/ulaşım/km gönderilmez');
+// Paket seçimi zorunlu
+ctx.mtScopeLocs=()=>[{lid:'l1'}]; ctx.mtLocName=()=>'Adana';
+vm.runInContext(fn('mtPricingMissing'), ctx);
+assert.deepStrictEqual([...ctx.mtPricingMissing([], {l1:{persons:'2',workDays:'1',pkg:''}})], ['Adana: bakım paketi seçilmedi']);
+assert.deepStrictEqual([...ctx.mtPricingMissing([], {l1:{persons:'2',workDays:'1',pkg:'TEMEL'}})], []);
+// Tek ziyaret süresi → yıllık toplam
+vm.runInContext(main.match(/const MT_VISITS = \{.*\};/)[0].replace('const','var')+'\n'+fn('mtNum')+'\n'+fn('mtDurationText'), ctx);
+assert.strictEqual(ctx.mtDurationText([{freq:'3aylik'},{freq:'3aylik'}],'10'), 'Bu girişle: yılda 4 ziyaret × 10 gün = 40 iş günü.');
+assert.ok(ctx.mtDurationText([{freq:'3aylik'},{freq:'6aylik'}],'1,5').includes('× 1,5 gün = 6 iş günü. Ziyaretlerin'));
+assert.strictEqual(ctx.mtDurationText([{freq:'3aylik'}],''), '');
 console.log('✅ bakım paketi testleri geçti');
