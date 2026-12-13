@@ -30,6 +30,7 @@ const brk=o=>({ customerId:'c', breakdown:{ on:true, il:'Ankara', days:'1', extr
 assert.strictEqual(ctx.brkFree(brk({})), true, 'eski kayıt 2 kişi sayılır');
 assert.strictEqual(ctx.brkFree(brk({persons:'2'})), true);
 assert.strictEqual(ctx.brkFree(brk({persons:'5'})), true, 'dahil hak kişi sayısından bağımsız');
+assert.strictEqual(ctx.brkFree(brk({days:'3'})), true, 'dahil hak gün sayısından bağımsız');
 assert.deepStrictEqual([...ctx.brkMissing(brk({persons:'0'}))], ['Kişi sayısı (1-20 tam sayı)']);
 assert.deepStrictEqual([...ctx.brkMissing(brk({persons:'4'}))], []);
 ctx.state={ proposals:[] };

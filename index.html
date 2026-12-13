@@ -3980,7 +3980,7 @@ function brkFinalize(f){
   b.contracted=!!c; b.contractId=c?c.m.id:''; b.included=!!(c && c.pkg==='KAPSAMLI' && c.used<2);
 }
 function brkPersons(b){ const n=mtNum(b.persons); return n==null ? 2 : n; }   // eski kayıtta kişi yok → 2
-function brkFree(s){ const b=s && s.breakdown; return !!(b && b.on && b.included && (Number(b.days)||1)<=1); }
+function brkFree(s){ const b=s && s.breakdown; return !!(b && b.on && b.included); }
 function brkMissing(f){
   const b=f.breakdown; if(!b || !b.on) return [];
   const out=[], d=mtNum(b.days), k=mtNum(b.extraKm), n=brkPersons(b);
@@ -4015,7 +4015,7 @@ function brkBox(f){
     const contracted=f.proposalId ? b.contracted : !!c;
     const inc=f.proposalId ? b.included : !!(c && c.pkg==='KAPSAMLI' && c.used<2);
     const info=!f.customerId ? 'Sözleşme durumu için müşteri seçin.'
-      : (contracted ? ('✅ Sözleşmeli müşteri'+(c?(': '+(c.m.jobName||'Bakım sözleşmesi')+(c.m.mtEndDate?(' (bitiş '+_toTR(c.m.mtEndDate)+')'):'')):'')+(inc?(' — Kapsamlı pakete dahil çağrı'+(c?(' ('+(c.used+1)+'/2)'):'')+': ilk gün ücretsiz'):''))
+      : (contracted ? ('✅ Sözleşmeli müşteri'+(c?(': '+(c.m.jobName||'Bakım sözleşmesi')+(c.m.mtEndDate?(' (bitiş '+_toTR(c.m.mtEndDate)+')'):'')):'')+(inc?(' — Kapsamlı pakete dahil çağrı'+(c?(' ('+(c.used+1)+'/2)'):'')+': ek ücret yok'):''))
       : '⚠ Aktif bakım sözleşmesi yok: sözleşmesiz tarife uygulanır.');
     const out=h('div',{style:{fontSize:'13px',fontWeight:'700',color:'#0f5132',marginTop:'6px'}});
     const cell=function(t,el){ return h('div',{style:{flex:'1 1 120px'}}, h('div',{style:{fontSize:'11px',color:T4,marginBottom:'2px'}},t), el); };
@@ -7920,7 +7920,7 @@ function renderServices() {
     ));
   });
 
-  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Tutar (€)","Durum","Ref.","Talep Tarihi","Son Gönderim Tarihi","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
+  const thead=h('thead',{},h('tr',{style:{background:'#1e2d4a'}},...["İşin Adı","Müşteri","Hazırlayan","T.Servis İlgilisi","Durum","Ref.","Talep Tarihi","Son Gönderim Tarihi","Randevu","Son Düzenleyen","İşlem"].map(t=>h('th',{style:{color:'#ffffff',padding:'11px 13px',fontSize:'12px',fontWeight:'700',whiteSpace:'nowrap',textTransform:'uppercase',letterSpacing:'.05em',textAlign:'left'}},t))));
   const tbody=h('tbody',{});
   svcFiltered.forEach((s,i)=>{
     const c=custById(s.customerId);
@@ -7929,7 +7929,6 @@ function renderServices() {
       h('td',{style:{padding:'10px 11px',fontSize:'13px',color:T3,whiteSpace:'nowrap'}},c?.firmName||'-'),
       h('td',{style:{padding:'10px 11px',fontSize:'12px',color:T2}},s.preparedBy||''),
       h('td',{style:{padding:'10px 11px',fontSize:'12px',color:T2}},s.serviceContact||''),
-      h('td',{style:{padding:'10px 11px',fontSize:'13px',fontWeight:'700',color:'#06b6d4'}},eur(s.amount)),
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},badge(s.status,PS[s.status]||T3)),
       refCell(servRef(s)),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},s.createdAt||''),
@@ -7946,7 +7945,6 @@ function renderServices() {
       td(p.title||'-',{fontSize:'13px',fontWeight:'700',maxWidth:'160px',color:T1}),
       td(c?.firmName||'-',{fontSize:'13px',color:T3,whiteSpace:'nowrap'}),
       td(p.preparedBy||''), td('-',{color:T4}),
-      td(eur(mtAmount(p)),{fontSize:'13px',fontWeight:'700',color:'#06b6d4'}),
       td(badge(st,PS[st]||T3)),
       refCell(_quoteRefOf(p,mtPropOpp(p))),
       td(p.createdAt||'',{fontSize:'11px',color:T3}), td(p.validUntil||'',{fontSize:'11px',color:T3}), td('-',{fontSize:'11px',color:T4}),
