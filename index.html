@@ -902,14 +902,13 @@ function mtPropList(){   // yıl merceği Teklif Talepleri ile aynı: yılın ta
 }
 function _mtOppApplied(m, oppId){ return !!((m.mtRenewal&&m.mtRenewal.oppId===oppId) || m.mtTermOppId===oppId || (m.mtTerms||[]).some(function(t){ return t.oppId===oppId; })); }
 function mtPropContracts(p){ const o=mtPropOpp(p); return o ? (state.maintenances||[]).filter(function(m){ return m.opportunityId===o.id || _mtOppApplied(m,o.id); }) : []; }
-// Sıradaki adım: gönderildiyse fırsat (Kazanıldı/Kaçtı kararı), kazanıldıysa sözleşme(ler).
+// Kazanıldıysa sözleşme(ler). Kazanıldı/Kaçtı kararı Fırsatlar sayfasından girilir (kullanıcı kararı 13 Aralık).
 function mtPropNextBtn(p, pad){
   const o=mtPropOpp(p), M=mtPropStatus(p)==='Kazanıldı' ? mtPropContracts(p) : [];
   if(M.length) return btn(M.length>1?('📑 Sözleşmeler ('+M.length+')'):'📑 Sözleşmeyi Aç',function(){
     if(M.length===1){ setState({modal:{type:'maintenance',item:M[0]}}); return; }
     state.maintFilters={job:'',cust:'',ids:M.map(function(m){ return m.id; }),idsLabel:p.title||''}; PMOD.maintTab='tumu'; setState({tab:'maintenance'});
   },'#f0fdf4','#15803d',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #86efac',borderRadius:'7px'});
-  if(o) return btn('🎯 Fırsatı Aç',function(){ setState({modal:{type:'opportunity',item:o}}); },'#fff7ed','#c2410c',pad,{fontSize:'12px',whiteSpace:'nowrap',border:'1px solid #fdba74',borderRadius:'7px'});
   return h('span');
 }
 // ═══ BAKIM TEKLİFİ REVİZYONU — YALNIZ bakım teklifleri CRM'den revize edilir (kullanıcı kararı 10 Aralık 2026); diğer türler Teklif Programı'ndan. ═══
@@ -16380,39 +16379,41 @@ function startNotificationTimer() {
   // (Ekran içi bildirim ve ses checkAllNotifications ile devam ediyor.)
   // Teklif programı referans senkronu (atanan teklif no → fırsat REF.)
   // Her sekme/kullanıcı bağlı HER teklif için sunucuyu sorguladığından (36+ çağrı/tur) Vercel CPU limiti
-  // doluyordu. Artık: yalnız sekme GÖRÜNÜRKEN, en sık 15 dk'da bir ve birden çok sekmede yalnız biri
-  // (localStorage ortak zaman damgası) çalışır. Sekmeye dönünce süre dolmuşsa hemen tazelenir.
+  // doluyordu. Artık tüm teklifler TEK istekte sorulur. Açık sekmede 15 dk'da bir; sekmeye/pencereye dönünce
+  // 30 sn'den eskiyse hemen (Teklif Programı'nda yapılan değişiklik görünsün). Yalnız görünür sekme; birden çok
+  // sekmede yalnız biri (localStorage ortak zaman damgası) çalışır.
   if(window._qrefInterval) clearInterval(window._qrefInterval);
-  window._qrefInterval = setInterval(maybeSyncQuotationRefs, 60000); // yalnız kontrol (ağ yok)
-  setTimeout(maybeSyncQuotationRefs, 10000);
+  window._qrefInterval = setInterval(function(){ maybeSyncQuotationRefs(); }, 60000); // yalnız kontrol (ağ yok)
+  setTimeout(function(){ maybeSyncQuotationRefs(); }, 10000);
   if(!window._qrefVisBound){
     window._qrefVisBound = true;
     document.addEventListener('visibilitychange', function(){
-      if(document.visibilityState === 'visible') maybeSyncQuotationRefs();
+      if(document.visibilityState === 'visible') maybeSyncQuotationRefs(QREF_RETURN_GAP_MS);
     });
+    window.addEventListener('focus', function(){ maybeSyncQuotationRefs(QREF_RETURN_GAP_MS); });
   }
 }
 
 var QREF_MIN_GAP_MS = 15 * 60 * 1000;
-function maybeSyncQuotationRefs() {
+var QREF_RETURN_GAP_MS = 30 * 1000;
+function maybeSyncQuotationRefs(minGap) {
+  if(state.modal) return;   // açık formda yazılanlar yeniden çizimle silinmesin
   try {
     if(document.visibilityState !== 'visible') return;
     var now = Date.now();
     var last = Number(localStorage.getItem('_qrefLastSync')) || 0;
-    if(now - last < QREF_MIN_GAP_MS) return;
+    if(now - last < (minGap || QREF_MIN_GAP_MS)) return;
     // Önce damgala: aynı anda açık diğer sekmeler tekrar çalıştırmasın.
     if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(now));
   } catch(e) { /* localStorage yoksa (gizli mod vb.) yine de çalıştır */ }
   syncQuotationRefs();
 }
 
-// Araçlar menüsünden "Teklifleri şimdi eşitle": 15 dk beklemeden hemen eşitler (tarayıcı önbelleğini atlar).
+// Araçlar menüsünden "Teklifleri şimdi eşitle": beklemeden hemen eşitler.
 async function syncQuotationRefsNow() {
   showToast('🔄 Teklifler eşitleniyor…', '#0369a1');
   try { if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(Date.now())); } catch(e) {}
-  window._qrefFresh = true;
-  try { await syncQuotationRefs(); }
-  finally { window._qrefFresh = false; }
+  await syncQuotationRefs();
   showToast('✅ Teklifler eşitlendi.');
 }
 
@@ -16444,6 +16445,8 @@ function getUserEmail(nameOrRole) {
 // Atanan teklif numarası (number, örn. A-Pro-T-26-0036) REF.'e otomatik yazılır.
 // Yalnız DEĞİŞEN kayıtlar Firebase'e yazılır (gereksiz yazma yok).
 async function syncQuotationRefs() {
+  if(window._qrefRunning) return;   // üst üste iki tur aynı fırsatı iki kez açmasın
+  window._qrefRunning = true;
   try {
     if (typeof TEKLIF_APP_URL === 'undefined' || typeof TEKLIF_API_KEY === 'undefined' || !TEKLIF_API_KEY) return;
     let updatedOpps = [...state.opportunities];
@@ -16480,15 +16483,20 @@ async function syncQuotationRefs() {
       ...updatedOpps.filter(o => o.quotationId).map(o => o.quotationId),
       ...updatedProps.filter(p => p.quotationId).map(p => p.quotationId),
     ])].filter(_sbxQuoteOk);   // deneme modunda yalnız demo kurumunda açılan teklifler (gerçekler demo kurumunda bulunmaz)
+    const statuses = await fetchQuotationStatuses(ids);
     for (const qid of ids) {
-      const res = await fetch(
-        `${TEKLIF_APP_URL}/api/v1/crm/quotation-status?id=${encodeURIComponent(qid)}${window._qrefFresh ? '&_=' + Date.now() : ''}`,
-        { headers: { 'x-crm-key': TEKLIF_API_KEY } }
-      ).catch(() => null);
-      if (!res || !res.ok) continue; // geçici hata → dokunma
-      const body = await res.json().catch(() => null);
-      const d = body && body.data;
-      if (!d) continue;
+      let d = statuses.get(qid);
+      if (!d) continue;   // geçici hata → dokunma
+      // Durumu değişen teklif için ayrıntı (son düzenleyen) ayrıca alınır; değişmeyenlerde ek istek yapılmaz.
+      const stale = x => x.quotationId === qid && (x.quotationStatus !== d.status || x.quotationDeleted);
+      if (d.exists === true && (updatedOpps.some(stale) || updatedProps.some(stale))) {
+        const res = await fetch(
+          `${TEKLIF_APP_URL}/api/v1/crm/quotation-status?id=${encodeURIComponent(qid)}&fresh=1`,
+          { headers: { 'x-crm-key': TEKLIF_API_KEY }, cache: 'no-store' }
+        ).catch(() => null);
+        const body = res && res.ok ? await res.json().catch(() => null) : null;
+        if (body && body.data && body.data.exists === true) d = body.data;
+      }
 
       // HTTP 200 + exists:false = teklif KESİN silinmiş (geçici erişim sorunu bu bloğa
       // hiç ulaşmaz; o durumda yanıt !res.ok olur ve yukarıda continue edilir).
@@ -16657,6 +16665,20 @@ async function syncQuotationRefs() {
     if (restoredCount > 0) showToast('↩️ ' + restoredCount + ' teklif geri alınmış — CRM bağlantısı otomatik onarıldı.');
     if (relinkedCount > 0) showToast('🔗 ' + relinkedCount + ' fırsat REF. numarasından mevcut teklifle yeniden eşleştirildi.');
   } catch {}
+  finally { window._qrefRunning = false; }
+}
+
+// Bağlı tekliflerin tümü tek istekte (100'lük gruplar) → id'ye göre yanıt. İstek başarısızsa o teklifler bu turda atlanır.
+async function fetchQuotationStatuses(ids) {
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/quotation-status?ids=${ids.slice(i, i + 100).map(encodeURIComponent).join(',')}`,
+      { headers: { 'x-crm-key': TEKLIF_API_KEY }, cache: 'no-store' }).catch(() => null);
+    if (!res || !res.ok) continue;
+    const body = await res.json().catch(() => null);
+    ((body && body.data && body.data.items) || []).forEach(d => out.set(d.requestedId, d));
+  }
+  return out;
 }
 
 
