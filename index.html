@@ -1028,7 +1028,7 @@ function mtPricingFields(f, lid){
     h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f5132',marginTop:'10px'}},'📦 Bakım paketi *'),
     mtPkgCards(p.pkg||'', function(v){ p.pkg=v; }));
 }
-function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.discountClamped!=null)?(' ⚠ İndirim, taban fiyat nedeniyle %'+(Math.round(d.discountClamped*1000)/10).toLocaleString('tr-TR')+' oranına çekildi.'):'')+((d.added&&d.added.length && !d.priced)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
+function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.discountReduced||d.discountClamped!=null)?' ⚠ İndirim oranı yeni fiyata göre düşürüldü; teklifi kontrol edin.':'')+((d.added&&d.added.length && !d.priced)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
 // Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
 async function mtPushScope(p, scope, revise, pricing){
   const pl=mtPricingPayload(scope, pricing);
@@ -12098,9 +12098,9 @@ function mtScopeEditor(f, mode){
         priceOut.innerHTML='';
         d.locations.forEach(function(x){
           const g=locs.find(function(l){ return (l.lid||'')===x.locId; });
-          priceOut.appendChild(h('div',{}, h('b',{},(g&&mtLocName(g))||'Lokasyon'),' — yıllık liste: '+mtTl(x.listTotal)+' · indirimle inilebilecek en düşük net: '+mtTl(x.minNetTotal)+' · '+x.nights+' gece, '+x.travelDays+' yol günü'));
+          priceOut.appendChild(h('div',{}, h('b',{},(g&&mtLocName(g))||'Lokasyon'),' — yıllık liste: '+mtTl(x.listTotal)+' · '+x.nights+' gece, '+x.travelDays+' yol günü'));
         });
-        priceOut.appendChild(h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'3px'}},'Teklifte en yüksek indirim: %'+(Math.floor(d.maxDiscount*1000)/10).toLocaleString('tr-TR')+' · KDV hariç, TL (teklif dövizine kurla çevrilir). Bilgileri değiştirirseniz yeniden hesaplayın.'));
+        priceOut.appendChild(h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'3px'}},'KDV hariç, TL (teklif dövizine kurla çevrilir). Bilgileri değiştirirseniz yeniden hesaplayın.'));
       }catch(e){ priceOut.innerHTML=''; priceOut.appendChild(h('div',{style:{color:'#b91c1c'}},'⚠ '+((e&&e.message)||e))); }
     },'#fef9c3','#854d0e','8px 14px',{fontSize:'12px',border:'1px solid #fde047',marginLeft:'6px'});
     const locBox=function(lid,n){
