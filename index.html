@@ -3930,6 +3930,14 @@ function buildPropModal(item) {
 
 // ═══ ARIZA ÇAĞRISI — tarife Teklif Programı'ndadır (CRM'de birim tutar TUTULMAZ). Sözleşme durumu burada bulunur. ═══
 const BRK_TIMING_OPTS = [{v:'NORMAL',l:'Mesai içi'},{v:'OFFHOURS',l:'Mesai dışı'},{v:'HOLIDAY',l:'Resmi tatil'}];
+// Sözleşmenin bakım paketi: pencerede elle seçilen (mtPkg) önceliklidir; seçilmediyse dönemin bakım teklifinden okunur.
+function maintPkgFromQuote(m, oppId){
+  const oid=oppId || m.mtTermOppId || m.opportunityId;
+  const p=oid ? (state.proposals||[]).find(function(x){ return x.opportunityId===oid; }) : null;
+  const g=p && p.mtPricing ? (p.mtPricing[m.mtLocId||'']||Object.values(p.mtPricing)[0]) : null;
+  return (g && g.pkg) || '';
+}
+function maintPkg(m){ return (m && (m.mtPkg || maintPkgFromQuote(m))) || ''; }
 // Müşterinin çağrı tarihinde geçerli bakım sözleşmesi, paketi ve bu dönemde kullanılan dahil çağrı sayısı.
 function brkContract(customerId, dateISO, selfId){
   const d=String(dateISO||today()).slice(0,10);
@@ -3937,17 +3945,11 @@ function brkContract(customerId, dateISO, selfId){
   const endOf=function(m){ if(m.mtEndDate) return String(m.mtEndDate).slice(0,10); const base=String(m.mtBaseDate||m.createdAt||'').slice(0,10); return _isSaneISODate(base) ? _addMonth(base,12) : ''; };
   const L=(state.maintenances||[]).filter(function(m){ return customerId && m.customerId===customerId && endOf(m)>=d; });
   if(!L.length) return null;
-  const pkgOf=function(m){
-    const oid=m.mtTermOppId||m.opportunityId;
-    const p=oid ? (state.proposals||[]).find(function(x){ return x.opportunityId===oid; }) : null;
-    const g=p && p.mtPricing ? (p.mtPricing[m.mtLocId||'']||Object.values(p.mtPricing)[0]) : null;
-    return (g && g.pkg) || '';
-  };
-  const m=L.find(function(x){ return pkgOf(x)==='KAPSAMLI'; }) || L[0];
+  const m=L.find(function(x){ return maintPkg(x)==='KAPSAMLI'; }) || L[0];
   let start=String(m.mtTermDate||m.createdAt||'').slice(0,10);
   if(m.mtEndDate) start=_addMonth(String(m.mtEndDate).slice(0,10),-12);
   const used=(state.services||[]).filter(function(x){ return x.id!==selfId && x.customerId===customerId && x.breakdown && x.breakdown.on && x.breakdown.included && String(x.createdAt||'').slice(0,10)>=start; }).length;
-  return { m:m, pkg:pkgOf(m), used:used };
+  return { m:m, pkg:maintPkg(m), used:used };
 }
 // Kayıt anında tarife durumunu sabitler (teklif açıldıktan sonra değişmez).
 function brkFinalize(f){
@@ -4089,6 +4091,10 @@ function buildServModal(item) {
   return modal(item?'Teknik Servisi Düzenle':'Yeni Teknik Servis', content, ()=>setState({modal:null}), '660px');
 }
 
+function maintPkgOpts(m){
+  const q=maintPkgFromQuote(m), hit=MT_PKG_OPTS.find(function(o){ return o.v===q; });
+  return [{v:'',l:hit ? ('Tekliften: '+hit.l) : '-- Belirtilmemiş --'}].concat(MT_PKG_OPTS);
+}
 function buildMaintModal(item) {
   const f = item ? JSON.parse(JSON.stringify(item)) : {jobName:'',customerId:'',serviceContact:'',amount:'',status:'Hizmet Henüz Verilmedi',notes:'',mtPeriod:'',mtPeriodDays:'',mtNextDue:'',createdAt:today()};
   const custOpts = [{v:'',l:'Seçin…'},...[...state.customers].sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr')).map(c=>({v:c.id,l:c.firmName}))];
@@ -4152,6 +4158,8 @@ function buildMaintModal(item) {
     row(field('Teknik Servis İlgilisi',fContact,true),field('Tutar (₺)',fTry,true)),
     row(field('Kur (₺ / €) · TCMB otomatik',h('div',{},fRate,rateNote,rateBtn),true),field('€ Karşılığı (dashboard / hedef)',fAmt,true)),
     field('Satış Temsilcisi * (servis hedefi için)', sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v)),
+    field('Bakım paketi', sel(maintPkgOpts(f), f.mtPkg||'', v=>f.mtPkg=v)),
+    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Kapsamlı pakette yılda 2 arıza çağrısı bakım bedeline dahildir (Servis Talepleri → arıza çağrısı).'),
     statusField,
     renewBtn,
     mtSection, periodNoteBox,
@@ -4357,6 +4365,7 @@ async function maintRenewProgram(m){
   const data = {...m, mtBaseDate:nb, mtEndDate:ne, mtSystems:systems, mtNextDue:mtRecordNextDue(systems), ...stamp()};
   if(_rn) Object.assign(data, { mtTerms:(m.mtTerms||[]).concat([Object.assign(_maintCurTerm(m), { amountTRY:Number(m.amountTRY)||0, endDate:m.mtEndDate||'', oppId:m.mtTermOppId||m.opportunityId||'' })]),
     amount:Number(_rn.amount)||0, amountTRY:0, eurRate:'', eurRateDate:'', assignedTo:_rn.assignedTo||m.assignedTo||'', mtTermDate:_rn.wonAt, mtTermYear:_rn.year, mtTermOppId:_rn.oppId, mtRenewal:null });
+  if(_rn && maintPkgFromQuote(m, _rn.oppId)) data.mtPkg='';   // yeni dönemin paketi kazanılan yenileme teklifinden gelir
   setState({saving:true});
   await persistMaint(data);
   setState({modal:null, saving:false});
