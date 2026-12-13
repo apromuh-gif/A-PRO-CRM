@@ -23,4 +23,15 @@ ctx.state={ proposals:[] };
 assert.strictEqual(ctx.maintPkgOpts(base)[0].l,'-- Belirtilmemiş --');
 ctx.state={ proposals:[quote('o1','STANDART')] };
 assert.strictEqual(ctx.maintPkgOpts({...base,opportunityId:'o1'})[0].l,'Tekliften: Standart paket');
+// Arıza çağrısında kişi sayısı
+ctx.mtNum=v=>{ const t=String(v==null?'':v).trim().replace(',','.'); return t===''?null:Number(t); };
+vm.runInContext(['brkPersons','brkFree','brkMissing','brkPayload'].map(fn).join('\n'), ctx);
+const brk=o=>({ customerId:'c', breakdown:{ on:true, il:'Ankara', days:'1', extraKm:'', included:true, ...o } });
+assert.strictEqual(ctx.brkFree(brk({})), true, 'eski kayıt 2 kişi sayılır');
+assert.strictEqual(ctx.brkFree(brk({persons:'2'})), true);
+assert.strictEqual(ctx.brkFree(brk({persons:'5'})), true, 'dahil hak kişi sayısından bağımsız');
+assert.deepStrictEqual([...ctx.brkMissing(brk({persons:'0'}))], ['Kişi sayısı (1-20 tam sayı)']);
+assert.deepStrictEqual([...ctx.brkMissing(brk({persons:'4'}))], []);
+ctx.state={ proposals:[] };
+assert.strictEqual(ctx.brkPayload(brk({persons:'4'})).persons, 4);
 console.log('✅ bakım paketi testleri geçti');

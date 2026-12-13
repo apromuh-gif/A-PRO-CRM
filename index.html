@@ -104,7 +104,7 @@ const SALES_TYPES = [
   { v:'sistem',  l:'Sistem Satışı',       c:'#7c3aed' },
   { v:'anahtar', l:'Anahtar Teslim',      c:'#16a34a' },
   { v:'servis',  l:'Teknik Servis (hizmet)',      c:'#0891b2' },
-  { v:'bakim',   l:'Periyodik Bakım (sözleşme)',  c:'#b45309' }
+  { v:'bakim',   l:'Periyodik Bakım',  c:'#b45309' }
 ];
 function salesTypeLabel(v){ const t=SALES_TYPES.find(x=>x.v===v); return t?t.l:''; }
 // Servis/Bakım fırsatları SATIŞ cirosuna, satış hedefine ve prime girmez: servis modülündeki kayıtla (servis kaydı / bakım sözleşmesi) ve servis hedefiyle ölçülür.
@@ -918,6 +918,27 @@ function mtScopePayload(scope){ const L=mtScopeClean(scope); return L.map(functi
 // ═══ BAKIM FİYAT GİRDİLERİ — lokasyon (lid) başına; fiyat Teklif Programı'nda hesaplanır (CRM'de birim tutar TUTULMAZ). ═══
 const MT_MODE_OPTS = [{v:'CAR',l:'Şirket aracı'},{v:'BUS',l:'Otobüs'},{v:'PLANE',l:'Uçak'}];
 const MT_PKG_OPTS = [{v:'TEMEL',l:'Temel paket'},{v:'STANDART',l:'Standart paket'},{v:'KAPSAMLI',l:'Kapsamlı paket'}];
+// Paket içerikleri: Teklif Programı çıktısındaki metinle aynı (maintenance-scope.ts → PACKAGE_TEXT).
+const MT_PKG_INFO = {
+  TEMEL:['Periyodik kontrol, test ve raporlama','Sarf malzemesi ve yedek parça ayrıca'],
+  STANDART:['Temel paket içeriği','Bakımda kullanılan sarf malzemeleri dahil','Yedek parça ayrıca'],
+  KAPSAMLI:['Standart paket içeriği','Yılda 2 arıza çağrısı dahil (2 teknisyen, 1 güne kadar, ulaşım dahil)','Yedek parça ayrıca']
+};
+// Tıklanabilir paket kartları; seçim formu yeniden çizmeden işaretlenir.
+function mtPkgCards(value, onPick){
+  const wrap=h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'8px'}});
+  const cards=MT_PKG_OPTS.map(function(o){
+    const card=h('button',{type:'button',style:{flex:'1 1 150px',textAlign:'left',cursor:'pointer',borderRadius:'8px',padding:'8px 10px',fontFamily:"'DM Sans',sans-serif",color:T1},
+      onclick:function(){ value=o.v; onPick(o.v); paint(); }},
+      h('div',{style:{fontSize:'13px',fontWeight:'800',marginBottom:'4px'}},o.l),
+      ...MT_PKG_INFO[o.v].map(function(t){ return h('div',{style:{fontSize:'11px',lineHeight:'1.45'}},'• '+t); }));
+    wrap.appendChild(card);
+    return { v:o.v, el:card };
+  });
+  const paint=function(){ cards.forEach(function(c){ const on=c.v===value; c.el.style.border=on?'2px solid #15803d':'1px solid #cbd5e1'; c.el.style.background=on?'#f0fdf4':'#fff'; c.el.setAttribute('aria-pressed', String(on)); }); };
+  paint();
+  return wrap;
+}
 function mtNum(v){ const t=String(v==null?'':v).trim().replace(',','.'); return t===''?null:Number(t); }
 function mtPricingFilled(pr){ return Object.values(pr||{}).some(function(p){ return p && (String(p.persons||'').trim() || String(p.workDays||'').trim()); }); }
 // Teklif Programı'na giden fiyat girdileri: yalnız kapsamdaki, kişi ve gün girilmiş lokasyonlar. Boş yol günü / gece → otomatik.
@@ -960,13 +981,14 @@ function mtPricingFields(f, lid){
     h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}},
       cell('Kişi sayısı *', num('persons','ör. 2')),
       cell('İş günü *', num('workDays','ör. 1')),
-      cell('Ulaşım *', sel(MT_MODE_OPTS, p.mode||'CAR', function(v){ p.mode=v; })),
-      cell('Paket', sel(MT_PKG_OPTS, p.pkg||'TEMEL', function(v){ p.pkg=v; }))),
+      cell('Ulaşım *', sel(MT_MODE_OPTS, p.mode||'CAR', function(v){ p.mode=v; }))),
     h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'5px'}},
       cell('Yol günü', num('travelDays','otomatik')),
       cell('Konaklama gecesi', num('nights','otomatik')),
       cell('Ek km (tek yön)', num('extraKm','0')),
-      cell('Ek gider (TL)', num('extraCost','0'))));
+      cell('Ek gider (TL)', num('extraCost','0'))),
+    h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f5132',marginTop:'10px'}},'📦 Bakım paketi *'),
+    mtPkgCards(p.pkg||'TEMEL', function(v){ p.pkg=v; }));
 }
 function mtPushNote(d){ const u=function(a){ return [...new Set(a||[])].join(', '); }; return ((d.discountClamped!=null)?(' ⚠ İndirim, taban fiyat nedeniyle %'+(Math.round(d.discountClamped*1000)/10).toLocaleString('tr-TR')+' oranına çekildi.'):'')+((d.added&&d.added.length && !d.priced)?(' Fiyat girilecek: '+u(d.added)+'.'):'')+((d.priceCheck&&d.priceCheck.length)?(' ⚠ Adet/lokasyon değişti, fiyatı kontrol edin: '+u(d.priceCheck)+'.'):''); }
 // Kapsamı Teklif Programı'na yazar; hata fırlatır (çağıran formu açık tutar). revise verilirse gerekirse yeni revizyon açılır.
@@ -3957,11 +3979,13 @@ function brkFinalize(f){
   const c=brkContract(f.customerId, f.createdAt, f.id);
   b.contracted=!!c; b.contractId=c?c.m.id:''; b.included=!!(c && c.pkg==='KAPSAMLI' && c.used<2);
 }
+function brkPersons(b){ const n=mtNum(b.persons); return n==null ? 2 : n; }   // eski kayıtta kişi yok → 2
 function brkFree(s){ const b=s && s.breakdown; return !!(b && b.on && b.included && (Number(b.days)||1)<=1); }
 function brkMissing(f){
   const b=f.breakdown; if(!b || !b.on) return [];
-  const out=[], d=mtNum(b.days), k=mtNum(b.extraKm);
+  const out=[], d=mtNum(b.days), k=mtNum(b.extraKm), n=brkPersons(b);
   if(!b.il) out.push('Arıza ili');
+  if(!(Number.isInteger(n) && n>=1 && n<=20)) out.push('Kişi sayısı (1-20 tam sayı)');
   if(!(Number.isInteger(d) && d>=1 && d<=30)) out.push('İş günü (1-30 tam sayı)');
   if(k!=null && !(k>=0 && k<=2000)) out.push('Ek km (0-2000)');
   return out;
@@ -3969,18 +3993,23 @@ function brkMissing(f){
 function brkPayload(s){
   const b=s.breakdown;
   const ids=(state.proposals||[]).filter(function(p){ return p.customerId===s.customerId && p.salesType==='bakim' && p.quotationId && !p.quotationDeleted; }).map(function(p){ return p.quotationId; }).slice(-20);
-  return { il:b.il, mode:b.mode||'CAR', days:mtNum(b.days)||1, timing:b.timing||'NORMAL', extraKm:mtNum(b.extraKm)||0, contracted:!!b.contracted, included:!!b.included, maintenanceQuotationIds:ids };
+  return { il:b.il, persons:brkPersons(b), mode:b.mode||'CAR', days:mtNum(b.days)||1, timing:b.timing||'NORMAL', extraKm:mtNum(b.extraKm)||0, contracted:!!b.contracted, included:!!b.included, maintenanceQuotationIds:ids };
 }
 // Servis talebi formundaki arıza kutusu. draw() yalnız bu kutuyu yeniden çizer.
 function brkBox(f){
   const box=h('div',{});
   const draw=function(){
     box.innerHTML='';
-    const b=f.breakdown||(f.breakdown={ on:false, il:'', mode:'CAR', days:'1', timing:'NORMAL', extraKm:'' });
+    const b=f.breakdown||(f.breakdown={ on:false, il:'', persons:'2', mode:'CAR', days:'1', timing:'NORMAL', extraKm:'' });
     const locked=!!(f.proposalId || f.opportunityId);
     const chk=h('input',{type:'checkbox'}); chk.checked=!!b.on; chk.disabled=locked;
     chk.addEventListener('change',function(){ b.on=chk.checked; if(b.on && !b.il){ const c=brkContract(f.customerId,f.createdAt,f.id); if(c && c.m.mtIl) b.il=c.m.mtIl; } draw(); });
-    box.appendChild(h('label',{style:{display:'flex',gap:'8px',alignItems:'center',fontSize:'13px',fontWeight:'700',margin:'4px 0 8px'}}, chk, '🚨 Arıza çağrısı — teklif tarifeden fiyatlı açılsın'));
+    Object.assign(box.style,{ border:'2px solid #dc2626', borderRadius:'10px', background:b.on?'#fef2f2':'#fff5f5', padding:'12px 14px', margin:'2px 0 14px' });
+    Object.assign(chk.style,{ width:'22px', height:'22px', accentColor:'#dc2626', flex:'0 0 auto', cursor:locked?'default':'pointer' });
+    box.appendChild(h('label',{style:{display:'flex',gap:'12px',alignItems:'center',cursor:locked?'default':'pointer'}}, chk,
+      h('div',{},
+        h('div',{style:{fontSize:'15px',fontWeight:'800',color:'#b91c1c'}},'🚨 ARIZA ÇAĞRISI'),
+        h('div',{style:{fontSize:'12px',color:'#7f1d1d',marginTop:'2px'}},'Arıza için geliyorsa işaretleyin: teklif tarifeden fiyatlı açılır.'))));
     if(!b.on) return;
     const c=f.proposalId ? null : brkContract(f.customerId,f.createdAt,f.id);
     const contracted=f.proposalId ? b.contracted : !!c;
@@ -3993,13 +4022,14 @@ function brkBox(f){
     const clear=function(){ out.textContent=''; };
     const il=mtIlSel(b.il,function(v){ b.il=v; clear(); });
     const mode=sel(MT_MODE_OPTS,b.mode||'CAR',function(v){ b.mode=v; clear(); });
+    const persons=inp('2',b.persons==null?'2':b.persons,function(v){ b.persons=v; clear(); });
     const days=inp('1',b.days,function(v){ b.days=v; clear(); });
     const tm=sel(BRK_TIMING_OPTS,b.timing||'NORMAL',function(v){ b.timing=v; clear(); });
     const km=inp('0',b.extraKm,function(v){ b.extraKm=v; clear(); });
-    [il,mode,days,tm,km].forEach(function(e){ e.disabled=locked; });
+    [il,persons,mode,days,tm,km].forEach(function(e){ e.disabled=locked; });
     box.appendChild(h('div',{style:{background:'#fff',border:'1px dashed #fca5a5',borderRadius:'8px',padding:'8px',marginBottom:'10px'}},
       h('div',{style:{fontSize:'12px',marginBottom:'6px'}},info),
-      h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}}, cell('İl *',il), cell('Ulaşım *',mode), cell('İş günü *',days), cell('Zaman',tm), cell('Ek km (tek yön)',km)),
+      h('div',{style:{display:'flex',gap:'6px',flexWrap:'wrap'}}, cell('İl *',il), cell('Kişi sayısı *',persons), cell('Ulaşım *',mode), cell('İş günü *',days), cell('Zaman',tm), cell('Ek km (tek yön)',km)),
       btn('Fiyatı Hesapla',async function(){
         const miss=brkMissing(f); if(miss.length || !f.customerId){ out.textContent='⚠ Eksik: '+(f.customerId?miss:['Müşteri'].concat(miss)).join(', '); return; }
         out.textContent='⏳ Hesaplanıyor…';
@@ -4049,6 +4079,7 @@ function buildServModal(item) {
   const content = h('div',{},
     field('İşin Adı *',fJob),
     field('Müşteri *',fCust),
+    _brk.el,
     field('Satış Türü',fSvcType),
     h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Servis kaydı her zaman Teknik Servis\'tir (satış cirosuna girmez, servis hedefine yazılır). Periyodik bakım teklifi için: Servis Talepleri → "+ Yeni Bakım Teklifi".'),
     row(field('Hazırlayan *',fPrep,true),field('T.Servis İlgilisi',fContact,true)),
@@ -4056,7 +4087,6 @@ function buildServModal(item) {
     row(field('Tutar (€)',fAmt,true),field('Durum',fSt,true)),
     row(field('Talep Tarihi',fCreated,true),field('Son Gönderim Tarihi',fValid,true)),
     field('Randevu Tarihi',fApp),field('Notlar',fNotes),
-    _brk.el,
     servErrBox,
     h('div',{style:{display:'flex',gap:'10px'}},
       btn('Kaydet',()=>{
@@ -4119,6 +4149,9 @@ function buildMaintModal(item) {
   const fSrvRef=h('input',{placeholder:'REF-2024-001 veya https://sunucu/dosya.pdf',value:f.tenderRef||'',
     style:{width:'100%',padding:'9px 12px',background:G,border:`1px solid ${G4}`,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif",outline:'none'}});
   fSrvRef.addEventListener('input',e=>f.tenderRef=e.target.value);
+  const pkgInfo = h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px',lineHeight:'1.45'}});
+  const pkgInfoDraw = function(){ const k=maintPkg(f); pkgInfo.textContent = k && MT_PKG_INFO[k] ? MT_PKG_INFO[k].join(' · ') : 'Paket seçilmedi: arıza çağrılarında dahil hak uygulanmaz.'; };
+  pkgInfoDraw();
   const mtSection = maintSysSection(f);
   const _pn = mtPeriodNote(f.mtSystems);
   const periodNoteBox = _pn ? h('div',{style:{background:'#fffbeb',border:'1px solid #fcd34d',borderRadius:'10px',padding:'10px 12px',marginBottom:'11px',fontSize:'12px',lineHeight:'1.5',color:'#92400e'}},
@@ -4158,8 +4191,8 @@ function buildMaintModal(item) {
     row(field('Teknik Servis İlgilisi',fContact,true),field('Tutar (₺)',fTry,true)),
     row(field('Kur (₺ / €) · TCMB otomatik',h('div',{},fRate,rateNote,rateBtn),true),field('€ Karşılığı (dashboard / hedef)',fAmt,true)),
     field('Satış Temsilcisi * (servis hedefi için)', sel(_repSelectOpts(f.assignedTo), f.assignedTo||'', v=>f.assignedTo=v)),
-    field('Bakım paketi', sel(maintPkgOpts(f), f.mtPkg||'', v=>f.mtPkg=v)),
-    h('div',{style:{fontSize:'11px',color:T4,margin:'-8px 0 10px'}},'Kapsamlı pakette yılda 2 arıza çağrısı bakım bedeline dahildir (Servis Talepleri → arıza çağrısı).'),
+    field('Bakım paketi', sel(maintPkgOpts(f), f.mtPkg||'', v=>{ f.mtPkg=v; pkgInfoDraw(); })),
+    pkgInfo,
     statusField,
     renewBtn,
     mtSection, periodNoteBox,
