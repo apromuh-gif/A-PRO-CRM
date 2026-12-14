@@ -9822,16 +9822,18 @@ function taskPeople(){
 // Çoklu departman: ana departman (u.department → performans/prim) + ek departmanlar (u.extraDepts → görev atama, devir, stok yetkisi).
 function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts)||[]), (u&&u.depo)?'stok':''].filter(Boolean))]; }
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
+// Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
+function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved); }
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
-  const ts = (state.tasks||[]).map(normTask)
+  const ts = _perfTasks().map(normTask)
     .filter(t=>recFY(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (win(t.dueDate,period)||win(t.completedAt,period)));
   const total = ts.length;
   const done = ts.filter(t=>taskIsClosed(t)).length;
   // Performans sebebiyle bu kişinin elinden alınmış görevler → negatif sinyal.
   // O2: devir TARİHİ de dönem penceresinde olmalı — Ocak'taki bir devir Ağustos oranını düşürmesin.
-  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
+  const takenAway = _perfTasks().map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
     (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at,period))).length;
   // Payda: kapanan + vadesi geçmiş açık görevler + performans sebebiyle alınanlar.
   // Vadesi henüz gelmemiş açık görevler oranı haksız düşürmesin (zamanında teslim ile aynı mantık).
@@ -9844,7 +9846,7 @@ function personelTaskStats(name, period, ytd, excl){
 function personelTaskPunctual(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
-  const ts = (state.tasks||[]).map(normTask)
+  const ts = _perfTasks().map(normTask)
     .filter(t=>recFY(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (win(t.dueDate,period)||win(t.completedAt,period)));
   // O1: payda yalnızca KAPANMIŞ görevler. Eskiden tüm görevler paydaydaydı; vadesi
   // henüz gelmemiş, devam eden bir görev "geç teslim" sayılıp oranı haksız düşürüyordu.
@@ -9871,11 +9873,11 @@ function personelTaskDogruluk(name, period, excl){
   const fy = _periodYear(period);
   // O2: dönem penceresi burada da uygulanır (eskiden tüm mali yıl taranıyordu).
   const win = s=>_pYtdInPeriod(s,period);
-  const ts = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && t.assignedTo===name && t.needsApproval && !(excl && excl(t))
+  const ts = _perfTasks().map(normTask).filter(t=>recFY(t)===fy && t.assignedTo===name && t.needsApproval && !(excl && excl(t))
     && (win(t.dueDate)||win(t.completedAt)||win(t.createdAt)));
   const approvedClean = ts.filter(t=>t.status==='onaylandi' && (t.revisionCount||0)===0).length;
   const reviseCount = ts.reduce((a,t)=>a+(t.revisionCount||0),0);
-  const takenAway = (state.tasks||[]).map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
+  const takenAway = _perfTasks().map(normTask).filter(t=>recFY(t)===fy && !(excl && excl(t)) &&
     (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at))).length;
   const denom = approvedClean + reviseCount + takenAway;
   if(denom===0) return null;
@@ -9888,7 +9890,7 @@ function _pTaskOnTimeBy(name, period, pick){
   const fy = _periodYear(period);
   const win = s=>_pYtdInPeriod(s, period);
   const now = today();
-  const ts = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===name && recFY(t)===fy && pick(t)
+  const ts = _perfTasks().map(normTask).filter(t=>t.assignedTo===name && recFY(t)===fy && pick(t)
     && (win(t.dueDate) || win(t.completedAt)));
   const closed = ts.filter(t=>taskIsClosed(t));
   const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < now);
@@ -10881,7 +10883,7 @@ function printPersonelReport(person, period, isAdmin){
   else { verdict='❌ Başarısız — dönem hedeflerinin çok altında kalındı; yönetici görüşmesi zorunludur.'; vColor='#991b1b'; vBg='#fee2e2'; perfBand=1; }
 
   // Görev dökümü (dönem içi)
-  const myTasks = (state.tasks||[]).filter(t=>t.assignedTo===person.displayName && (_pInPeriod(t.dueDate,period)||_pInPeriod(t.completedAt,period)));
+  const myTasks = _perfTasks().filter(t=>t.assignedTo===person.displayName && (_pInPeriod(t.dueDate,period)||_pInPeriod(t.completedAt,period)));
   const tDone = myTasks.filter(t=>t.status==='tamam').length;
   const tOpen = myTasks.filter(t=>t.status!=='tamam').length;
   const tOverdue = myTasks.filter(t=>t.status!=='tamam' && t.dueDate && String(t.dueDate)<today()).length;
@@ -11869,7 +11871,7 @@ function planMB(o){ return o.planMB || (o.planIB ? bizAdd(o.planIB,5) : ''); }
 function planTaskId(o, k){ return 'p2_'+o.id+'_'+k; }
 function planTask(o, k){ const key=planTaskId(o,k); return (state.tasks||[]).map(normTask).find(t=>t.dedupeKey===key) || null; }
 // Kapsam dışı: yönetici "kapsam dışı" demiş ya da açılmış görevi silmiş.
-function planWaived(o, k){ return !!((o.planNA||{})[k]) || ((state.trash&&state.trash.tasks)||[]).some(t=>t.dedupeKey===planTaskId(o,k)); }
+function planWaived(o, k){ return !!((o.planNA||{})[k]) || !!((o.planDone||{})[k]) || ((state.trash&&state.trash.tasks)||[]).some(t=>t.dedupeKey===planTaskId(o,k)); }
 async function planMarkWaived(t){
   const o=t.planKey && (state.opportunities||[]).find(x=>x.id===t.linkId); if(!o) return;
   await _oppPatch(o, { planNA:Object.assign({}, o.planNA||{}, { [t.planKey]:true }), ...stamp() });
@@ -11909,13 +11911,16 @@ async function _planSyncProject(oppId){
     if(!o || !projIsActive(o) || o.planV!==2) return;
     if(planWaived(o,it.k) || planTask(o,it.k)) continue;
     const d=planDates(o,it); if(!d) continue;
-    const cn=_custName(o.customerId), id=planTaskId(o,it.k), k=String(o.execStartedAt||today()).slice(0,10);
-    await autoCreateTask({ id:id, dedupeKey:id, title:it.t+' — '+(o.title||'Proje')+(cn?' — '+cn:''),
-      dept: it.role==='saha' ? 'saha' : (PLAN_ROLE_DEPT[it.role]||'proje'), assignedTo:planOwner(o,it.role)||undefined,
-      context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:it.stage, dueDate:d.due, priority: it.appr?'yuksek':'orta',
-      extra:{ planKey:it.k, lockStage:it.lock, planDue:d.due, needsApproval:!!it.appr,
-        checklist: it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:c[1]?bizAdd(k,c[1]):'', done:false, na:false, by:'', at:'' })) } });
+    const k=String(o.execStartedAt||today()).slice(0,10);
+    await _planCreate(o, it, d.due, planOwner(o,it.role), d.due, it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:c[1]?bizAdd(k,c[1]):'', done:false, na:false, by:'', at:'' })));
   }
+}
+async function _planCreate(o, it, due, owner, planDue, checklist){
+  const cn=_custName(o.customerId), id=planTaskId(o,it.k);
+  await autoCreateTask({ id:id, dedupeKey:id, title:it.t+' — '+(o.title||'Proje')+(cn?' — '+cn:''),
+    dept: it.role==='saha' ? 'saha' : (PLAN_ROLE_DEPT[it.role]||'proje'), assignedTo:owner||undefined,
+    context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:it.stage, dueDate:due, priority: it.appr?'yuksek':'orta',
+    extra:{ planKey:it.k, lockStage:it.lock, planDue:planDue, needsApproval:!!it.appr, checklist:checklist } });
 }
 // Sırası gelen plan görevlerini açar (CRM açılışında, 60 sn'de bir, proje başlayınca ve görev kapanınca). Sabit id: çift görev oluşmaz.
 function planSync(){
@@ -12000,11 +12005,14 @@ function planPanel(o){
   const why=it=> it.open==='ib' ? (o.planIB ? _toTR(bizAdd(o.planIB,it.openOff))+' tarihinde açılır' : 'iş başı tarihi bekleniyor')
     : it.open==='mb' ? (planMB(o) ? _toTR(planMB(o))+' tarihinde açılır' : 'montaj tarihi bekleniyor')
     : it.open==='after' ? '"'+PLAN_ITEMS.find(x=>x.k===it.after).t+'" bitince açılır' : 'açılıyor';
+  const dn=PLAN_ITEMS.filter(it=>(o.planDone||{})[it.k] && !planTask(o,it.k));
+  const setDone=async(k)=>{ const m=Object.assign({}, o.planDone||{}); m[k]=false; await _oppPatch(o,{ planDone:m, ...stamp() }); await planSync(); render(); };
   const line=(txt,extra)=>h('div',{style:{display:'flex',gap:'8px',alignItems:'center',fontSize:'12px',color:T3,padding:'3px 0'}}, h('span',{style:{flex:'1'}},txt), extra||h('span'));
   return h('div',{style:{background:'#f8fafc',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px',marginBottom:'14px'}},
     form,
     pending.length?h('div',{style:{marginTop:'10px'}}, h('div',{style:{fontWeight:'700',fontSize:'12px'}},'⏳ Bekleyen görevler'),
       ...pending.map(it=>line(it.t+' · '+why(it), isAdmin?btn('Kapsam dışı',()=>setNA(it.k,true),'#fff','#64748b','3px 8px',{fontSize:'11px',border:'1px solid #e2e8f0'}):null))):h('span'),
+    dn.length?h('div',{style:{marginTop:'8px'}}, ...dn.map(it=>line('✓ Geçişte yapıldı: '+it.t, isAdmin?btn('Geri al',()=>setDone(it.k),'#fff','#2563eb','3px 8px',{fontSize:'11px',border:'1px solid #bfdbfe'}):null))):h('span'),
     na.length?h('div',{style:{marginTop:'8px'}}, ...na.map(it=>line('Kapsam dışı: '+it.t, isAdmin?btn('Geri al',()=>setNA(it.k,false),'#fff','#2563eb','3px 8px',{fontSize:'11px',border:'1px solid #bfdbfe'}):null))):h('span'));
 }
 // Sonraki aşamaya geçmek için eksik işler (her proje için).
@@ -12014,6 +12022,124 @@ function planMissingBox(o){
   if(!open.length) return h('div',{style:{fontSize:'12px',color:'#16a34a',fontWeight:'700',marginBottom:'10px'}},'✓ '+PROJECT_STAGE_META[next].l+' aşamasına geçmeye engel görev yok.');
   return h('div',{style:{background:'#fff7ed',border:'1px solid #fed7aa',borderRadius:'10px',padding:'10px 12px',marginBottom:'12px',fontSize:'12px',color:'#9a3412',whiteSpace:'pre-line'}},
     h('b',{},PROJECT_STAGE_META[next].l+' aşamasına geçiş için eksik ('+open.length+'):'), '\n'+_gateLines(open));
+}
+// ---- Yeni plana geçiş (mevcut aktif projeler; tek seferlik, yönetici) ----
+const PLAN_OLD_MAP = [ [/Sözleşme \/ iş emri/,'baslangic'], [/Hidrolik|shop drawing|Malzeme listesi/i,'tasarim'], [/Tedarikçi teklif|Malzeme siparişi/,'satinalma'],
+  [/Sevkiyat/,'sevkiyat'], [/Saha ölçü/,'teslim'], [/sprinkler|algılama montajı/i,'montaj'], [/Test & devreye/,'test'], [/Geçici kabul|As-built/,'kabul'] ];
+// Eski görev hangi plan görevine taşınır? Hakediş, fatura, kesin kabul ve tanınmayanlar olduğu gibi kalır ('').
+function planOldKey(t){
+  const title=String(t.title||'');
+  if(!t.planKey && (/^mobilizasyon_/.test(t.dedupeKey||'') || title.indexOf('İSG / izin dosyası')>=0)) return 'isg';   // eski mobilizasyon/İSG görevleri çift kalmasın
+  if(t.planKey || /^(hakedis_|fatura_|chain_)/.test(t.dedupeKey||'') || /Hakediş dosyası|Kesin kabul/.test(title) || _retiredStageTask(t)) return '';
+  const m=PLAN_OLD_MAP.find(x=>x[0].test(title)); return m ? m[1] : '';
+}
+function planGecSuggest(o){
+  const linked=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===o.id);
+  const floor=bizAdd(today(),2), items={};
+  PLAN_ITEMS.forEach((it,i)=>{
+    const mine=linked.filter(t=>!t.planMoved && planOldKey(t)===it.k), olds=mine.filter(t=>!taskIsClosed(t)), working=olds.filter(t=>t.status!=='tamamlandi');
+    const made=planTask(o,it.k);   // yarıda kalan geçiş yeniden çalıştırılıyorsa yeni görev zaten açılmıştır
+    const status = (made || working.length) ? 'ongoing' : mine.length ? 'done' : (i<7 ? '' : 'later');
+    const prev=made||working[0];
+    items[it.k]={ status:status, olds:olds, owner:(prev&&prev.assignedTo)||planOwner(o,it.role),
+      due: prev&&prev.dueDate&&String(prev.dueDate).slice(0,10)>=floor ? String(prev.dueDate).slice(0,10) : bizAdd(today(),5) };
+  });
+  return { ib:o.planIB||'', mb:o.planMB||'', owners:{}, items:items };
+}
+// Üstten sorumlu değişince, elle değiştirilmemiş görev satırları da yeni kişiye geçer.
+function planGecSetRole(d, role, name){
+  PLAN_ITEMS.forEach(it=>{ const x=d.items[it.k]; if(it.role===role && name && !x.ownerSet) x.owner=name; });
+}
+function planGecError(o, d){
+  if(!_isSaneISODate(d.ib)) return 'İş başı tarihi girilmelidir.';
+  if(!_isSaneISODate(d.mb)) return 'Montaj başlangıcı tarihi girilmelidir.';
+  if(d.mb<d.ib) return 'Montaj tarihi iş başından önce olamaz.';
+  for(const it of PLAN_ITEMS){
+    const x=d.items[it.k];
+    if(!x.status) return '"'+it.t+'" için durum seçilmelidir.';
+    if(x.status==='later' && x.olds.length) return '"'+it.t+'" için açık eski görev var; yapıldı, devam ediyor ya da kapsam dışı seçilmelidir.';
+    if(x.status==='ongoing'){
+      if(!x.owner) return '"'+it.t+'" için sorumlu seçilmelidir.';
+      if(!_isSaneISODate(x.due) || x.due<today()) return '"'+it.t+'" için bugün ya da sonrası bir vade girilmelidir.';
+    }
+  }
+  return '';
+}
+// Geçişi uygular: devam edenler açılır, eski görevler "yeni plana taşındı" olarak kapanır (performansa sayılmaz), en son proje planV:2 olur.
+// Yarıda kalırsa proje eski planda kalır ve işlem yeniden çalıştırılabilir (görev kimlikleri sabit, çift görev oluşmaz).
+async function planGecApply(oppId, d){
+  const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o || o.planV===2) return false;
+  if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠️ Yeni plana geçişi yalnız yönetici yapabilir.','#d97706'); return false; }
+  const err=planGecError(o,d); if(err){ showToast('⚠️ '+err,'#dc2626'); return false; }
+  const who=state.currentUser.displayName||'', done=Object.assign({}, o.planDone||{}), na=Object.assign({}, o.planNA||{});
+  const owners={}; Object.keys(PLAN_ROLES).forEach(r=>{ const v=(d.owners||{})[r]!==undefined ? d.owners[r] : planOwner(o,r); if(v) owners[r]=v; });
+  const n=Object.assign({}, o, { planOwners:owners });
+  for(const it of PLAN_ITEMS){
+    const x=d.items[it.k];
+    if(x.status==='done') done[it.k]=true;
+    else if(x.status==='na') na[it.k]=true;
+    else if(x.status==='ongoing' && !planTask(o,it.k)){
+      const carried=x.olds.map(t=>({ id:'old_'+t.id, t:'Eski görev: '+t.title, due:'', done:false, na:false, by:'', at:'' }));
+      await _planCreate(n, it, x.due, x.owner, '', it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:'', done:false, na:false, by:'', at:'' })).concat(carried));
+    }
+  }
+  const note={ ongoing:'yeni plan görevine taşındı', done:'geçişte tamamlandı sayıldı', na:'geçişte kapsam dışı sayıldı' };
+  for(const it of PLAN_ITEMS){
+    const x=d.items[it.k];
+    for(const old of x.olds){
+      const t=normTask((state.tasks||[]).find(y=>y.id===old.id)); if(!t || !t.id || taskIsClosed(t)) continue;
+      const finished=t.status==='tamamlandi';   // bitmiş, onay bekleyen iş: normal onaylanır, kişinin performansında kalır
+      await personelSaveDoc('tasks', Object.assign({}, t, { status:'onaylandi', completedAt:t.completedAt||today(), approvedAt:today(), approvedBy:who, planMoved:!finished,
+        comments:(t.comments||[]).concat([{ by:who, text:'🔁 Yeni plana geçiş: '+(finished?'tamamlanmış iş onaylandı':note[x.status]), at:today() }]), ...stamp() }));
+    }
+  }
+  await _oppPatch(o, { planV:2, planIB:d.ib, planMB:d.mb, planOwners:owners, planDone:done, planNA:na, planMovedAt:today(), planMovedBy:who, ...stamp() });
+  await planSync();
+  showToast('✅ Proje yeni plana geçirildi.');
+  return true;
+}
+function planGecButton(o){
+  if(o.planV===2 || !projIsActive(o) || !(state.currentUser&&state.currentUser.isAdmin)) return h('span');
+  return h('div',{style:{marginBottom:'12px'}}, btn('🔁 Yeni plana geçir',()=>{ state._gecDraft=null; setState({modal:{type:'planGec',oppId:o.id}}); },'#eff6ff','#1e3a6e','8px 14px',{fontSize:'12px',border:'1px solid #bfdbfe',fontWeight:'700'}));
+}
+function buildPlanGecModal(oppId){
+  const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o) return null;
+  const back=()=>{ state._gecDraft=null; setState({modal:{type:'proje',oppId:oppId}}); };
+  if(!state._gecDraft || state._gecDraft.id!==oppId) state._gecDraft=Object.assign({ id:oppId }, planGecSuggest(o));
+  const d=state._gecDraft;
+  const people=taskPeople().map(u=>({v:u.displayName,l:u.displayName})).sort((a,b)=>a.l.localeCompare(b.l,'tr'));
+  const opts=[{v:'',l:'— Durum seçin —'},{v:'done',l:'✓ Yapıldı'},{v:'ongoing',l:'▶ Devam ediyor / yapılacak'},{v:'na',l:'✕ Kapsam dışı'},{v:'later',l:'⏳ Sırası gelince açılsın'}];
+  const small={padding:'6px 8px',fontSize:'12px'};
+  const ownerSels={};
+  const rows=PLAN_ITEMS.map((it,i)=>{
+    const x=d.items[it.k];
+    const ownerSel=ownerSels[it.k]=sel(people, x.owner, v=>{ x.owner=v; x.ownerSet=true; }, small);
+    const detail=h('div',{style:{display:x.status==='ongoing'?'flex':'none',gap:'8px',flexWrap:'wrap',marginTop:'6px'}},
+      h('div',{style:{flex:'1',minWidth:'160px'}}, field('Sorumlu', ownerSel)),
+      h('div',{style:{flex:'1',minWidth:'140px'}}, field('Vade', inp('', x.due, v=>{x.due=v;}, 'date', small))));
+    return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'}},
+      h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}},
+        h('div',{style:{flex:'1',minWidth:'180px',fontSize:'13px',fontWeight:'700'}},(i+1)+'. '+it.t),
+        h('div',{style:{width:'220px',maxWidth:'100%'}}, sel(opts, x.status, v=>{ x.status=v; detail.style.display=v==='ongoing'?'flex':'none'; }, small))),
+      x.olds.length?h('div',{style:{fontSize:'11px',color:'#9a3412',marginTop:'4px'}},'Açık eski görev: '+x.olds.map(t=>t.title.split(' — ')[0]+' ('+(t.assignedTo||'—')+')').join(', ')):h('span'),
+      detail);
+  });
+  const stays=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===oppId && !taskIsClosed(t) && !t.planKey && !planOldKey(t));
+  const content=h('div',{},
+    h('div',{style:{fontSize:'12px',color:'#4a6080',marginBottom:'10px'}},'Her görev için projenin bugünkü gerçek durumunu seçin. Açık eski görevler silinmez; "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Aşama, hakediş kayıtları ve iş programı dosyası değişmez; 15 günlük revizyon görevi yerine aylık "hakediş ve iş programı güncellemesi" görevi açılır. "Sırası gelince" görevleri tarihi geldiğinde açılır; tarih geçmişse hemen açılır.'),
+    row(field('İş başı tarihi', inp('', d.ib, v=>{d.ib=v;}, 'date'), true), field('Montaj başlangıcı', inp('', d.mb, v=>{d.mb=v;}, 'date'), true)),
+    h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'6px'}}, ...Object.keys(PLAN_ROLES).map(r=>h('div',{style:{flex:'1',minWidth:'150px'}},
+      field(PLAN_ROLES[r], sel(people, d.owners[r]!==undefined?d.owners[r]:planOwner(o,r), v=>{ d.owners[r]=v; planGecSetRole(d,r,v); PLAN_ITEMS.forEach(it=>{ if(it.role===r) ownerSels[it.k].value=d.items[it.k].owner; }); }, small))))),
+    ...rows,
+    stays.length?h('div',{style:{fontSize:'12px',color:'#4a6080',margin:'8px 0'}},'Olduğu gibi kalacak görevler: '+stays.map(t=>t.title.split(' — ')[0]).join(', ')):h('span'),
+    h('div',{style:{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'10px'}},
+      btn('Vazgeç', back, '#f1f5f9','#334155','9px 16px'),
+      btn('🔁 Geçişi uygula', async()=>{
+        const err=planGecError(o,d); if(err){ showToast('⚠️ '+err,'#dc2626'); return; }
+        if(!confirm('"'+(o.title||'Proje')+'" yeni plana geçirilsin mi?\n\nBu işlem geri alınamaz.')) return;
+        try{ if(await planGecApply(oppId,d)) back(); }catch(e){ showToast('❌ Geçiş yapılamadı: '+((e&&e.message)||e),'#dc2626'); }
+      },'#1e3a6e','#fff','9px 16px')));
+  return modal((o.title||'Proje')+' — Yeni plana geçiş', content, back, '720px');
 }
 // ================= /İCRA PLANI v2 =================
 // ================= FAZ 3a: ARIZA SERVİS İCRA =================
@@ -14842,7 +14968,7 @@ function buildProjeModal(oppId, tabOverride){
     cust?h('div',{style:{fontSize:'13px',color:T3,marginBottom:'10px'}},'👤 '+(cust.firmName||cust.name||'')):h('span'),
     siteLeadBar,
     strip, actBar,
-    closed?h('span'):planMissingBox(o),
+    closed?h('span'):planGecButton(o), closed?h('span'):planMissingBox(o),
     tabBar,
     body
   );
@@ -15136,7 +15262,7 @@ function renderPerfMe(){
   const covGain = mine.reduce((a,g)=>a+g.weight,0);
   const covAfter = Math.min(1,(sc.coverage||0)+covGain);
   // Görevler
-  const myTasks = (state.tasks||[]).map(normTask).filter(t=>t.assignedTo===me.displayName && recFY(t)===fy);
+  const myTasks = _perfTasks().map(normTask).filter(t=>t.assignedTo===me.displayName && recFY(t)===fy);
   const openT = myTasks.filter(t=>!taskIsClosed(t) && t.status!=='tamamlandi' && t.dueDate);
   const overdue = openT.filter(t=>String(t.dueDate).slice(0,10)<tdy).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const in7 = (()=>{ const d=_toDate(tdy); d.setDate(d.getDate()+7); return _toISOd(d); })();
@@ -15763,6 +15889,7 @@ function _renderInner() {
     if(type==='customer') m=buildCustomerModal(item);
     else if(type==='supplier') m=buildSupplierModal(item);
     else if(type==='proje') m=buildProjeModal(state.modal.oppId);
+    else if(type==='planGec') m=buildPlanGecModal(state.modal.oppId);
     else if(type==='isprogrami') m=buildProjeModal(state.modal.oppId, 'isprogrami');   // eski çağrılar: proje penceresinin İş Programı sekmesi
     else if(type==='taskcheck') m=buildTaskCheckModal();
     else if(type==='ariza') m=buildArizaModal(state.modal.serviceId);

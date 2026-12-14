@@ -83,6 +83,35 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   // Yeni planda hakediş günü ilk aşama geçişinde istenmez, sahaya çıkarken istenir
   r=mk({opp:{planV:2, execStage:'teknik', hakedisGunu:0, planNA:{baslangic:true}}}); await r.ctx.projAdvance(r.o()); assert.strictEqual(r.log.alerts.length,0);
   r=mk({opp:{planV:2, execStage:'satinalma', hakedisGunu:0}}); await r.ctx.projAdvance(r.o()); assert(r.log.alerts[0].includes('HAKEDİŞ GÜNÜ'));
+  // Yeni plana geçiş: eski görevler taşınır, yapıldı/kapsam dışı sayılanlar açılmaz, aşama ve performans etkilenmez
+  { const old=(id,title,x={})=>Object.assign({id, title, linkType:'opportunity', linkId:'p', status:'yapilacak', assignedTo:'Emrah', dueDate:'2026-12-01', needsApproval:false}, x);
+    r=mk({admin:true, opp:{execStage:'satinalma', hakedisGunu:5}, tasks:[ old('s','Sözleşme / iş emri açılışı',{status:'onaylandi'}), old('h','Hidrolik hesap / sistem tasarımı',{status:'onaylandi'}),
+      old('v','Sevkiyat / teslim takibi',{execStage:'satinalma'}), old('hk','Hakediş dosyası — X',{dedupeKey:'hakedis_p_1', execStage:'hakedis'}) ]});
+    const c=r.ctx, o=()=>r.o(), d=c.planGecSuggest(o());
+    assert.strictEqual(d.items.baslangic.status,'done'); assert.strictEqual(d.items.tasarim.status,'done'); assert.strictEqual(d.items.sevkiyat.status,'ongoing'); assert.strictEqual(d.items.sevkiyat.owner,'Emrah');
+    assert.strictEqual(d.items.sahaplan.status,''); assert.strictEqual(d.items.montaj.status,'later'); assert(d.items.sevkiyat.due>=c.today());
+    assert(c.planGecError(o(),d).includes('İş başı')); d.ib='2027-01-25'; d.mb='2027-02-01'; assert(c.planGecError(o(),d).includes('durum seçilmelidir'));
+    d.items.satinalma.status='done'; d.items.sahaplan.status='done'; d.items.isg.status='na'; d.items.teslim.status='done';
+    d.items.sevkiyat.status='later'; assert(c.planGecError(o(),d).includes('açık eski görev')); d.items.sevkiyat.status='ongoing';
+    assert.strictEqual(await c.planGecApply('p',d), true);
+    const L=()=>c.state.tasks, moved=L().find(t=>t.id==='v'), neu=L().find(t=>t.planKey==='sevkiyat');
+    assert(moved.status==='onaylandi' && moved.planMoved); assert.strictEqual(L().find(t=>t.id==='hk').status,'yapilacak');
+    assert(neu.assignedTo==='Emrah' && neu.lockStage==='montaj' && neu.checklist.some(x=>x.t.startsWith('Eski görev:')));
+    assert.deepStrictEqual(Array.from(L().filter(t=>t.planKey), t=>t.planKey), ['sevkiyat']);
+    assert.strictEqual(o().planV,2); assert.strictEqual(o().execStage,'satinalma');
+    assert.deepStrictEqual(Array.from(c.projBlockers(o(),'saha')),[]); assert.strictEqual(c.projBlockers(o(),'montaj').length,1);
+    assert.strictEqual(await c.planGecApply('p',d), false, 'ikinci kez uygulanmaz'); }
+  // Eski mobilizasyon görevi İSG'ye taşınır; üstten sorumlu değişimi satıra yansır; bitmiş-onaysız iş performansta kalır
+  { r=mk({admin:true, opp:{execStage:'satinalma'}, tasks:[
+      task('Şantiye mobilizasyonu',{id:'m', dedupeKey:'mobilizasyon_p', assignedTo:'Ayca'}), task('Malzeme siparişi',{id:'ms', status:'tamamlandi', needsApproval:true, completedAt:'2026-12-30'}) ]});
+    const c=r.ctx, d=c.planGecSuggest(r.o());
+    assert.deepStrictEqual(Array.from(d.items.isg.olds, t=>t.id),['m']); assert.strictEqual(d.items.isg.status,'ongoing'); assert.strictEqual(d.items.satinalma.status,'done');
+    c.planGecSetRole(d,'idari','Yeni'); assert.strictEqual(d.items.isg.owner,'Yeni');
+    d.ib='2027-01-25'; d.mb='2027-02-01'; for(const k of ['baslangic','tasarim','sahaplan','sevkiyat','teslim']) d.items[k].status='done';
+    assert.strictEqual(await c.planGecApply('p',d), true);
+    const L=c.state.tasks;
+    assert(L.find(t=>t.id==='m').planMoved); assert(!L.find(t=>t.id==='ms').planMoved && L.find(t=>t.id==='ms').status==='onaylandi' && L.find(t=>t.id==='ms').completedAt==='2026-12-30');
+    assert.strictEqual(L.find(t=>t.planKey==='isg').assignedTo,'Yeni'); }
   // İcra görevi olan eski proje yeniden başlatılırsa eski düzende kalır
   r=mk({tasks:[sevk()], opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o()); assert(!r.o().planV); assert(r.log.suggested);
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');

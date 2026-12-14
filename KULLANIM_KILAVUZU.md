@@ -675,3 +675,6 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 | Projeyi kapatma | Teslim ve geçici kabul, kalan tüm görevler |
 
 - **Hakediş** aşamalardan bağımsızdır; yeni projelerde iş başından sonra her ay açılır.
+
+### Devam eden projeyi yeni plana geçirme (yalnız yönetici, proje başına bir kez)
+Proje penceresi → **🔁 Yeni plana geçir**. İş başı ve montaj tarihini, sorumluları girin; 10 görevin her biri için **Yapıldı**, **Devam ediyor / yapılacak** (sorumlu, vade), **Kapsam dışı** ya da **Sırası gelince açılsın** seçip **Geçişi uygula** deyin. Açık eski görevler silinmez, "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Aşama, hakediş ve iş programı değişmez; aşamayı sonra "Sonraki aşama" ile ilerletin. İşlem geri alınamaz.

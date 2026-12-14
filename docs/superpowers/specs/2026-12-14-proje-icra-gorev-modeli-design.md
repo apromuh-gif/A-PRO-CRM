@@ -1,4 +1,4 @@
-# Proje İcra Görev Modeli — Sürüm 2 (ONAYLANDI · 1. adım uygulandı: görev yapısı ve aşama kilitleri · kalan: mevcut projelerin geçiş ekranı, proje bazlı süre planı)
+# Proje İcra Görev Modeli — Sürüm 2 (ONAYLANDI · 1. adım uygulandı: görev yapısı ve aşama kilitleri · 2. adım uygulandı: "Yeni plana geçir" ekranı · kalan: proje bazlı süre planı)
 
 ## Amaç
 Ofis ve satın alma işleri kazanım günü başlasın; saha ve İdari İşler görevleri iş başına bağlansın; bir aşamaya onsuz yapılamayacak iş bitmeden geçilemesin.
@@ -75,6 +75,8 @@ Proje başına, yöneticinin onayladığı tek seferlik "Yeni plana geçir" ekra
 - Tamamlanmış görevler olduğu gibi kalır; "tamamlandı" işaretlenen yeni görevler performans puanı üretmez.
 - Vadeler bugünden itibaren verilir; geriye dönük gecikmiş görev oluşmaz.
 - Projenin aşaması, hakediş kayıtları ve iş programı değişmez.
+
+- Uygulama notu: "tamamlandı" sayılanlar için görev kaydı açılmaz, projede `planDone` tutulur; "sırası gelince" dördüncü seçenektir.
 
 ## Uygulama fazları
 1. **Kapı:** göreve "kilitlediği aşama" alanı ve kontrol maddeleri; mevcut açık görevlere başlık eşlemesiyle atanır. Yayınlanmamış saha-sorumlusu kapısının yerine geçer; `tests/proj-gate-test.js` yeniden yazılır.
