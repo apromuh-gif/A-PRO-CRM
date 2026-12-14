@@ -6,7 +6,7 @@ const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')
 const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; };
 const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
-  ...['_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  ...['ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
@@ -14,7 +14,7 @@ function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, p
   const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04'}, opp);
   const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
     state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
-    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, hkDay:x=>x.hakedisGunu,
+    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
     _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
     alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
@@ -112,6 +112,10 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     const L=c.state.tasks;
     assert(L.find(t=>t.id==='m').planMoved); assert(!L.find(t=>t.id==='ms').planMoved && L.find(t=>t.id==='ms').status==='onaylandi' && L.find(t=>t.id==='ms').completedAt==='2026-12-30');
     assert.strictEqual(L.find(t=>t.planKey==='isg').assignedTo,'Yeni'); }
+  // Yeni planda iş programı güncellemesi 15 günlük değil, aylık hakediş gününe bağlı
+  r=mk({opp:{planV:2, hakedisGunu:28, isProgramiRevs:[{no:0,date:'2026-12-01'},{no:1,date:'2026-12-09'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-28');
+  r=mk({opp:{planV:2, hakedisGunu:0, isProgramiRevs:[{no:0,date:'2027-01-05'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-02-28');
+  r=mk({opp:{planV:2}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-18');
   // İcra görevi olan eski proje yeniden başlatılırsa eski düzende kalır
   r=mk({tasks:[sevk()], opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o()); assert(!r.o().planV); assert(r.log.suggested);
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
