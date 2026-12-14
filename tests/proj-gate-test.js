@@ -1,0 +1,89 @@
+// İcra planı v2 + aşama kilidi: görev açılışı, iş günü hesabı, kilitler, yönetici istisnası, kapatma, kontrol maddeleri.
+const fs=require('fs'), vm=require('vm'), assert=require('assert');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const between=(a,b)=>{ const i=html.indexOf(a), j=html.indexOf(b,i); assert(i>=0&&j>i,a); return html.slice(i,j); };
+const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
+const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; };
+const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
+  between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
+  ...['_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
+
+function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
+  const log={alerts:[], prompts:[], saved:[]};
+  const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04'}, opp);
+  const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
+    state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
+    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, hkDay:x=>x.hakedisGunu,
+    _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
+    alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
+    _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
+    ensureSiteLead:async x=>x.execSiteLead, suggestStageTasks:async()=>{ log.suggested=true; }, projectScheduleSync:async()=>{},
+    clHasFreshCompleted:()=>true, sfHasFreshCompleted:()=>true, _addMonth:d=>d, _bizOffsetDay:()=>'2027-01-11', _offsetDay:()=>'2027-01-11', _hkCur:()=>null, hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
+    showNotification:()=>{}, _toTR:d=>d, taskReassign:async()=>{},
+    personelSaveDoc:async(c,d)=>{ log.saved.push(d); const a=(ctx.state[c]||[]).filter(x=>x.id!==d.id); ctx.state[c]=a.concat([d]); },
+    setState:p=>Object.assign(ctx.state,p) };
+  vm.createContext(ctx); vm.runInContext(src, ctx);
+  return {ctx, log, o:()=>ctx.state.opportunities[0]};
+}
+const task=(title, extra)=>Object.assign({id:title, title, assignedTo:'Emrah', linkType:'opportunity', linkId:'p', execStage:'satinalma', status:'yapilacak'}, extra);
+const sevk=()=>task('Sevkiyat / teslim takibi');
+const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage);
+
+(async()=>{
+  // Rivulis (eski plan): sevkiyat saha hazırlığı durdurmaz, montajı durdurur (devreden görev dahil)
+  let r=mk({tasks:[sevk()]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),['saha']);
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
+  assert(r.log.alerts[0].includes('Sevkiyat / teslim takibi (Emrah)'));
+  // Tanınmayan elle görev kendi aşamasından sonrakini kilitler; kesin kabul hiç kilitlemez
+  r=mk({tasks:[task('Özel iş')]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
+  r=mk({tasks:[task('Kesin kabul',{execStage:'hakedis'})], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert.strictEqual(r.log.alerts.length,0);
+  r=mk({tasks:[sevk()], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert(r.log.alerts[0].includes('Proje kapatılamaz'));
+  r=mk({tasks:[task('Fatura kesimi',{dedupeKey:'fatura_x', execStage:''})]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),['saha'],'fatura aşamayı kilitlemez');
+  // Yönetici istisnası: gerekçe zorunlu ve kayda geçer
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true, promptAns:''}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true, promptAns:'işveren talebi'}); await r.ctx.projAdvance(r.o());
+  assert.strictEqual(r.log.saved[0].execStageHistory[0].override,'işveren talebi');
+
+  // İş günü: hafta sonu ve 08–11.03.2027 (arife + bayram) sayılmaz
+  r=mk();
+  assert.strictEqual(r.ctx.bizAdd('2027-03-05',1),'2027-03-12');
+  assert.strictEqual(r.ctx.bizAdd('2027-01-04',15),'2027-01-25');
+  assert.strictEqual(r.ctx.bizAdd('2027-03-12',-1),'2027-03-05');
+
+  // Yeni plan: kazanım günü yalnız ofis/saha başlangıç görevleri; iş başı girilmeden İSG/mobilizasyon açılmaz
+  r=mk({opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o());
+  assert.strictEqual(r.o().planV,2); assert(!r.log.suggested);
+  const keys=()=>r.ctx.state.tasks.map(t=>t.planKey).sort();
+  assert.deepStrictEqual(keys(),['baslangic','sahaplan','satinalma','tasarim']);
+  const byKey=k=>r.ctx.state.tasks.find(t=>t.planKey===k);
+  assert.strictEqual(byKey('tasarim').dueDate,'2027-01-25'); assert.strictEqual(byKey('tasarim').lockStage,'montaj');
+  assert.strictEqual(byKey('tasarim').needsApproval,false); assert.strictEqual(byKey('satinalma').needsApproval,true);
+  assert.strictEqual(byKey('sahaplan').assignedTo,'Servet'); assert(byKey('tasarim').checklist.length===5);
+  await r.ctx.planSync(); assert.strictEqual(r.ctx.state.tasks.length,4,'tekrar çalışınca çift görev yok');
+  // Henüz açılmamış plan görevi de kilitler; kapsam dışı olan kilitlemez
+  const missing=t=>r.ctx.projBlockers(r.o(),t).filter(x=>x.missing).map(x=>x.title);
+  assert(missing('saha').includes('İSG ve saha mobilizasyonu'));
+  assert(missing('montaj').includes('Sevkiyat ve teslim takibi') && !missing('montaj').includes('İmalat ve montaj'));
+  await r.ctx._oppPatch(r.o(),{planNA:{isg:true}}); assert(!missing('saha').includes('İSG ve saha mobilizasyonu'));
+  // Kontrol maddeleri ve iş başı tarihi olmadan kapatılamaz
+  assert(r.ctx._planTaskGate(byKey('tasarim')).includes('5 kontrol'));
+  const bas=Object.assign({}, byKey('baslangic'), {checklist:[]});
+  assert(r.ctx._planTaskGate(bas).includes('iş başı'));
+  // İş başı girilince: İSG açılış penceresi (İB−10) gelmeden açılmaz, gelince açılır
+  await r.ctx._oppPatch(r.o(),{planNA:{}, planIB:'2027-03-01', planMB:'2027-03-15'}); await r.ctx.planSync(); assert(!byKey('isg'));
+  r.ctx.today=()=>'2027-02-15'; await r.ctx.planSync();
+  assert.strictEqual(byKey('isg').dueDate,'2027-02-25'); assert(!byKey('sevkiyat'),'satın alma bitmeden sevkiyat açılmaz');
+  // Satın alma kapanınca sevkiyat açılır
+  r.ctx.state.tasks=r.ctx.state.tasks.map(t=>t.planKey==='satinalma'?Object.assign({},t,{status:'onaylandi'}):t);
+  await r.ctx.planSync(); assert.strictEqual(byKey('sevkiyat').dueDate,'2027-03-05');
+  // Silinen plan görevi kapsam dışı yazılır: çöp boşalsa da kilitlemez ve yeniden açılmaz
+  await r.ctx.planMarkWaived(byKey('test')||{planKey:'kabul', linkId:'p'}); r.ctx.state.trash={tasks:[]};
+  assert(!missing('kapat').includes('Teslim ve geçici kabul'));
+  // Yeni planda hakediş günü ilk aşama geçişinde istenmez, sahaya çıkarken istenir
+  r=mk({opp:{planV:2, execStage:'teknik', hakedisGunu:0, planNA:{baslangic:true}}}); await r.ctx.projAdvance(r.o()); assert.strictEqual(r.log.alerts.length,0);
+  r=mk({opp:{planV:2, execStage:'satinalma', hakedisGunu:0}}); await r.ctx.projAdvance(r.o()); assert(r.log.alerts[0].includes('HAKEDİŞ GÜNÜ'));
+  // İcra görevi olan eski proje yeniden başlatılırsa eski düzende kalır
+  r=mk({tasks:[sevk()], opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o()); assert(!r.o().planV); assert(r.log.suggested);
+  console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
+})().catch(e=>{ console.error(e); process.exit(1); });

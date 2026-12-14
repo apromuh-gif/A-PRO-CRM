@@ -656,3 +656,22 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 ---
 
 *Teknik destek için sistem yöneticinize başvurun.*
+
+
+## Proje İcrası: Görev Planı ve Aşama Kilitleri (14 Aralık 2026)
+
+**Yeni başlayan projeler** 10 görevlik planla yürür: İş başlangıcı · Keşif, tasarım, çizim ve işveren onayı · Malzeme satın alma · Saha planı · İSG ve saha mobilizasyonu · Sevkiyat ve teslim takibi · Saha teslimi · İmalat ve montaj · Test ve devreye alma · Teslim ve geçici kabul. Görevler sırası gelince açılır.
+
+- **Proje planı:** Proje penceresi → Görevler sekmesi. Yönetici iş başı tarihini, montaj başlangıcını ve sorumluları girip **Planı kaydet** der. Gerekmeyen görev **Kapsam dışı** işaretlenir.
+- **Kontrol maddeleri:** Görevin içinde her madde **Yapıldı** ya da **Yok** işaretlenmeden görev kapatılamaz. Ara tarihli maddeler için sorumluya hatırlatma gider.
+- **Aşama kilidi (tüm projeler):** Bir göreve ihtiyaç duyan aşamaya, görev bitmeden geçilemez. Pencerenin üstünde eksikler listelenir. Yönetici yazılı gerekçeyle geçebilir.
+
+| Geçiş | Bitmesi gereken |
+|---|---|
+| Satın Alma | İş başlangıcı |
+| Saha Hazırlık | Saha planı, İSG ve mobilizasyon |
+| İmalat/Montaj | Tasarım ve onay, satın alma, sevkiyat, saha teslimi |
+| Kapanış | İmalat ve montaj, test ve devreye alma |
+| Projeyi kapatma | Teslim ve geçici kabul, kalan tüm görevler |
+
+- **Hakediş** aşamalardan bağımsızdır; yeni projelerde iş başından sonra her ay açılır.
