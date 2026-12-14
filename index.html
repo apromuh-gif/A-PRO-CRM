@@ -11928,6 +11928,7 @@ function planSync(){
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
     for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)) await _planSyncProject(o.id);
     planRemind();
+    ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
   return window._planChain;
 }
@@ -11935,6 +11936,10 @@ function planSync(){
 function _planTaskGate(t){
   const left=(t.checklist||[]).filter(c=>!c.done && !c.na).length;
   if(left) return left+' kontrol maddesi işaretlenmedi (yapıldı ya da "yok" seçin).';
+  if(t.planKey==='sahaplan'){
+    const o=(state.opportunities||[]).find(x=>x.id===t.linkId);
+    if(o && ipApplies(o) && !ipHasApproved(o)) return 'İş programı yönetici onayından geçmeden Saha planı kapatılamaz (proje penceresi → İş Programı → Onaya gönder).';
+  }
   if(t.planKey==='baslangic'){
     const o=(state.opportunities||[]).find(x=>x.id===t.linkId);
     if(o && !(o.planIB && o.planMB)) return 'Proje penceresinde iş başı ve montaj tarihi girilip kaydedilmelidir.';
@@ -13315,7 +13320,7 @@ function _taskFormGate(t){
   }
   if(!t || t.linkType!=='opportunity' || !t.linkId) return '';
   { const _m=/^is_programi_(.+)_(\d+)$/.exec(k);
-    if(_m){ const _o=(state.opportunities||[]).find(function(x){ return x.id===t.linkId; }); if(_o && ipList(_o).length <= Number(_m[2])) return 'İş programı görevi kapatılmadan önce projedeki "📆 İş Programı" bölümünden revizyonu (tarih, fiziksel ilerleme %) kaydedin; kayıt görevi kendiliğinden tamamlar.'; } }
+    if(_m){ const _o=(state.opportunities||[]).find(function(x){ return x.id===t.linkId; }); const _l=_o&&ipLastRev(_o); if(_l && _l.st==='iade') return 'İş programı düzeltmeye döndü: programı düzeltip İş Programı sekmesinden yeniden onaya gönderin.'; if(_o && ipList(_o).length <= Number(_m[2])) return 'İş programı görevi kapatılmadan önce projedeki "📆 İş Programı" bölümünden revizyonu (tarih, fiziksel ilerleme %) kaydedin; kayıt görevi kendiliğinden tamamlar.'; } }
   if(k.indexOf('checklist_')===0 && !clHasFreshCompleted('project', t.linkId, '')) return 'Check list görevi kapatılmadan önce Checklist doldurulup personel + müşteri imzasıyla tamamlanmalı (görev penceresinin altından açılır).';
   if(k.indexOf('devreye_alma_')===0 && !sfHasFreshCompleted('project', t.linkId, '')) return 'Devreye alma görevi kapatılmadan önce Devreye Alma Servis Formu doldurulup personel + müşteri imzasıyla tamamlanmalı (görev penceresinin altından açılır).';
   return '';
@@ -13344,6 +13349,8 @@ async function taskApprove(t){
   const rec = Object.assign({}, normTask(t), { status:'onaylandi', approvedAt:today(), approvedBy:who, completedAt: t.completedAt||today(), ...stamp() });
   await personelSaveDoc('tasks', rec);
   playBeep('win');
+  { const _m=/^is_programi_(.+)_(\d+)$/.exec(rec.dedupeKey||''); const _o=_m && (state.opportunities||[]).find(x=>x.id===_m[1]); const _r=_o && ipLastRev(_o);
+    if(_r && _r.no===Number(_m[2]) && ipRevSt(_r)==='onay' && state.currentUser && state.currentUser.isAdmin) await ipApprove(_o.id, _r.no); }
   // GAP 6: Onaylanan görev de zincir tetikler
   _triggerTaskChain(rec);
   showToast('✅ Görev onaylandı.');
@@ -14042,6 +14049,71 @@ function ipNextDue(o){
   return _addDays(String(l[l.length-1].date).slice(0,10), IP_REVIZYON_GUN);
 }
 function ipTaskKey(oppId, n){ return 'is_programi_'+oppId+'_'+n; }
+// ---- Yönetici onayı: her program kaydı (revizyon) onaya gider. st: 'onay' (bekliyor) | 'onayli' | 'iade'. Eski kayıtlar 'onay' sayılır.
+function ipRevSt(r){ return (r&&r.st) || 'onay'; }
+function ipLastRev(o){ const l=ipList(o); return l.length ? l[l.length-1] : null; }
+// Programın içeriği (onaylanan ile ekrandaki/yazdırılan aynı mı?). Hazırlayan adı gibi alanlar içerik sayılmaz.
+function ipPlanKey(p){ if(!p) return ''; return JSON.stringify([p.start,p.end,(p.rows||[]).filter(function(r){ return String(r.name||'').trim(); }).map(function(r){ return [r.phase,String(r.name).trim(),(r.sel||[]).slice(),Number(r.pct)||0,!!r.ms]; }),p.workHol||{},p.extraHol||[]]); }
+function ipApprovalOf(o, plan){ const k=ipPlanKey(plan); return ipList(o).slice().reverse().find(function(r){ return r.st==='onayli' && r.plan && ipPlanKey(r.plan)===k; }) || null; }
+function ipHasApproved(o){ return ipList(o).some(function(r){ return r.st==='onayli'; }); }
+async function _ipSetRev(o, no, patch){
+  const list=ipList(o).map(function(r){ return r.no===no ? Object.assign({}, r, patch) : r; });
+  await _oppPatch(o, Object.assign({ isProgramiRevs:JSON.parse(JSON.stringify(list)) }, stamp()));
+}
+// Bu programa ait, verilen durumdaki iş programı görevleri (15 günlük döngü görevleri).
+function _ipTasks(oppId, maxNo){
+  return (state.tasks||[]).map(normTask).filter(function(t){ const m=/^is_programi_(.+)_(\d+)$/.exec(t.dedupeKey||''); return m && m[1]===String(oppId) && Number(m[2])<=maxNo; });
+}
+async function ipApprove(oppId, no){
+  const o=_hkCur(oppId); if(!o) return false;
+  if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠️ İş programını yalnız yönetici onaylayabilir.','#d97706'); return false; }
+  const r=ipLastRev(o); if(!r || r.no!==no){ showToast('⚠️ Yalnız son program onaylanabilir.','#d97706'); return false; }
+  const who=state.currentUser.displayName||'';
+  const patch={ st:'onayli', approvedBy:who, approvedAt:today(), returnNote:'' };
+  // Eski kayıt (anlık görüntüsü yok) ya da onaya gönderildikten sonra güncellenen program: onaylanan, projedeki KAYITLI programdır (aynı revizyon no).
+  const saved=o.isProgramiPlan ? ipNormPlan(o) : null;
+  if(saved && (!r.plan || ipPlanKey(r.plan)!==ipPlanKey(saved))){ const c=JSON.parse(JSON.stringify(saved)); delete c.oppId; patch.plan=c; patch.progress=ipProgress(c); patch.planEnd=c.end||''; }
+  await _ipSetRev(o, no, patch);
+  for(const t of _ipTasks(oppId,no).filter(function(x){ return x.status==='tamamlandi'; }))
+    await personelSaveDoc('tasks', Object.assign({}, t, { status:'onaylandi', approvedAt:today(), approvedBy:who, ...stamp() }));
+  showToast('✅ '+ipLabel(no)+' onaylandı.');
+  return true;
+}
+async function ipReturn(oppId, no, reason){
+  const o=_hkCur(oppId); if(!o) return false;
+  if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠️ Düzeltmeye yalnız yönetici gönderebilir.','#d97706'); return false; }
+  const r=ipLastRev(o); if(!r || r.no!==no) return false;
+  reason=String(reason||'').trim(); if(!reason){ showToast('⚠️ Düzeltme gerekçesi yazılmalıdır.','#dc2626'); return false; }
+  const who=state.currentUser.displayName||'';
+  await _ipSetRev(o, no, { st:'iade', returnNote:reason, approvedBy:'', approvedAt:'' });
+  for(const t of _ipTasks(oppId,no).filter(function(x){ return x.status==='tamamlandi'; }))
+    await personelSaveDoc('tasks', Object.assign({}, t, { status:'devam', completedAt:null, revisionCount:(t.revisionCount||0)+1, comments:(t.comments||[]).concat([{ by:who, text:'↩ İş programı düzeltmeye gönderildi: '+reason, at:today() }]), ...stamp() }));
+  showToast('↩ Program düzeltmeye gönderildi.');
+  return true;
+}
+// Onay bekleyen programı yöneticiye, düzeltmeye dönen programı saha sorumlusuna hatırlatır (günde bir).
+function ipRemindApproval(){
+  (state.opportunities||[]).filter(ipApplies).forEach(function(o){
+    const r=ipLastRev(o); if(!r) return;
+    if(ipRevSt(r)==='onay') showNotification('ip_onay_'+o.id+'_'+r.no+'_'+today(), '📆 İş programı onayınızı bekliyor', (o.title||'Proje')+' · '+ipLabel(r.no)+' · '+(r.by||''), 'warning', 'admin');
+    else if(r.st==='iade' && o.execSiteLead) showNotification('ip_iade_'+o.id+'_'+r.no+'_'+today(), '↩ İş programı düzeltmeye döndü', (o.title||'Proje')+' · '+(r.returnNote||''), 'urgent', o.execSiteLead);
+  });
+}
+// Onay durumu şeridi: İş Programı sekmesinde en üstte.
+function ipApprovalBar(o, plan){
+  const r=ipLastRev(o), isAdmin=!!(state.currentUser&&state.currentUser.isAdmin), closed=!!o.execClosedAt;
+  const box=function(bg,bd,color,children){ return h('div',{style:{background:bg,border:'1px solid '+bd,color:color,borderRadius:'10px',padding:'10px 12px',marginBottom:'12px',fontSize:'13px',fontWeight:'700',display:'flex',gap:'10px',alignItems:'center',flexWrap:'wrap'}}, ...children); };
+  const txt=function(t){ return h('span',{style:{flex:'1',minWidth:'200px'}},t); };
+  if(!r) return box('#f1f5f9','#cbd5e1','#475569',[txt('Program henüz onaya gönderilmedi. Hazır olunca "📌 Onaya gönder" deyin.')]);
+  const dirty=!!plan && ipPlanKey(plan)!==ipPlanKey(ipNormPlan(o));
+  const st=ipRevSt(r), changed=st==='onayli' && plan && r.plan && ipPlanKey(plan)!==ipPlanKey(r.plan);
+  const again=changed ? ' Ekrandaki program bu kayıttan farklı; son halini yeniden onaya gönderin.' : '';
+  if(st==='onayli') return box(changed?'#fff7ed':'#f0fdf4', changed?'#fed7aa':'#bbf7d0', changed?'#9a3412':'#166534', [txt((changed?'⚠️ ':'✓ ')+ipLabel(r.no)+' onaylandı — '+(r.approvedBy||'')+' · '+_toTR(r.approvedAt)+'.'+again)]);
+  if(st==='iade') return box('#fef2f2','#fecaca','#b91c1c',[txt('↩ '+ipLabel(r.no)+' düzeltmeye gönderildi: '+(r.returnNote||''))]);
+  return box('#fff7ed','#fed7aa','#9a3412',[ txt('⏳ '+ipLabel(r.no)+' yönetici onayı bekliyor ('+(r.by||'')+' · '+_toTR(r.date)+').'+again),
+    (isAdmin&&!closed) ? btn(dirty?'✓ Kaydet ve onayla':'✓ Onayla',async function(){ if(dirty){ if(!ipValidatePlan(plan)) return; await ipSavePlan(o.id, plan); } if(await ipApprove(o.id,r.no)) render(); },'#16a34a','#fff','7px 14px',{fontSize:'13px'}) : h('span'),
+    (isAdmin&&!closed) ? btn('↩ Düzeltmeye gönder',async function(){ const why=prompt('Düzeltme gerekçesi (saha sorumlusuna iletilir):',''); if(why===null) return; if(await ipReturn(o.id,r.no,why)) render(); },'#fff','#b91c1c','7px 14px',{fontSize:'13px',border:'1px solid #fecaca'}) : h('span') ]);
+}
 // Görev senkronu (telafili; CRM açıldığında/60 sn'de): ilk program hemen, revizyonlar vadesine 3 gün kala açılır.
 async function projectScheduleSync(){
   if(!state.currentUser) return;   // Deneme/test modunda da çalışır (görevler yalnız bellekte açılır, veritabanına yazılmaz)
@@ -14069,12 +14141,20 @@ async function ipSaveRevision(oppId, d){
   if(!_isSaneISODate(date)){ showToast('⚠️ Revizyon tarihi geçerli olmalı.','#dc2626'); return false; }
   if(!(prog>=0 && prog<=100) || String(d.progress).trim()===''){ showToast('⚠️ Fiziksel ilerleme % (0–100) girilmelidir.','#dc2626'); return false; }
   if(d.planEnd && String(d.planEnd)<date){ showToast('⚠️ Planlanan bitiş tarihi revizyon tarihinden önce olamaz.','#dc2626'); return false; }
-  const rec={ no:n, date:date, progress:prog, planEnd:d.planEnd||'', link:String(d.link||'').trim(), note:String(d.note||'').trim(), by:(state.currentUser&&state.currentUser.displayName)||'', at:today() };
+  const prev=l[l.length-1], redo=!!prev && (prev.st==='iade' || prev.st==='onay');   // onaylanmadan yeniden gönderim: aynı revizyon no
+  const rec={ no:redo?prev.no:n, date:date, progress:prog, planEnd:d.planEnd||'', link:String(d.link||'').trim(), note:String(d.note||'').trim(), by:(state.currentUser&&state.currentUser.displayName)||'', at:today() };
   if(d.plan) rec.plan=d.plan;   // form anlık görüntüsü (PDF yeniden alınabilir; sonraki revizyonda önceki konum gri iz olarak gösterilir)
-  await _oppPatch(o, Object.assign({ isProgramiRevs:JSON.parse(JSON.stringify(l.concat([rec]))) }, stamp()));
+  const byAdmin=!!(state.currentUser&&state.currentUser.isAdmin);
+  rec.st = byAdmin ? 'onayli' : 'onay';
+  if(byAdmin){ rec.approvedBy=rec.by; rec.approvedAt=today(); }
+  if(redo){
+    if(!rec.plan && prev.plan) rec.plan=prev.plan;
+    rec.history=(prev.history||[]).concat([{ st:prev.st, date:prev.date, by:prev.by, returnNote:prev.returnNote||'' }]);
+  }
+  await _oppPatch(o, Object.assign({ isProgramiRevs:JSON.parse(JSON.stringify((redo?l.slice(0,-1):l).concat([rec]))) }, stamp()));
   // Bu döngünün açık görevi kendiliğinden TAMAMLANDI olur (yönetici onayına düşer).
-  const t=(state.tasks||[]).map(normTask).find(function(x){ return x.dedupeKey===ipTaskKey(oppId,n) && x.status!=='tamamlandi' && x.status!=='onaylandi'; });
-  if(t) await personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', completedAt:today(), needsApproval:true, ...stamp() }));
+  for(const t of _ipTasks(oppId,rec.no).filter(function(x){ return x.status!=='tamamlandi' && x.status!=='onaylandi'; }))
+    await personelSaveDoc('tasks', Object.assign({}, t, { status: byAdmin?'onaylandi':'tamamlandi', completedAt:today(), needsApproval:true, ...(byAdmin?{approvedAt:today(), approvedBy:rec.by}:{}), ...stamp() }));
   return true;
 }
 // ═══ İŞ PROGRAMI FORMU (proje bazlı haftalık program; A4 yatay; yazdır / PDF) ═══
@@ -14211,6 +14291,8 @@ function ipPaginate(items){
 function ipPrevMap(prevPlan){ const m={}; ((prevPlan&&prevPlan.rows)||[]).forEach(function(r){ m[r.id]=r; }); return m; }
 function ipBuildPages(o, plan, revLabel, prevPlan){
   const weeks=ipWeeks(plan), W=weeks.length;
+  const apv=ipApprovalOf(o, plan);   // yalnız içerik onaylananla aynıysa onaylı sayılır
+  if(apv) revLabel=ipLabel(apv.no);
   if(!W) return [];
   const cust=(state.customers||[]).find(function(c){ return c.id===o.customerId; });
   const hol=ipHolidays(plan), wkHol=[], wkWork=[], todayIso=today(); let todayW=-1;
@@ -14264,7 +14346,7 @@ function ipBuildPages(o, plan, revLabel, prevPlan){
   const lead=o.execSiteLead||'';
   const di=function(l1,v1,l2,v2){ return '<tr><td class="l">'+l1+'</td><td class="v" style="width:38%">'+v1+'</td><td class="l">'+l2+'</td><td class="v">'+v2+'</td></tr>'; };
   const info='<table class="ipg-di"><tbody>'
-    +di('Proje adı','<b>'+_ipEsc(o.title||'')+'</b>','Revizyon',_ipEsc(revLabel||'Taslak'))
+    +di('Proje adı','<b>'+_ipEsc(o.title||'')+'</b>','Revizyon',apv ? _ipEsc(ipLabel(apv.no)+' · Onaylı') : (_ipEsc(revLabel||'Taslak')+' · <b style="color:#c00000">ONAYSIZ</b>'))
     +di('İşveren',_ipEsc(cust?cust.firmName:''),'Hazırlanma tarihi',ipFmt(today()))
     +di('Proje başlangıç – bitiş',ipFmt(plan.start)+' — '+ipFmt(plan.end),'Genel ilerleme','%'+ipProgress(plan))
     +di('Şantiye / saha sorumlusu',_ipEsc(lead),'Süre',W+' hafta')
@@ -14277,7 +14359,7 @@ function ipBuildPages(o, plan, revLabel, prevPlan){
   const sign='<div class="ipg-hl">'+holTxt+'</div><div class="ipg-sign">'
     +'<div class="ipg-sb"><h4>Hazırlayan</h4><div class="bd"><p><b>Ad Soyad:</b> '+_ipEsc(prep)+'</p><p><b>Ünvan:</b> Şantiye / Saha Sorumlusu</p><p><b>Tarih:</b> '+ipFmt(today())+'</p><div class="sg">İmza</div></div></div>'
     +'<div class="ipg-sb"><h4>Kontrol</h4><div class="bd"><p><b>Ad Soyad:</b></p><p><b>Ünvan:</b></p><p><b>Tarih:</b></p><div class="sg">İmza</div></div></div>'
-    +'<div class="ipg-sb"><h4>Onay</h4><div class="bd"><p><b>Ad Soyad:</b></p><p><b>Ünvan:</b></p><p><b>Tarih:</b></p><div class="sg">İmza</div></div></div></div>';
+    +'<div class="ipg-sb"><h4>Onay</h4><div class="bd"><p><b>Ad Soyad:</b> '+(apv?_ipEsc(apv.approvedBy||''):'')+'</p><p><b>Ünvan:</b> '+(apv?'Yönetici':'')+'</p><p><b>Tarih:</b> '+(apv?ipFmt(apv.approvedAt):'')+'</p><div class="sg">İmza</div></div></div></div>';
   const np=total.length, pages=[];
   total.forEach(function(chunk, pi){
     const isLast=pi===np-1;
@@ -14364,11 +14446,11 @@ async function ipSaveRevisionFromPlan(oppId){
   const o=_hkCur(oppId); if(!o || !PMOD.ipPlanDraft) return;
   const plan=PMOD.ipPlanDraft.plan;
   if(!ipValidatePlan(plan)) return;
-  const note=prompt('Revizyon notu (ilerleme / revize nedeni):','');
+  const note=prompt('Program notu (ilerleme / revize nedeni) — boş bırakılabilir:','');
   if(note===null) return;
   await ipSavePlan(oppId, plan);
   const ok=await ipSaveRevision(oppId, { date:today(), progress:String(ipProgress(plan)), planEnd:plan.end, link:'', note:note, plan:JSON.parse(JSON.stringify(Object.assign({}, plan, {oppId:undefined}))) });
-  if(ok){ showToast('✅ '+ipLabel(ipList(_hkCur(oppId)).length-1)+' kaydedildi (genel ilerleme %'+ipProgress(plan)+').'); render(); }
+  if(ok){ showToast('✅ '+ipLabel(ipList(_hkCur(oppId)).length-1)+((state.currentUser&&state.currentUser.isAdmin)?' kaydedildi ve onaylandı':' yönetici onayına gönderildi')+' (genel ilerleme %'+ipProgress(plan)+').'); render(); }
 }
 function buildIsProgramiPanel(oppId){
   const o=_hkCur(oppId);
@@ -14464,12 +14546,12 @@ function buildIsProgramiPanel(oppId){
   prev.innerHTML=pages.length ? ('<div style="zoom:.88">'+pages.join('')+'</div>') : '<div style="padding:20px;text-align:center;color:#475569">Önizleme için başlangıç/bitiş tarihlerini ve en az bir işi (adı + tarihleri) girin.</div>';
   const acts=h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center',margin:'12px 0'}},
     btn('💾 Kaydet',async function(){ if(!ipValidatePlan(plan)) return; await ipSavePlan(oppId, plan); showToast('✅ İş programı kaydedildi.'); rerender(); },'linear-gradient(135deg,#14b8a6,#0f766e)','#fff','10px 18px',{fontSize:'14px'}),
-    btn('📌 Revizyon olarak kaydet',function(){ ipSaveRevisionFromPlan(oppId); },'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','10px 18px',{fontSize:'14px'}),
+    btn((state.currentUser&&state.currentUser.isAdmin)?'📌 Kaydet ve onayla':'📌 Onaya gönder',function(){ ipSaveRevisionFromPlan(oppId); },'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','10px 18px',{fontSize:'14px'}),
     btn('🖨️ Yazdır',function(){ if(!ipValidatePlan(plan)) return; ipOpenPrint(o, plan, 'Taslak', prevPlan, false); },'linear-gradient(135deg,#2563eb,#1d4ed8)','#fff','10px 18px',{fontSize:'14px'}),
     btn('⬇️ PDF indir',function(){ if(!ipValidatePlan(plan)) return; ipOpenPrint(o, plan, 'Taslak', prevPlan, true); },'linear-gradient(135deg,#16a34a,#15803d)','#fff','10px 18px',{fontSize:'14px'}),
     dirty ? h('span',{style:{background:'#fef3c7',color:'#b45309',borderRadius:'20px',padding:'4px 12px',fontSize:'12px',fontWeight:'800'}},'⚠ Kaydedilmemiş değişiklik') : h('span',{style:{color:'#16a34a',fontSize:'12px',fontWeight:'700'}},'✓ kaydedildi'),
     h('span',{style:{marginLeft:'auto',fontSize:'12px',fontWeight:'700',color:'#0f1f35'}},'Genel ilerleme: %'+ipProgress(plan)));
-  const content=h('div',{}, infoRow, rowsTbl, rowBtns, holBox, acts, prev,
+  const content=h('div',{}, ipApprovalBar(o, plan), infoRow, rowsTbl, rowBtns, holBox, acts, prev,
     h('div',{style:{fontSize:'11px',color:T4,marginTop:'8px'}},'Haftalar proje başlangıcından 7\'şer günlük dilimlerdir. Renk = faz; koyu kısım gerçekleşen ilerleme. Resmî tatil haftaları başlıkta kırmızı (●), tatilde çalışılacak haftalar turuncu (⚒). Her revizyon kaydı, önceki revizyondaki konumu gri izle gösterir.'));
   return content;
 }
@@ -14825,12 +14907,13 @@ function buildIsProgramiBlock(o, isAdmin, closed){
     h('span',{style:{fontWeight:'800',fontSize:'14px',color:'#0f766e'}},'📆 Revizyon takibi'),
     h('span',{style:{fontSize:'12px',color:late?'#dc2626':T3,fontWeight:late?'800':'600'}},
       closed ? 'Proje kapandı' : (l.length ? ('Sonraki revizyon: '+_toTR(due)+(late?(' — '+Math.abs(_diffDays(due))+' gün gecikti'):'')) : ('İlk program vadesi: '+_toTR(due)+(late?' — gecikti':'')))),
-    closed ? h('span') : btn(d.open?'✕ Vazgeç':('+ '+(l.length?('Revizyon ekle ('+ipLabel(l.length)+')'):'İlk programı kaydet')), function(){ d.open=!d.open; if(d.open){ d.date=today(); } render(); }, '#ccfbf1','#0f766e','5px 11px',{fontSize:'12px',border:'1px solid #5eead4'}));
+    closed ? h('span') : btn(d.open?'✕ Vazgeç':('+ '+((last&&(last.st==='iade'||last.st==='onay'))?('Düzeltilmiş programı gönder ('+ipLabel(last.no)+')'):l.length?('Revizyon ekle ('+ipLabel(l.length)+')'):'İlk programı kaydet')), function(){ d.open=!d.open; if(d.open){ d.date=today(); } render(); }, '#ccfbf1','#0f766e','5px 11px',{fontSize:'12px',border:'1px solid #5eead4'}));
   const rows=l.map(function(r){
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'8px 11px',marginBottom:'6px'}},
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
         h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},ipLabel(r.no)+' · '+_toTR(r.date)),
         h('span',{style:{background:'#ccfbf1',color:'#0f766e',borderRadius:'20px',padding:'2px 9px',fontSize:'11px',fontWeight:'800'}},'İlerleme %'+r.progress),
+        (!r.st && r.no!==last.no) ? h('span') : h('span',{style:{borderRadius:'20px',padding:'2px 9px',fontSize:'11px',fontWeight:'800',background:r.st==='onayli'?'#dcfce7':r.st==='iade'?'#fee2e2':'#ffedd5',color:r.st==='onayli'?'#166534':r.st==='iade'?'#b91c1c':'#9a3412'}}, r.st==='onayli'?('✓ Onaylı'+(r.approvedBy?' · '+r.approvedBy:'')):r.st==='iade'?'↩ Düzeltme istendi':'⏳ Onay bekliyor'),
         r.planEnd?h('span',{style:{fontSize:'11px',color:T3}},'Planlanan bitiş: '+_toTR(r.planEnd)):h('span'),
         r.link?h('a',{href:/^https?:/i.test(r.link)?r.link:'#',target:'_blank',style:{fontSize:'12px',color:'#2563eb',fontWeight:'700',textDecoration:'none'}},'📎 Program'):h('span'),
         r.plan?h('a',{href:'#',style:{fontSize:'12px',color:'#0f766e',fontWeight:'800',textDecoration:'none'},onclick:function(e){ e.preventDefault(); const pv=ipLastRevWithPlan(o,r.no); ipOpenPrint(o, r.plan, ipLabel(r.no), pv?pv.plan:null, false); }},'📄 Formu aç / PDF'):h('span'),
@@ -15003,7 +15086,8 @@ function projListRow(o, isAdmin){
       const chip=h('span',{title:(l.length?(o.planV===2?'İş programı ayda bir, hakedişle birlikte güncellenir. ':'İş programı revizyonu 15 günde bir yapılır. '):'Projenin iş programı henüz hazırlanmadı; son tarihe kadar hazırlanmalı. ')+'Tıklayınca İş Programı sekmesi açılır.',style:{background:late?'#fee2e2':'#ccfbf1',color:late?'#b91c1c':'#0f766e',border:'1px solid '+(late?'#fca5a5':'#5eead4'),borderRadius:'20px',padding:'4px 10px',fontSize:'12px',fontWeight:'800',whiteSpace:'nowrap',cursor:'pointer'}},
         '📆 '+(l.length
           ? ('İş programı '+ipLabel(l[l.length-1].no)+' · '+(late?('revizyon gecikti (son tarih '+ipFmtShort(due)+')'):('sonraki revizyon '+ipFmtShort(due))))
-          : (late?('İş programı hazırlanmadı · son tarih '+ipFmtShort(due)+' geçti'):('İş programı hazırlanmadı · son tarih '+ipFmtShort(due)))));
+          : (late?('İş programı hazırlanmadı · son tarih '+ipFmtShort(due)+' geçti'):('İş programı hazırlanmadı · son tarih '+ipFmtShort(due))))
+          + (l.length ? (ipRevSt(l[l.length-1])==='onay' ? ' · onay bekliyor' : l[l.length-1].st==='iade' ? ' · düzeltme istendi' : '') : ''));
       chip.addEventListener('click',function(e){ e.stopPropagation(); setState({modal:{type:'proje', oppId:o.id, tab:'isprogrami'}}); });
       return chip;
     })() : h('span'),

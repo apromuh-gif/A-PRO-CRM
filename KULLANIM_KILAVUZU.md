@@ -678,3 +678,6 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 ### Devam eden projeyi yeni plana geçirme (yalnız yönetici, proje başına bir kez)
 Proje penceresi → **🔁 Yeni plana geçir**. İş başı ve montaj tarihini, sorumluları girin; 10 görevin her biri için **Yapıldı**, **Devam ediyor / yapılacak** (sorumlu, vade), **Kapsam dışı** ya da **Sırası gelince açılsın** seçip **Geçişi uygula** deyin. Açık eski görevler silinmez, "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Aşama, hakediş ve iş programı değişmez; aşamayı sonra "Sonraki aşama" ile ilerletin. İşlem geri alınamaz.
+
+### İş programı yönetici onayı
+Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, proje penceresi → İş Programı sekmesinde **✓ Onayla** ya da gerekçe yazarak **↩ Düzeltmeye gönder** seçer. Onaylanan programın çıktısında Onay kutusu (ad, ünvan, tarih) dolu gelir; onaysız ya da onaydan sonra değiştirilen programın çıktısında **ONAYSIZ** yazar. Yeni plandaki projelerde onaylı program olmadan "Saha planı" görevi kapatılamaz.

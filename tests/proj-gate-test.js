@@ -6,7 +6,7 @@ const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')
 const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; };
 const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
-  ...['ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
@@ -14,13 +14,13 @@ function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, p
   const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04'}, opp);
   const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
     state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
-    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
+    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_MAX_HAFTA:104, IP_PH_KEYS:['A'], genId0:0, IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
     _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
     alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
     ensureSiteLead:async x=>x.execSiteLead, suggestStageTasks:async()=>{ log.suggested=true; }, projectScheduleSync:async()=>{},
-    clHasFreshCompleted:()=>true, sfHasFreshCompleted:()=>true, _addMonth:d=>d, _bizOffsetDay:()=>'2027-01-11', _offsetDay:()=>'2027-01-11', _hkCur:()=>null, hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
-    showNotification:()=>{}, _toTR:d=>d, taskReassign:async()=>{},
+    clHasFreshCompleted:()=>true, sfHasFreshCompleted:()=>true, _addMonth:d=>d, _bizOffsetDay:()=>'2027-01-11', _offsetDay:()=>'2027-01-11', _hkCur:()=>ctx.state.opportunities[0], hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
+    showNotification:()=>{}, playBeep:()=>{}, _triggerTaskChain:()=>{}, _taskParentClosed:()=>false, render:()=>{}, _toTR:d=>d, taskReassign:async()=>{},
     personelSaveDoc:async(c,d)=>{ log.saved.push(d); const a=(ctx.state[c]||[]).filter(x=>x.id!==d.id); ctx.state[c]=a.concat([d]); },
     setState:p=>Object.assign(ctx.state,p) };
   vm.createContext(ctx); vm.runInContext(src, ctx);
@@ -116,6 +116,28 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   r=mk({opp:{planV:2, hakedisGunu:28, isProgramiRevs:[{no:0,date:'2026-12-01'},{no:1,date:'2026-12-09'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-28');
   r=mk({opp:{planV:2, hakedisGunu:0, isProgramiRevs:[{no:0,date:'2027-01-05'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-02-28');
   r=mk({opp:{planV:2}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-18');
+  // İş programı yönetici onayı: saha sorumlusu onaylayamaz; iade gerekçeli; içerik değişince onay düşer; Saha planı onaysız kapanmaz
+  { const plan={start:'2027-01-04', end:'2027-02-01', rows:[{phase:'A', name:'Kazı', sel:[0]}]};
+    const mkIp=(admin)=>mk({admin, opp:{planV:2, isProgramiRevs:[{no:0, date:'2027-01-05', by:'Servet', plan}]}, tasks:[task('İş programı hazırla',{id:'ipt', dedupeKey:'is_programi_p_0', status:'tamamlandi', needsApproval:true})]});
+    r=mkIp(false); assert.strictEqual(r.ctx.ipRevSt(r.o().isProgramiRevs[0]),'onay'); assert.strictEqual(await r.ctx.ipApprove('p',0), false); assert(!r.ctx.ipHasApproved(r.o()));
+    assert(r.ctx._planTaskGate({planKey:'sahaplan', linkId:'p', checklist:[]}).includes('yönetici onayından'));
+    r=mkIp(true); assert.strictEqual(await r.ctx.ipReturn('p',0,' '), false); assert.strictEqual(await r.ctx.ipReturn('p',0,'bitiş tarihi'), true);
+    assert.strictEqual(r.o().isProgramiRevs[0].st,'iade'); assert.strictEqual(r.ctx.state.tasks.find(x=>x.id==='ipt').status,'devam');
+    r=mkIp(true); assert.strictEqual(await r.ctx.ipApprove('p',0), true); assert.strictEqual(r.ctx.state.tasks.find(x=>x.id==='ipt').status,'onaylandi');
+    assert(r.ctx.ipApprovalOf(r.o(), plan)); assert(!r.ctx.ipApprovalOf(r.o(), Object.assign({}, plan, {end:'2027-03-01'})));
+    assert.strictEqual(r.ctx._planTaskGate({planKey:'sahaplan', linkId:'p', checklist:[]}), ''); }
+  // Eski (durumsuz, anlık görüntüsüz) kayıt tek onayla onaylı olur; iade sonrası yeniden gönderim aynı numarayla; görev onayı yalnız bekleyeni onaylar
+  { const plan={start:'2027-01-04', end:'2027-02-01', rows:[{id:'r', phase:'A', name:'Kazı', sel:[0], pct:0}], workHol:{}, extraHol:[]};
+    r=mk({admin:true, opp:{isProgramiPlan:plan, isProgramiRevs:[{no:0,date:'2026-12-01',by:'Servet'},{no:1,date:'2026-12-09',by:'Servet', plan:Object.assign({},plan,{end:'2027-01-20'})}]}});
+    assert.strictEqual(await r.ctx.ipApprove('p',1), true); assert.strictEqual(r.o().isProgramiRevs.length,2); assert(r.ctx.ipApprovalOf(r.o(), r.ctx.ipNormPlan(r.o())), 'ekrandaki kayıtlı program onaylı sayılır');
+    r=mk({admin:false, opp:{isProgramiRevs:[]}}); const send=()=>r.ctx.ipSaveRevision('p',{date:'2027-01-04', progress:'0', plan});
+    await send(); r.ctx.state.currentUser={displayName:'Erkan',isAdmin:true}; await r.ctx.ipReturn('p',0,'eksik'); r.ctx.state.currentUser={displayName:'Servet',isAdmin:false}; await send();
+    const R=r.o().isProgramiRevs; assert.strictEqual(R.length,1); assert.strictEqual(R[0].no,0); assert.strictEqual(R[0].st,'onay'); assert.strictEqual(R[0].history[0].returnNote,'eksik');
+    r=mk({admin:true, opp:{isProgramiRevs:[{no:0,date:'2027-01-04',st:'iade',plan}]}, tasks:[task('İş programı hazırla',{id:'ipt', dedupeKey:'is_programi_p_0', status:'devam', needsApproval:true}), task('Normal iş',{id:'n', linkType:'', linkId:'', status:'tamamlandi', needsApproval:true})]});
+    await r.ctx.taskApprove(r.ctx.state.tasks[0]); assert.strictEqual(r.o().isProgramiRevs[0].st,'iade'); assert.strictEqual(r.ctx.state.tasks.find(x=>x.id==='ipt').status,'devam');
+    await r.ctx.taskApprove(r.ctx.state.tasks.find(x=>x.id==='n')); assert.strictEqual(r.ctx.state.tasks.find(x=>x.id==='n').status,'onaylandi');
+    r=mk({admin:true, opp:{isProgramiRevs:[{no:0,date:'2027-01-04',st:'onay',plan}]}, tasks:[task('İş programı hazırla',{id:'ipt', dedupeKey:'is_programi_p_0', status:'tamamlandi', needsApproval:true})]});
+    await r.ctx.taskApprove(r.ctx.state.tasks[0]); assert.strictEqual(r.o().isProgramiRevs[0].st,'onayli'); }
   // İcra görevi olan eski proje yeniden başlatılırsa eski düzende kalır
   r=mk({tasks:[sevk()], opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o()); assert(!r.o().planV); assert(r.log.suggested);
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
