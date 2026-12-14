@@ -107,7 +107,8 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     const c=r.ctx, d=c.planGecSuggest(r.o());
     assert.deepStrictEqual(Array.from(d.items.isg.olds, t=>t.id),['m']); assert.strictEqual(d.items.isg.status,'ongoing'); assert.strictEqual(d.items.satinalma.status,'done');
     c.planGecSetRole(d,'idari','Yeni'); assert.strictEqual(d.items.isg.owner,'Yeni');
-    d.ib='2027-01-25'; d.mb='2027-02-01'; for(const k of ['baslangic','tasarim','sahaplan','sevkiyat','teslim']) d.items[k].status='done';
+    d.ib='2027-01-25'; d.mb='2027-02-01'; for(const k of ['baslangic','tasarim','sahaplan','sevkiyat']) d.items[k].status='done';
+    d.items.teslim.status='later';   // İSG açıkken saha teslimi "yapıldı" seçilemez
     assert.strictEqual(await c.planGecApply('p',d), true);
     const L=c.state.tasks;
     assert(L.find(t=>t.id==='m').planMoved); assert(!L.find(t=>t.id==='ms').planMoved && L.find(t=>t.id==='ms').status==='onaylandi' && L.find(t=>t.id==='ms').completedAt==='2026-12-30');
@@ -140,5 +141,28 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     await r.ctx.taskApprove(r.ctx.state.tasks[0]); assert.strictEqual(r.o().isProgramiRevs[0].st,'onayli'); }
   // İcra görevi olan eski proje yeniden başlatılırsa eski düzende kalır
   r=mk({tasks:[sevk()], opp:{execActive:false, execStartedAt:'', execStage:''}}); await r.ctx.projStart(r.o()); assert(!r.o().planV); assert(r.log.suggested);
+  // İSG şartı: İSG açıkken saha teslimi / montaj / test / kabul kapatılamaz; bitince ya da kapsam dışı sayılınca açılır
+  { const pt=(k,extra)=>task(k,Object.assign({planKey:k, dedupeKey:'p2_p_'+k}, extra));
+    let r=mk({opp:{planV:2}, tasks:[pt('isg'), pt('montaj'), pt('sevkiyat')]});
+    for(const k of ['teslim','montaj','test','kabul']) assert(r.ctx._planTaskGate(pt(k)).includes('İSG'),k);
+    assert.strictEqual(r.ctx._planTaskGate(pt('sevkiyat')),'','sevkiyat İSG beklemez');
+    r=mk({opp:{planV:2}, tasks:[pt('isg',{status:'onaylandi'})]}); assert.strictEqual(r.ctx._planTaskGate(pt('montaj')),'');
+    r=mk({opp:{planV:2, planNA:{isg:true}}}); assert.strictEqual(r.ctx._planTaskGate(pt('montaj')),''); }
+  // İSG açıkken saha teslimi / montaj açılmaz; İSG bitince en az 2 iş günü vadeyle açılır
+  { const r=mk({now:'2027-03-12', admin:true, opp:{planV:2, planIB:'2027-03-01', planMB:'2027-03-08', planDone:{baslangic:true, tasarim:true, satinalma:true, sahaplan:true}}});
+    const c=r.ctx, key=k=>c.state.tasks.find(t=>t.planKey===k);
+    await c.planSync(); assert(key('isg') && key('sevkiyat')); assert(!key('teslim') && !key('montaj'));
+    c.state.tasks=c.state.tasks.map(t=>t.planKey==='isg'?Object.assign({},t,{status:'onaylandi'}):t);
+    await c.planSync(); assert(key('teslim').dueDate>=c.bizAdd('2027-03-12',2)); assert(key('montaj').dueDate>=c.bizAdd('2027-03-12',2)); }
+  // Geçişte İSG yapılmadıysa saha işleri "yapıldı" seçilemez; geçmiş iş başı tarihi onay ister
+  { const gec=(confirmAns)=>{ const r=mk({now:'2026-12-14', admin:true, confirmAns, opp:{execStartedAt:'2026-11-16'}}); const d=r.ctx.planGecSuggest(r.o()); d.id='p'; d.ib='2026-01-15'; d.mb='2026-01-15';
+      r.ctx.PLAN_ITEMS.forEach(it=>{ d.items[it.k].status='later'; }); d.items.isg.status='ongoing'; d.items.isg.owner='Ayça'; d.items.isg.due='2026-12-18'; return {r,d}; };
+    let {r,d}=gec(true); d.items.teslim.status='done'; assert(r.ctx.planGecError(r.o(),d).includes('İSG'));
+    d.items.teslim.status='ongoing'; assert(r.ctx.planGecError(r.o(),d).includes('İSG bitmeden açılamaz'));
+    d.items.teslim.status='later'; d.items.teslim.olds=[{id:'x'}]; assert.strictEqual(r.ctx.planGecError(r.o(),d),'','açık eski görev olsa da sırası gelince seçilebilir'); d.items.teslim.olds=[];
+    ({r,d}=gec(false)); assert.strictEqual(await r.ctx.planGecApply('p',d), false); assert(!r.o().planV, 'onaylanmadan geçiş uygulanmaz');
+    ({r,d}=gec(true)); assert.strictEqual(await r.ctx.planGecApply('p',d), true);
+    r=mk({now:'2026-12-14', admin:true, confirmAns:false, opp:{planV:2}}); assert.strictEqual(await r.ctx.planSave('p',{ib:'2026-01-15', mb:'', owners:{}}), false); assert(!r.o().planIB);
+    assert.strictEqual(await r.ctx.planSave('p',{ib:'2027-01-15', mb:'', owners:{}}), true,'ileri tarih onay istemez'); }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });

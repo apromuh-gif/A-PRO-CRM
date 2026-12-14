@@ -664,6 +664,7 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 - **Proje planı:** Proje penceresi → Görevler sekmesi. Yönetici iş başı tarihini, montaj başlangıcını ve sorumluları girip **Planı kaydet** der. Gerekmeyen görev **Kapsam dışı** işaretlenir.
 - **Kontrol maddeleri:** Görevin içinde her madde **Yapıldı** ya da **Yok** işaretlenmeden görev kapatılamaz. Ara tarihli maddeler için sorumluya hatırlatma gider.
+- **İSG şartı:** İSG ve saha mobilizasyonu tamamlanmadan (ya da kapsam dışı sayılmadan) saha teslimi, imalat ve montaj, test ve devreye alma, geçici kabul görevleri açılmaz ve kapatılamaz; yeni plana geçişte bunlar için "Sırası gelince açılsın" ya da "Kapsam dışı" seçilir, "Yapıldı" seçilemez. İSG yapılmamışken geçmiş bir iş başı tarihi girilirse sistem onay ister.
 - **Aşama kilidi (tüm projeler):** Bir göreve ihtiyaç duyan aşamaya, görev bitmeden geçilemez. Pencerenin üstünde eksikler listelenir. Yönetici yazılı gerekçeyle geçebilir.
 
 | Geçiş | Bitmesi gereken |

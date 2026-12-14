@@ -11910,6 +11910,7 @@ async function _planSyncProject(oppId){
     const o=(state.opportunities||[]).find(x=>x.id===oppId);
     if(!o || !projIsActive(o) || o.planV!==2) return;
     if(planWaived(o,it.k) || planTask(o,it.k)) continue;
+    if(ISG_ONCE.includes(it.k) && planIsgPending(o)) continue;   // kapatılamayacak görev açılmaz (boşuna gecikmesin)
     const d=planDates(o,it); if(!d) continue;
     const k=String(o.execStartedAt||today()).slice(0,10);
     await _planCreate(o, it, d.due, planOwner(o,it.role), d.due, it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:c[1]?bizAdd(k,c[1]):'', done:false, na:false, by:'', at:'' })));
@@ -11932,8 +11933,19 @@ function planSync(){
   }).catch(function(e){ console.warn('planSync', e); });
   return window._planChain;
 }
-// Kontrol maddeleri ve iş başı tarihi tamamlanmadan plan görevi kapatılamaz.
+// İSG ve saha mobilizasyonu bitmeden iş başlamış sayılmaz: bu işler kapatılamaz, geçişte "yapıldı" seçilemez.
+const ISG_ONCE = ['teslim','montaj','test','kabul'];
+function planIsgPending(o){ const t=planTask(o,'isg'); return !planWaived(o,'isg') && !(t && taskIsClosed(t)); }
+// İSG yapılmamışken geçmiş bir iş başı tarihi çoğunlukla yanlış yazılmış yıldır: onay istenir.
+function _planPastStartOk(ib){
+  return ib>=today() || confirm('İş başı tarihi geçmişte ('+_toTR(ib)+') ama İSG ve saha mobilizasyonu yapılmadı.\n\nTarih doğru mu? Tamam = tarihi kullan, İptal = düzelt.');
+}
+// İSG, kontrol maddeleri ve iş başı tarihi tamamlanmadan plan görevi kapatılamaz.
 function _planTaskGate(t){
+  if(ISG_ONCE.includes(t.planKey)){
+    const o=(state.opportunities||[]).find(x=>x.id===t.linkId);
+    if(o && planIsgPending(o)) return 'İSG ve saha mobilizasyonu tamamlanmadan bu görev kapatılamaz.';
+  }
   const left=(t.checklist||[]).filter(c=>!c.done && !c.na).length;
   if(left) return left+' kontrol maddesi işaretlenmedi (yapıldı ya da "yok" seçin).';
   if(t.planKey==='sahaplan'){
@@ -11975,6 +11987,7 @@ async function planSave(oppId, draft){
   if(!_isSaneISODate(draft.ib)){ showToast('⚠️ İş başı tarihi girilmelidir.','#dc2626'); return false; }
   if(draft.mb && (!_isSaneISODate(draft.mb) || draft.mb<draft.ib)){ showToast('⚠️ Montaj tarihi iş başından önce olamaz.','#dc2626'); return false; }
   const mb=draft.mb || bizAdd(draft.ib,5);
+  if(draft.ib!==o.planIB && planIsgPending(o) && !_planPastStartOk(draft.ib)) return false;
   await _oppPatch(o, { planIB:draft.ib, planMB:mb, planOwners:Object.assign({}, o.planOwners||{}, draft.owners||{}), ...stamp() });
   const n=(state.opportunities||[]).find(x=>x.id===oppId);
   for(const it of PLAN_ITEMS){
@@ -12007,7 +12020,8 @@ function planPanel(o){
   const pending=PLAN_ITEMS.filter(it=>!planTask(o,it.k) && !planWaived(o,it.k));
   const na=PLAN_ITEMS.filter(it=>(o.planNA||{})[it.k] && !planTask(o,it.k));
   const setNA=async(k,val)=>{ const m=Object.assign({}, o.planNA||{}); m[k]=val; await _oppPatch(o,{ planNA:m, ...stamp() }); await planSync(); render(); };
-  const why=it=> it.open==='ib' ? (o.planIB ? _toTR(bizAdd(o.planIB,it.openOff))+' tarihinde açılır' : 'iş başı tarihi bekleniyor')
+  const why=it=> (ISG_ONCE.includes(it.k) && planIsgPending(o)) ? 'İSG ve saha mobilizasyonu bitince açılır'
+    : it.open==='ib' ? (o.planIB ? _toTR(bizAdd(o.planIB,it.openOff))+' tarihinde açılır' : 'iş başı tarihi bekleniyor')
     : it.open==='mb' ? (planMB(o) ? _toTR(planMB(o))+' tarihinde açılır' : 'montaj tarihi bekleniyor')
     : it.open==='after' ? '"'+PLAN_ITEMS.find(x=>x.k===it.after).t+'" bitince açılır' : 'açılıyor';
   const dn=PLAN_ITEMS.filter(it=>(o.planDone||{})[it.k] && !planTask(o,it.k));
@@ -12059,10 +12073,13 @@ function planGecError(o, d){
   if(!_isSaneISODate(d.ib)) return 'İş başı tarihi girilmelidir.';
   if(!_isSaneISODate(d.mb)) return 'Montaj başlangıcı tarihi girilmelidir.';
   if(d.mb<d.ib) return 'Montaj tarihi iş başından önce olamaz.';
+  const isgOpen=!['done','na'].includes(d.items.isg.status);
   for(const it of PLAN_ITEMS){
     const x=d.items[it.k];
     if(!x.status) return '"'+it.t+'" için durum seçilmelidir.';
-    if(x.status==='later' && x.olds.length) return '"'+it.t+'" için açık eski görev var; yapıldı, devam ediyor ya da kapsam dışı seçilmelidir.';
+    if(isgOpen && x.status==='done' && ISG_ONCE.includes(it.k)) return '"'+it.t+'" yapıldı seçilemez: İSG ve saha mobilizasyonu henüz yapılmadı.';
+    if(isgOpen && x.status==='ongoing' && ISG_ONCE.includes(it.k) && !planTask(o,it.k)) return '"'+it.t+'" İSG bitmeden açılamaz: "Sırası gelince açılsın" seçilmelidir.';
+    if(x.status==='later' && x.olds.length && !(isgOpen && ISG_ONCE.includes(it.k))) return '"'+it.t+'" için açık eski görev var; yapıldı, devam ediyor ya da kapsam dışı seçilmelidir.';
     if(x.status==='ongoing'){
       if(!x.owner) return '"'+it.t+'" için sorumlu seçilmelidir.';
       if(!_isSaneISODate(x.due) || x.due<today()) return '"'+it.t+'" için bugün ya da sonrası bir vade girilmelidir.';
@@ -12076,6 +12093,7 @@ async function planGecApply(oppId, d){
   const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o || o.planV===2) return false;
   if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠️ Yeni plana geçişi yalnız yönetici yapabilir.','#d97706'); return false; }
   const err=planGecError(o,d); if(err){ showToast('⚠️ '+err,'#dc2626'); return false; }
+  if(!['done','na'].includes(d.items.isg.status) && !_planPastStartOk(d.ib)) return false;
   const who=state.currentUser.displayName||'', done=Object.assign({}, o.planDone||{}), na=Object.assign({}, o.planNA||{});
   const owners={}; Object.keys(PLAN_ROLES).forEach(r=>{ const v=(d.owners||{})[r]!==undefined ? d.owners[r] : planOwner(o,r); if(v) owners[r]=v; });
   const n=Object.assign({}, o, { planOwners:owners });
@@ -12088,7 +12106,7 @@ async function planGecApply(oppId, d){
       await _planCreate(n, it, x.due, x.owner, '', it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:'', done:false, na:false, by:'', at:'' })).concat(carried));
     }
   }
-  const note={ ongoing:'yeni plan görevine taşındı', done:'geçişte tamamlandı sayıldı', na:'geçişte kapsam dışı sayıldı' };
+  const note={ ongoing:'yeni plan görevine taşındı', done:'geçişte tamamlandı sayıldı', na:'geçişte kapsam dışı sayıldı', later:'İSG bitince yeni plan görevi açılacak' };
   for(const it of PLAN_ITEMS){
     const x=d.items[it.k];
     for(const old of x.olds){
@@ -13332,7 +13350,7 @@ async function taskSetStatus(t, status){
     showToast('⚠️ Bu görevin bağlı olduğu iş kapatılmış — kapanmış işteki görevleri yalnız admin kapatabilir.','#d97706'); return;
   }
   const rec = Object.assign({}, normTask(t), { status, ...stamp() });
-  if(status==='tamamlandi'){ rec.completedAt = rec.completedAt || today(); if(_taskServiceRelated(rec)) rec.needsApproval = true; }
+  if(status==='tamamlandi'){ rec.completedAt = (normTask(t).status==='tamamlandi' && rec.completedAt) || today(); if(_taskServiceRelated(rec)) rec.needsApproval = true; }
   await personelSaveDoc('tasks', rec);
   // (Onay bekliyor bildirimi onaylayanın KENDİ ekranında canlı dinleyiciden gelir — _taskLiveNotify.)
   // GAP 6: Görev zinciri — onay gerektirmeyen fatura görevi tamamlandığında tahsilat görevi oluştur
@@ -13375,7 +13393,8 @@ async function taskRevise(t){
   const who = (state.currentUser && state.currentUser.displayName)||'';
   const base = normTask(t);
   const comments = base.comments.concat([{ by:who, text:'↩ Revizyon: '+note.trim(), at:today() }]);
-  const rec = Object.assign({}, base, { status:'devam', revisionCount:(base.revisionCount||0)+1, comments, ...stamp() });
+  // completedAt silinir: zamanında teslim, düzeltilmiş işin yeniden teslim tarihine göre ölçülür.
+  const rec = Object.assign({}, base, { status:'devam', completedAt:null, revisionCount:(base.revisionCount||0)+1, comments, ...stamp() });
   await personelSaveDoc('tasks', rec);
   playBeep('warning');
   showToast('↩ Revizyona gönderildi.');
