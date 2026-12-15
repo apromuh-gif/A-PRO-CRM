@@ -15868,7 +15868,7 @@ function _renderInner() {
           window.innerWidth<=768?h('span'):h('span',{style:{fontSize:'13px',color:'#0f1f35',fontWeight:'700',maxWidth:'90px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},cu?.displayName||'')
         ),
         notifBellBtn(),
-        btn(window.innerWidth<=768?'📄':'📄 A-PRO Tanıtım',()=>setState({modal:{type:'aproTanitim'}}),'linear-gradient(135deg,#d6191a,#a30000)','#ffffff',window.innerWidth<=768?'7px 10px':'7px 14px',{fontSize:'13px',border:'1px solid #8f0000',borderRadius:'8px',fontWeight:'800',boxShadow:'0 3px 10px rgba(192,0,0,.45)',title:'A-PRO tanıtım PDF\'i + hazır e-posta metni'}),
+        btn(window.innerWidth<=768?'📄':'📄 A-PRO Tanıtım',()=>setState({modal:{type:'aproTanitim'}}),'#c00000','#ffffff',window.innerWidth<=768?'7px 10px':'7px 14px',{fontSize:'13px',border:'1px solid #8f0000',borderRadius:'8px',fontWeight:'700',letterSpacing:'.01em',boxShadow:'0 1px 3px rgba(0,0,0,.30)',WebkitFontSmoothing:'antialiased',title:'A-PRO tanıtım PDF\'i + hazır e-posta metni'}),
         window.innerWidth<=768?h('span'):btn([stockIcon('#4f46e5',16),'Stok'],()=>openStockWithSSO(),'rgba(255,255,255,.3)','#0f1f35','7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700'}),
         // Yöneticide ⚙️ Araçlar menüsünde; yetkili kullanıcıda üst çubukta.
         (!cu?.isAdmin && cu?.kartvizitErisim) ? btn(window.innerWidth<=768?'🪪':'🪪 İmza & Kartvizit',()=>openKartvizitPlatform(),'rgba(255,255,255,.3)','#0f1f35',window.innerWidth<=768?'7px 10px':'7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700',whiteSpace:'nowrap'}) : h('span'),
