@@ -643,7 +643,8 @@ async function openQuotationWithSSO(quotationId, existingWin) {
 
 // Aşama 3: Müşteri güncelleme senkronizasyonu (fire-and-forget)
 function _custSyncItem(c){
-  return { crmCustomerId: String(c.id), name: String(c.firmName || c.name || '').trim(), phone: c.phone || '', email: c.email || '' };
+  // Alanlar Teklif Programı sınırına göre kesilir (tek uzun alan 126 firmalık paketi düşürüyordu — 15 Ara 2026).
+  return { crmCustomerId: _tpCut(c.id, 100), name: _tpCut(c.firmName || c.name, 200), phone: _tpCut(c.phone, 200), email: _tpCut(c.email, 200) };
 }
 // Tek firma (yeni/düzenlenen) → Teklif Programı müşteri listesine upsert.
 function syncCustomerToTeklif(customer) {
@@ -672,13 +673,13 @@ async function syncAllCustomersToTeklif(force) {
         headers: { 'Content-Type': 'application/json', 'x-crm-key': TEKLIF_API_KEY },
         body: JSON.stringify({ customers: items.slice(i, i + 400) }),
       });
-      if (!r.ok) return;
       const j = await r.json().catch(() => null);
+      if (!r.ok) { console.warn('[CRM→Teklif] müşteri senkronu başarısız (' + r.status + '): ' + ((j && j.error && j.error.message) || '')); return; }
       if (j && j.data) { created += j.data.created || 0; updated += j.data.updated || 0; }
     }
     try { localStorage.setItem('aproCustSync', JSON.stringify({ sig, at: Date.now() })); } catch (e) {}
-    if (created) console.info('[CRM→Teklif] müşteri senkron: ' + created + ' yeni, ' + updated + ' güncellendi');
-  } catch (e) { /* sessiz */ }
+    console.info('[CRM→Teklif] müşteri senkronu: ' + created + ' yeni, ' + updated + ' güncellendi (' + items.length + ' firma)');
+  } catch (e) { console.warn('[CRM→Teklif] müşteri senkronu hata: ' + (e && e.message)); }
 }
 
 // Teklif türü seçim ekranı — Promise döndürür (format kodu veya null)
