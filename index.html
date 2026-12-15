@@ -642,18 +642,43 @@ async function openQuotationWithSSO(quotationId, existingWin) {
 }
 
 // Aşama 3: Müşteri güncelleme senkronizasyonu (fire-and-forget)
+function _custSyncItem(c){
+  return { crmCustomerId: String(c.id), name: String(c.firmName || c.name || '').trim(), phone: c.phone || '', email: c.email || '' };
+}
+// Tek firma (yeni/düzenlenen) → Teklif Programı müşteri listesine upsert.
 function syncCustomerToTeklif(customer) {
-  if (!customer || !customer.id) return;
+  if (!customer || !customer.id || state.sandbox === true) return;
+  const it = _custSyncItem(customer);
+  if (!it.name) return;
   fetch(TEKLIF_SYNC_URL, {
-    method: 'PATCH',
+    method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-crm-key': TEKLIF_API_KEY },
-    body: JSON.stringify({
-      crmCustomerId: customer.id,
-      name: customer.firmName || customer.name || '',
-      phone: customer.phone || '',
-      email: customer.email || '',
-    }),
+    body: JSON.stringify({ customers: [it] }),
   }).catch(() => {}); // Sessizce geç — CRM akışını engelleme
+}
+// CRM'deki TÜM firmalar → Teklif Programı müşteri listesi (veri yüklenince; değişmediyse 30 dk içinde tekrarlanmaz).
+async function syncAllCustomersToTeklif(force) {
+  try {
+    if (state.sandbox === true) return;
+    const items = (state.customers || []).filter(c => c && c.id && !c.deletedAt).map(_custSyncItem).filter(x => x.name);
+    if (!items.length) return;
+    const sig = items.length + ':' + items.reduce((h, x) => { const t = x.crmCustomerId + x.name + x.phone + x.email; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; }, 7);
+    let last = null; try { last = JSON.parse(localStorage.getItem('aproCustSync') || 'null'); } catch (e) {}
+    if (!force && last && last.sig === sig && Date.now() - last.at < 30 * 60 * 1000) return;
+    let created = 0, updated = 0;
+    for (let i = 0; i < items.length; i += 400) {
+      const r = await fetch(TEKLIF_SYNC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-crm-key': TEKLIF_API_KEY },
+        body: JSON.stringify({ customers: items.slice(i, i + 400) }),
+      });
+      if (!r.ok) return;
+      const j = await r.json().catch(() => null);
+      if (j && j.data) { created += j.data.created || 0; updated += j.data.updated || 0; }
+    }
+    try { localStorage.setItem('aproCustSync', JSON.stringify({ sig, at: Date.now() })); } catch (e) {}
+    if (created) console.info('[CRM→Teklif] müşteri senkron: ' + created + ' yeni, ' + updated + ' güncellendi');
+  } catch (e) { /* sessiz */ }
 }
 
 // Teklif türü seçim ekranı — Promise döndürür (format kodu veya null)
@@ -915,7 +940,7 @@ function mtPropNextBtn(p, pad){
   return h('span');
 }
 // ═══ BAKIM TEKLİFİ REVİZYONU — YALNIZ bakım teklifleri CRM'den revize edilir (kullanıcı kararı 10 Aralık 2026); diğer türler Teklif Programı'ndan. ═══
-const MT_REV_REASONS = [{v:'',l:'Neden seçin…'},{v:'MUSTERI_TALEBI',l:'Müşteri talebi (kapsam / miktar / sistem değişikliği)'},{v:'FIYAT',l:'Fiyat / kur güncellemesi'},{v:'IC_HATA',l:'İç hata (eksik kalem / yanlış hesap / gözden kaçan)'},{v:'DIGER',l:'Diğer (açıklama zorunlu)'}];
+const MT_REV_REASONS = [{v:'',l:'Neden seçin…'},{v:'MUSTERI_TALEBI',l:'Müşteri talebi (kapsam / miktar / sistem değişikliği)'},{v:'FIYAT',l:'Fiyat / kur güncellemesi'},{v:'IC_HATA',l:'İç hata (eksik kalem / yanlış hesap / gözden kaçan)'},{v:'YUKLENICI_DEGISTI',l:'Yüklenici firma değişti'},{v:'DIGER',l:'Diğer (açıklama zorunlu)'}];
 function mtScopePayload(scope){ const L=mtScopeClean(scope); return L.map(function(s){ return { code:(mtSubMeta(s)||SYS_META[s.sysKey]).tp, visits:MT_VISITS[s.freq], recVisits:mtRecVisits(s,L)||MT_VISITS[s.freq], ...(s.lid?{locId:s.lid, location:mtLocName(s)}:{}), ...(s.qty?{qty:s.qty}:{}) }; }); }
 // ═══ BAKIM FİYAT GİRDİLERİ — lokasyon (lid) başına; fiyat Teklif Programı'nda hesaplanır (CRM'de birim tutar TUTULMAZ). ═══
 const MT_MODE_OPTS = [{v:'CAR',l:'Şirket aracı'},{v:'BUS',l:'Otobüs'},{v:'PLANE',l:'Uçak'}];
@@ -2474,6 +2499,7 @@ async function loadAllData() {
     trash:{ opportunities: opportunities.filter(x=>!_live(x)), proposals: proposals.filter(x=>!_live(x)), tasks: tasks.filter(x=>!_live(x)) }});
   if(Array.isArray(state.tasks)) setState({ tasks: state.tasks.map(normTask) });
   state.leadsError = false; setState({ leads: await loadLeads() });
+  syncAllCustomersToTeklif(); // fire-and-forget: tüm CRM firmaları Teklif Programı müşteri listesine
 }
 
 // ═══════════════════════════════════════════════════════
@@ -2488,7 +2514,7 @@ async function saveFirm(form, isEdit) {
   setState({customers:list, modal:null, saving:false});
   showToast('✅ Firma kaydedildi!');
   // Aşama 3: Teklif Programı'nı senkronize et (sessiz, fire-and-forget)
-  if (isEdit) syncCustomerToTeklif(data);
+  syncCustomerToTeklif(data);
 }
 
 async function saveAppointment(form, isEdit) {
