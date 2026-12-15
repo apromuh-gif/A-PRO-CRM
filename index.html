@@ -392,6 +392,44 @@ const NAVY="#1e3a5f",NAVY2="#264875",ACC="#2563eb";
 // ═══════════════════════════════════════════════════════
 // İmza & Kartvizit Aracı (a-pro.com.tr). Menüde yalnız yetkililere görünür; asıl yetki kontrolünü site yapar.
 const KARTVIZIT_URL = 'https://a-pro.com.tr/kartvizit-yonetim';
+// A-PRO tanıtım dosyası (PDF) — müşteri/fırsat/servis kaydına BAĞLI DEĞİL. PDF herkese aynı (isimsiz); müşteri adı
+// e-posta METNİNDE ("Sayın …,") yer alır: kullanıcı adı yazar, metni kopyalar, PDF'i ek olarak ekler.
+// Dosya: assets/A-PRO-Tanitim.pdf (kaynak: assets/A-PRO-Tanitim.kaynak.html; metin değişirse PDF yenilenir).
+const APRO_TANITIM_KONU = 'A-Pro Mühendislik | Tesisiniz için yangın güvenliği tanıtımı';
+function aproTanitimMetin(ad){
+  const hitap = (ad||'').trim() || 'Yetkili';
+  return 'Sayın '+hitap+',\n\n'+
+    'Görüşmemiz vesilesiyle A-Pro Mühendislik\'in tanıtım dosyasını ekte paylaşıyorum. 2004\'ten beri sulu, gazlı, köpüklü, davlumbaz ve algılama sistemlerini tasarımdan devreye almaya tek ekiple yürütüyoruz.\n\n'+
+    'Tesisinizi yerinde görüp ücretsiz keşif ve fiyat teklifi sunmak isteriz (Ankara içi keşif ücretsizdir). Size uygun bir gün ve saat için bu e-postaya yanıt vermeniz ya da beni aramanız yeterli.\n\n'+
+    'Saygılarımla,';
+}
+function downloadAproTanitim(){
+  const a=document.createElement('a'); a.href='assets/A-PRO-Tanitim.pdf'; a.download='A-PRO-Tanitim.pdf';
+  document.body.appendChild(a); a.click(); a.remove();
+  showToast('📄 A-PRO-Tanitim.pdf indirildi — e-postanıza ek olarak ekleyin.');
+}
+async function _copyText(t, okMsg){
+  try{ await navigator.clipboard.writeText(t); showToast(okMsg); }
+  catch(e){ showToast('⚠️ Kopyalanamadı — metni elle seçip kopyalayın.', '#f59e0b'); }
+}
+function buildAproTanitimModal(){
+  const inpSt={width:'100%',padding:'10px 13px',background:'#fff',border:'1.5px solid '+G4,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif"};
+  const nameInp=h('input',{type:'text',placeholder:'Örn. Ahmet Yılmaz Bey (boşsa "Yetkili")',style:inpSt});
+  const prev=h('textarea',{readOnly:true,style:{...inpSt,minHeight:'210px',resize:'vertical',lineHeight:'1.5'}},aproTanitimMetin(''));
+  nameInp.addEventListener('input',()=>{ prev.value=aproTanitimMetin(nameInp.value); });   // yeniden çizim yok: yazılan kaybolmaz
+  const body=h('div',{},
+    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'12px',lineHeight:'1.5'}},'1) PDF\'i indirin  2) Müşteri adını yazıp e-posta metnini kopyalayın  3) Kendi e-postanızda yeni ileti açıp metni yapıştırın, PDF\'i ek olarak ekleyin.'),
+    h('div',{style:{marginBottom:'14px'}},btn('⬇️ A-PRO Tanıtım PDF\'ini indir',()=>downloadAproTanitim(),'linear-gradient(135deg,#c00000,#a00000)','#fff','11px 16px',{fontSize:'14px',width:'100%'})),
+    field('Müşteri adı (e-posta metnindeki hitap)',nameInp),
+    field('E-posta metni',prev),
+    h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',marginTop:'4px'}},
+      btn('📋 Konuyu kopyala',()=>_copyText(APRO_TANITIM_KONU,'✅ Konu kopyalandı.'),'#eff6ff','#1d4ed8','10px 14px',{fontSize:'13px',border:'1px solid #bfdbfe',flex:'1'}),
+      btn('📋 E-posta metnini kopyala',()=>_copyText(aproTanitimMetin(nameInp.value),'✅ E-posta metni kopyalandı.'),'linear-gradient(135deg,#6366f1,#8b5cf6)','#fff','10px 14px',{fontSize:'13px',flex:'1'}),
+      btn('Kapat',()=>setState({modal:null}),'#21262d','#8b949e','10px 18px',{fontSize:'13px'})
+    )
+  );
+  return modal('📄 A-PRO Tanıtım', body, ()=>setState({modal:null}), '560px');
+}
 function openKartvizitPlatform(){ window.open(KARTVIZIT_URL, '_blank', 'noopener'); }
 const TEKLIF_APP_URL  = 'https://apro-teklif.nextaura.tr';
 const TEKLIF_API_URL  = TEKLIF_APP_URL + '/api/v1/crm/open-quotation';
@@ -7264,75 +7302,6 @@ function makeSearchInput(val, onChange) {
 // ═══════════════════════════════════════════════════════
 // MÜŞTERİLER
 // ═══════════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════════
-// TANITIM MAİLİ — müşteriye (firma veya kişi) A-PRO tanıtım e-postası
-// Şablon: assets/tanitim-maili.html ({{AD}} yer tutucu). Metin değişince yalnız o dosya güncellenir.
-// Akış: mail panoya (biçimli HTML) kopyalanır → personelin Gmail / Thunderbird yeni ileti penceresi
-// alıcı + konu dolu açılır → personel gövdeye Cmd/Ctrl+V yapıp gönderir. Sunucu/şifre gerekmez.
-// ═══════════════════════════════════════════════════════
-const INTRO_MAIL_SUBJECT = 'A-Pro Mühendislik ile Tesisinizin Yangın Güvenliğini Güvence Altına Alın';
-let _introMailTpl = null;
-function _introMailLoad() {
-  if(_introMailTpl) return Promise.resolve(_introMailTpl);
-  return fetch('assets/tanitim-maili.html?v='+Date.now()).then(function(r){
-    if(!r.ok) throw new Error('şablon yüklenemedi ('+r.status+')');
-    return r.text();
-  }).then(function(t){ _introMailTpl=t; return t; });
-}
-function _introMailHtml(tpl, name) {
-  const esc=String(name||'Yetkili').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  return '<div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.6; color: #241d1c;">'+tpl.replace('{{AD}}',esc)+'</div>';
-}
-async function sendIntroMail(client, to, name) {
-  let tpl;
-  try { tpl = await _introMailLoad(); }
-  catch(e) { showToast('❌ Mail şablonu yüklenemedi: '+(e&&e.message||e), '#ef4444'); return; }
-  const html = _introMailHtml(tpl, name);
-  const tmp = document.createElement('div'); tmp.innerHTML = html;
-  const plain = (tmp.innerText || tmp.textContent || '');
-  let copied = false;
-  try {
-    if(window.ClipboardItem) {
-      await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}), 'text/plain':new Blob([plain],{type:'text/plain'})})]);
-    } else { await navigator.clipboard.writeText(plain); }
-    copied = true;
-  } catch(e) { console.warn('[introMail] pano yazılamadı:', e&&e.message); }
-  try { localStorage.setItem('aproIntroMailClient', client); } catch(e) {}
-  const subj = encodeURIComponent(INTRO_MAIL_SUBJECT), rcpt = encodeURIComponent(to||'');
-  if(client==='gmail') {
-    window.open('https://mail.google.com/mail/?view=cm&fs=1&to='+rcpt+'&su='+subj, '_blank');
-  } else {
-    const a=document.createElement('a'); a.href='mailto:'+rcpt+'?subject='+subj; document.body.appendChild(a); a.click(); a.remove();   // varsayılan e-posta programı (Thunderbird)
-  }
-  const key = /Mac|iPhone|iPad/.test(navigator.platform||'') ? 'Cmd+V' : 'Ctrl+V';
-  setState({modal:null});
-  showToast(copied ? '✅ Mail kopyalandı — açılan pencerede mesaj gövdesine '+key+' ile yapıştırın.' : '⚠️ Otomatik kopyalanamadı — mail penceresi açıldı ama içerik panoda yok.', copied?'#10b981':'#f59e0b');
-}
-function openIntroMail(firm, contact) { setState({modal:{type:'introMail', firm:firm, contact:contact||null}}); }
-function buildIntroMailModal(firm, contact) {
-  _introMailLoad().catch(function(){});   // şablonu önceden önbelleğe al (tıklayınca pano yazımı hızlı kalsın)
-  const email = (contact && contact.email) || (firm && firm.email) || '';
-  const name = (contact && contact.name) || '';
-  let last = 'gmail'; try { last = localStorage.getItem('aproIntroMailClient') || 'gmail'; } catch(e) {}
-  const opts = [{k:'gmail', label:'📧 Gmail\'de aç', bg:'linear-gradient(135deg,#dc2626,#b91c1c)'}, {k:'thunderbird', label:'🦅 Thunderbird\'de aç', bg:'linear-gradient(135deg,#2563eb,#1d4ed8)'}];
-  opts.sort(function(a,b){ return a.k===last ? -1 : b.k===last ? 1 : 0; });
-  const inpSt = {width:'100%',padding:'10px 13px',background:'#fff',border:'1.5px solid '+G4,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box'};
-  const mailInp = h('input',{type:'email',value:email,placeholder:'alici@firma.com',style:inpSt});
-  const nameInp = h('input',{type:'text',value:name,placeholder:'Yetkili',style:inpSt});
-  const go = function(k){ return function(){ sendIntroMail(k, mailInp.value.trim(), nameInp.value.trim()); }; };
-  const body = h('div',{},
-    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'14px',lineHeight:'1.5'}},'Firma: ',h('b',{},(firm&&firm.firmName)||'')),
-    field('Alıcı e-posta', mailInp),
-    field('Maildeki hitap (Sayın …)', nameInp),
-    h('div',{style:{fontSize:'12px',color:T3,margin:'2px 0 16px',lineHeight:'1.5'}},'Butona basınca mail kopyalanır ve yeni ileti penceresi açılır; mesaj gövdesine yapıştırıp gönderin.'),
-    h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap'}},
-      ...opts.map(function(o,i){ return btn(o.label, go(o.k), o.bg, '#fff', '11px 16px', {flex:'1',fontSize:'14px',minWidth:'160px',opacity:i===0?'1':'.85'}); }),
-      btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
-    )
-  );
-  return modal('📧 Tanıtım Maili Gönder', body, ()=>setState({modal:null}), '520px');
-}
-
 function renderCustomers() {
   const f = state.filters;
   const EMPTY=FILTER_EMPTY;
@@ -7379,10 +7348,7 @@ function renderCustomers() {
               ct.phone?h('a',{href:'https://wa.me/90'+ct.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{fontSize:'11px',color:'#15803d',textDecoration:'none',fontWeight:'600'}},'💬 '+ct.phone):h('span')
             )
           ),
-          h('div',{style:{display:'flex',gap:'5px',flexShrink:'0'}},
-            ct.email?btn('📧',()=>openIntroMail(c,ct),'#fef2f2','#b91c1c','4px 8px',{fontSize:'11px',border:'1px solid #fecaca',borderRadius:'6px',title:'Tanıtım maili gönder'}):h('span'),
           btn('✏️',()=>setState({modal:{type:'customer',item:c}}),'#eff6ff','#1d4ed8','4px 8px',{fontSize:'11px',border:'1px solid #bfdbfe',borderRadius:'6px',title:'Düzenle'})
-          )
         )
       ));
     });
@@ -7398,7 +7364,6 @@ function renderCustomers() {
           )
         ),
         h('div',{style:{display:'flex',gap:'7px',flexShrink:'0'}},
-          ((c.email||(c.contacts||[]).some(ct=>ct.email))?btn('📧 Tanıtım Maili',()=>openIntroMail(c,c.email?null:(c.contacts||[]).find(ct=>ct.email)),'#fef2f2','#b91c1c','7px 13px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'}):h('span')),
           btn('Düzenle',()=>setState({modal:{type:'customer',item:c}}),'#eff6ff','#1d4ed8','7px 13px',{fontSize:'13px',border:'1px solid #bfdbfe',borderRadius:'7px'}),
           btn('Sil',()=>delItem('customers',c.id),'#fef2f2','#dc2626','7px 13px',{fontSize:'13px',border:'1px solid #fecaca',borderRadius:'7px'})
         )
@@ -15862,6 +15827,7 @@ function _renderInner() {
           window.innerWidth<=768?h('span'):h('span',{style:{fontSize:'13px',color:'#0f1f35',fontWeight:'700',maxWidth:'90px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},cu?.displayName||'')
         ),
         notifBellBtn(),
+        btn(window.innerWidth<=768?'📄':'📄 A-PRO Tanıtım',()=>setState({modal:{type:'aproTanitim'}}),'rgba(255,255,255,.3)','#0f1f35',window.innerWidth<=768?'7px 10px':'7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700',title:'A-PRO tanıtım PDF\'i + hazır e-posta metni'}),
         window.innerWidth<=768?h('span'):btn([stockIcon('#4f46e5',16),'Stok'],()=>openStockWithSSO(),'rgba(255,255,255,.3)','#0f1f35','7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700'}),
         // Yöneticide ⚙️ Araçlar menüsünde; yetkili kullanıcıda üst çubukta.
         (!cu?.isAdmin && cu?.kartvizitErisim) ? btn(window.innerWidth<=768?'🪪':'🪪 İmza & Kartvizit',()=>openKartvizitPlatform(),'rgba(255,255,255,.3)','#0f1f35',window.innerWidth<=768?'7px 10px':'7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700',whiteSpace:'nowrap'}) : h('span'),
@@ -16096,7 +16062,7 @@ function _renderInner() {
     const {type,item} = state.modal;
     let m;
     if(type==='customer') m=buildCustomerModal(item);
-    else if(type==='introMail') m=buildIntroMailModal(state.modal.firm, state.modal.contact);
+    else if(type==='aproTanitim') m=buildAproTanitimModal();
     else if(type==='supplier') m=buildSupplierModal(item);
     else if(type==='proje') m=buildProjeModal(state.modal.oppId);
     else if(type==='planGec') m=buildPlanGecModal(state.modal.oppId);

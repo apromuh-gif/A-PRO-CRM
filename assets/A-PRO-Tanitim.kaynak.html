@@ -1,0 +1,113 @@
+<!doctype html>
+<!--
+  A-PRO tanıtım dosyasının KAYNAĞI (tek sayfa, A4 dikey). CRM'deki "📄 A-PRO Tanıtım" düğmesi bunun PDF'ini indirir.
+  Tasarım: CRM CLAUDE.md "ÇIKTI / MÜŞTERİYE GİDEN FORM TASARIM KURALLARI" (antet + 3px kırmızı çizgi, #c00000, altbilgi).
+  Metin değişince PDF'i yenile (bu klasörden):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer \
+      --virtual-time-budget=15000 --print-to-pdf="$PWD/A-PRO-Tanitim.pdf" "file://$PWD/A-PRO-Tanitim.kaynak.html"
+  İddialar yalnız sitedeki doğrulanmış bilgilerdir (2004, Ankara, 5 disiplin, BYKHY/TS ISO/EN, Ankara içi ücretsiz keşif, ücretsiz teklif).
+-->
+<html lang="tr"><head><meta charset="utf-8"><title>A-Pro Mühendislik — Yangın Güvenliği Tanıtımı</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { width: 794px; height: 1122px; overflow: hidden; font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a1a; position: relative; }
+  a { color: inherit; text-decoration: none; }
+  .pad { padding: 0 44px; }
+  /* Antet */
+  .head { display: flex; justify-content: space-between; align-items: flex-start; padding: 26px 44px 14px; border-bottom: 3px solid #c00000; margin: 0 0 22px; }
+  .head img { height: 78px; width: auto; display: block; }
+  .firm { text-align: right; font-size: 8.5px; line-height: 1.7; color: #555; }
+  .firm b { display: block; color: #c00000; font-size: 11px; font-weight: 800; }
+  /* Başlık */
+  .kicker { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #c00000; margin-bottom: 8px; }
+  h1 { font: bold 31px/1.2 Georgia, 'Times New Roman', serif; margin: 0 0 12px; color: #1a1a1a; }
+  h1 em { font-style: normal; color: #c00000; }
+  .lead { font-size: 14.5px; line-height: 1.6; color: #333; margin: 0 0 20px; max-width: 640px; }
+  /* Rakamlar */
+  .facts { display: flex; gap: 10px; margin-bottom: 22px; }
+  .fact { flex: 1; background: #f5f5f5; border-left: 3px solid #c00000; padding: 11px 13px; }
+  .fact b { display: block; font: bold 20px/1.1 Georgia, serif; color: #c00000; margin-bottom: 4px; }
+  .fact span { font-size: 11px; color: #444; line-height: 1.35; display: block; }
+  /* Bölümler */
+  h2 { font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #fff; background: #c00000; padding: 6px 10px; margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 20px; }
+  .sys { border: 1px solid #e0e0e0; border-left: 3px solid #c00000; padding: 8px 11px; }
+  .sys b { display: block; font-size: 12.5px; color: #333; margin-bottom: 2px; }
+  .sys span { font-size: 10.5px; color: #555; line-height: 1.4; display: block; }
+  .why { display: flex; gap: 14px; margin-bottom: 12px; }
+  .why div { flex: 1; }
+  .why b { display: block; font-size: 12.5px; color: #c00000; margin-bottom: 4px; }
+  .why span { font-size: 11px; color: #333; line-height: 1.5; display: block; }
+  .ref { background: #f5f5f5; border-left: 3px solid #c00000; padding: 9px 13px; font-size: 11px; line-height: 1.55; color: #333; margin-bottom: 20px; }
+  .steps { display: flex; gap: 12px; margin-bottom: 0; }
+  .step { flex: 1; display: flex; gap: 9px; align-items: flex-start; }
+  .step i { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #c00000; color: #fff; font: bold 13px/26px Arial; text-align: center; font-style: normal; }
+  .step b { display: block; font-size: 12px; color: #333; margin-bottom: 2px; }
+  .step span { font-size: 10.5px; color: #555; line-height: 1.4; display: block; }
+  /* Çağrı */
+  .cta { position: absolute; left: 44px; right: 44px; bottom: 50px; background: #c00000; color: #fff; padding: 18px 22px; }
+  .cta h3 { margin: 0 0 4px; font: bold 19px/1.2 Georgia, serif; }
+  .cta p { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: #ffe3e0; }
+  .contact { display: flex; gap: 22px; align-items: center; }
+  .contact .btn { background: #fff; color: #c00000; font: bold 12.5px/1 Arial; padding: 10px 16px; }
+  .contact span { font-size: 11.5px; line-height: 1.5; }
+  .contact b { font-size: 14px; }
+  /* Altbilgi */
+  .foot { position: absolute; left: 44px; right: 44px; bottom: 18px; border-top: 2px solid #c00000; padding-top: 6px; display: flex; justify-content: space-between; font-size: 8px; color: #999; }
+</style></head>
+<body>
+  <div class="head">
+    <img src="https://a-pro.com.tr/assets/logo/a-pro-logo-full.png" alt="A-Pro Mühendislik">
+    <div class="firm"><b>A-PRO MÜHENDİSLİK LTD. ŞTİ.</b>Batı Sitesi Mah. 2307/2. Sk. No:13 Yenimahalle — Ankara / Türkiye<br>Tel: +90 (312) 481 25 00<br>E-posta: info@a-pro.com.tr<br>www.a-pro.com.tr</div>
+  </div>
+
+  <div class="pad">
+    <div class="kicker">Anahtar teslim yangın güvenliği mühendisliği</div>
+    <h1>Yangın güvenliği bir &ldquo;montaj işi&rdquo; değil,<br><em>mühendislik meselesidir.</em></h1>
+    <p class="lead">Tasarımdan devreye almaya tüm süreci tek ekiple yürütüyoruz. Siz tek bir muhatapla konuşur, tesisinizin yönetmeliğe tam uyumlu ve denetimden geçecek şekilde korunduğundan emin olursunuz.</p>
+
+    <div class="facts">
+      <div class="fact"><b>2004</b><span>yılından beri<br>Ankara merkezli</span></div>
+      <div class="fact"><b>5 disiplin</b><span>tek ekip,<br>tek sorumlu</span></div>
+      <div class="fact"><b>BYKHY</b><span>ve TS ISO/EN uyumlu<br>teslim</span></div>
+      <div class="fact"><b>Ücretsiz</b><span>keşif (Ankara içi)<br>ve teklif</span></div>
+    </div>
+
+    <h2>Neleri koruyoruz</h2>
+    <div class="grid">
+      <div class="sys"><b>Sulu Yangın Söndürme</b><span>Sprinkler, ESFR, su sisi, alarm vana setleri, yangın pompaları</span></div>
+      <div class="sys"><b>Gazlı Yangın Söndürme</b><span>FM200, NOVEC 1230, CO₂, inert gaz &mdash; sunucu odası ve hassas alanlar</span></div>
+      <div class="sys"><b>Köpüklü Yangın Söndürme</b><span>Yanıcı sıvı depolama ve endüstriyel riskler için</span></div>
+      <div class="sys"><b>Mutfak Davlumbaz Söndürme</b><span>Endüstriyel mutfaklar için otomatik söndürme</span></div>
+      <div class="sys" style="grid-column: 1 / span 2;"><b>Yangın Algılama &amp; İhbar</b><span>Adresli / konvansiyonel dedektör ağları, kontrol panelleri, erken uyarı sistemleri</span></div>
+    </div>
+
+    <h2>Neden A-Pro</h2>
+    <div class="why">
+      <div><b>Tek muhatap</b><span>Tasarım, tedarik, montaj, test ve devreye alma tek elden. Sorumluluk hiçbir aşamada dağılmaz.</span></div>
+      <div><b>Kritik tesis tecrübesi</b><span>Kesintiye yer olmayan ortamlarda çalışırız: kamu yapıları, şehir hastaneleri, enerji tesisleri, fabrikalar.</span></div>
+      <div><b>Yönetmeliğe tam uyum</b><span>Tüm projeler BYKHY ve TS ISO/EN standartlarına uygun teslim edilir ve denetimden geçer.</span></div>
+    </div>
+    <div class="ref"><b style="color:#c00000">Referanslarımızdan:</b> Cumhurbaşkanlığı Külliyesi · TBMM · Şehir hastaneleri · Trafo merkezleri · Çimento fabrikaları &nbsp;&rarr;&nbsp; <b style="white-space:nowrap">a-pro.com.tr/referanslar</b></div>
+
+    <h2>Nasıl ilerliyoruz</h2>
+    <div class="steps">
+      <div class="step"><i>1</i><div><b>Ücretsiz keşif</b><span>Tesisinizi yerinde inceleriz (Ankara içi).</span></div></div>
+      <div class="step"><i>2</i><div><b>Teknik değerlendirme ve teklif</b><span>İhtiyaca özel çözüm ve fiyat teklifi.</span></div></div>
+      <div class="step"><i>3</i><div><b>Proje, montaj, devreye alma</b><span>Baştan sona tek ekip, test ve teslim.</span></div></div>
+    </div>
+  </div>
+
+  <div class="cta">
+    <h3>Tesisinizi birlikte değerlendirelim.</h3>
+    <p>Ücretsiz keşif ve teklif için bize ulaşın; size uygun bir gün ve saatte tesisinize gelelim.</p>
+    <div class="contact">
+      <a class="btn" href="https://a-pro.com.tr/iletisim">Keşif ve teklif talep edin &rarr;</a>
+      <span>Ara: <b>+90 (312) 481 25 00</b><br><a href="mailto:info@a-pro.com.tr">info@a-pro.com.tr</a> &nbsp;·&nbsp; <a href="https://a-pro.com.tr">a-pro.com.tr</a></span>
+    </div>
+  </div>
+
+  <div class="foot"><span>A-Pro Mühendislik — Tanıtım</span><span>www.a-pro.com.tr</span><span>Sayfa 1 / 1</span></div>
+</body></html>
