@@ -5,6 +5,7 @@
   Metin değişince PDF'i yenile (bu klasörden):
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --no-pdf-header-footer \
       --virtual-time-budget=15000 --print-to-pdf="$PWD/A-PRO-Tanitim.pdf" "file://$PWD/A-PRO-Tanitim.kaynak.html"
+  CRM "Firmaya özel" sürümü #kicker ve #lead içeriğini çalışma anında değiştirir (index.html: aproTanitimKisiselHtml).
   İddialar yalnız sitedeki doğrulanmış bilgilerdir (2004, Ankara, 5 disiplin, BYKHY/TS ISO/EN, Ankara içi ücretsiz keşif, ücretsiz teklif).
 -->
 <html lang="tr"><head><meta charset="utf-8"><title>A-Pro Mühendislik — Yangın Güvenliği Tanıtımı</title>
@@ -66,9 +67,9 @@
   </div>
 
   <div class="pad">
-    <div class="kicker">Anahtar teslim yangın güvenliği mühendisliği</div>
+    <div class="kicker" id="kicker">Anahtar teslim yangın güvenliği mühendisliği</div>
     <h1>Yangın güvenliği bir &ldquo;montaj işi&rdquo; değil,<br><em>mühendislik meselesidir.</em></h1>
-    <p class="lead">Tasarımdan devreye almaya tüm süreci tek ekiple yürütüyoruz. Siz tek bir muhatapla konuşur, tesisinizin yönetmeliğe tam uyumlu ve denetimden geçecek şekilde korunduğundan emin olursunuz.</p>
+    <p class="lead" id="lead">Tasarımdan devreye almaya tüm süreci tek ekiple yürütüyoruz. Siz tek bir muhatapla konuşur, tesisinizin yönetmeliğe tam uyumlu ve denetimden geçecek şekilde korunduğundan emin olursunuz.</p>
 
     <div class="facts">
       <div class="fact"><b>2004</b><span>yılından beri<br>Ankara merkezli</span></div>

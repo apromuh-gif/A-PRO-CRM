@@ -402,11 +402,40 @@ function aproTanitimKonu(firma){
 function aproTanitimMetin(ad, firma){
   ad=(ad||'').trim(); firma=(firma||'').trim();
   const hitap = ad || (firma ? firma+' Yetkilisi' : 'Yetkili');
+  const ilk = firma ? 'Görüşmemiz vesilesiyle '+firma+' için hazırladığımız A-Pro Mühendislik tanıtım dosyasını ekte paylaşıyorum.' : 'Görüşmemiz vesilesiyle A-Pro Mühendislik\'in tanıtım dosyasını ekte paylaşıyorum.';
   const tesis = firma ? firma+' tesislerini' : 'Tesisinizi';
-  return 'Sayın '+hitap+',\n\n'+
-    'Görüşmemiz vesilesiyle A-Pro Mühendislik\'in tanıtım dosyasını ekte paylaşıyorum. 2004\'ten beri sulu, gazlı, köpüklü, davlumbaz ve algılama sistemlerini tasarımdan devreye almaya tek ekiple yürütüyoruz.\n\n'+
+  return (firma ? firma+'\n' : '')+'Sayın '+hitap+',\n\n'+
+    ilk+' 2004\'ten beri sulu, gazlı, köpüklü, davlumbaz ve algılama sistemlerini tasarımdan devreye almaya tek ekiple yürütüyoruz.\n\n'+
     tesis+' yerinde görüp ücretsiz keşif ve fiyat teklifi sunmak isteriz (Ankara içi keşif ücretsizdir). Size uygun bir gün ve saat için bu e-postaya yanıt vermeniz ya da beni aramanız yeterli.\n\n'+
     'Saygılarımla,';
+}
+// Firmaya özel tanıtım: kaynak HTML'de başlık satırına firma, giriş paragrafına kişi hitabı yazılır; yeni sekmede yazdırma penceresi açılır
+// (Hedef: "PDF olarak kaydet"). Çıktı genel PDF ile aynı tasarım ve vektör kalitesindedir; dosya adı firma adını içerir.
+function aproTanitimKisiselHtml(src, firma, ad){
+  const esc=function(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); };
+  const up=firma.toLocaleUpperCase('tr-TR');
+  const fs=up.length>46?'10.5px':'12px';
+  let h=src.replace(/<div class="kicker" id="kicker">[\s\S]*?<\/div>/, '<div class="kicker" id="kicker" style="font-size:'+fs+';margin-bottom:10px">'+esc(up)+' İÇİN HAZIRLANMIŞTIR</div>');
+  if(ad) h=h.replace('<p class="lead" id="lead">Tasarımdan', '<p class="lead" id="lead"><b style="color:#c00000">Sayın '+esc(ad)+',</b> tasarımdan');
+  const dosya='A-PRO-Tanitim-'+firma.replace(/[\\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+  h=h.replace(/<title>[\s\S]*?<\/title>/, '<title>'+esc(dosya)+'</title>');
+  const ek='<style>@media print{.noprint{display:none!important}}</style>'+
+    '<div class="noprint" style="position:fixed;top:8px;right:8px;z-index:9;background:#111;color:#fff;font:13px Arial;padding:10px 14px;border-radius:6px;max-width:300px;line-height:1.4">Yazdır penceresinde <b>Hedef / PDF olarak kaydet</b> seçin. Açılmadıysa Cmd/Ctrl+P.</div>'+
+    '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},600);});<\/script>';
+  return h.replace('</body>', ek+'</body>');
+}
+async function aproTanitimKisisel(firma, ad){
+  firma=(firma||'').trim(); ad=(ad||'').trim();
+  if(!firma){ showToast('⚠️ Önce müşteri firma adını yazın.', '#f59e0b'); return; }
+  const w=window.open('','_blank');
+  if(!w){ showToast('⚠️ Açılır pencere engellendi — tarayıcıda bu site için izin verin.', '#f59e0b'); return; }
+  w.document.write('<p style="font:14px Arial;padding:24px">Tanıtım hazırlanıyor…</p>');
+  try{
+    const r=await fetch('assets/A-PRO-Tanitim.kaynak.html?v='+Date.now());
+    if(!r.ok) throw new Error('tanıtım kaynağı yüklenemedi ('+r.status+')');
+    const html=aproTanitimKisiselHtml(await r.text(), firma, ad);
+    w.document.open(); w.document.write(html); w.document.close();
+  }catch(e){ try{w.close();}catch(_){} showToast('❌ '+(e&&e.message||e), '#ef4444'); }
 }
 function downloadAproTanitim(){
   const a=document.createElement('a'); a.href='assets/A-PRO-Tanitim.pdf'; a.download='A-PRO-Tanitim.pdf';
@@ -426,9 +455,12 @@ function buildAproTanitimModal(){
   const upd=()=>{ prev.value=aproTanitimMetin(nameInp.value,firmInp.value); subjInp.value=aproTanitimKonu(firmInp.value); };   // yeniden çizim yok: yazılan kaybolmaz
   nameInp.addEventListener('input',upd); firmInp.addEventListener('input',upd);
   const body=h('div',{},
-    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'12px',lineHeight:'1.5'}},'1) PDF\'i indirin  2) Firma ve kişi adını yazıp konuyu / e-posta metnini kopyalayın  3) Kendi e-postanızda yeni ileti açıp yapıştırın, PDF\'i ek olarak ekleyin.'),
-    h('div',{style:{marginBottom:'14px'}},btn('⬇️ A-PRO Tanıtım PDF\'ini indir',()=>downloadAproTanitim(),'linear-gradient(135deg,#c00000,#a00000)','#fff','11px 16px',{fontSize:'14px',width:'100%'})),
+    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'12px',lineHeight:'1.5'}},'1) Firma ve kişi adını yazın  2) Firmaya özel PDF\'i hazırlayın (açılan pencerede Hedef: PDF olarak kaydet)  3) Konuyu ve e-posta metnini kopyalayıp kendi e-postanızda yapıştırın, PDF\'i ek olarak ekleyin.'),
     row(field('Müşteri firma adı',firmInp,true),field('Yetkili kişi (hitap)',nameInp,true)),
+    h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',marginBottom:'14px'}},
+      btn('🏢 Firmaya özel PDF hazırla',()=>aproTanitimKisisel(firmInp.value,nameInp.value),'linear-gradient(135deg,#c00000,#a00000)','#fff','11px 16px',{fontSize:'14px',flex:'2',minWidth:'220px'}),
+      btn('⬇️ Genel PDF (isimsiz)',()=>downloadAproTanitim(),'#fef2f2','#b91c1c','11px 16px',{fontSize:'13px',border:'1px solid #fecaca',flex:'1',minWidth:'150px'})
+    ),
     field('E-posta konusu',subjInp),
     field('E-posta metni',prev),
     h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',marginTop:'4px'}},
