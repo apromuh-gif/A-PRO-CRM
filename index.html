@@ -395,12 +395,17 @@ const KARTVIZIT_URL = 'https://a-pro.com.tr/kartvizit-yonetim';
 // A-PRO tanıtım dosyası (PDF) — müşteri/fırsat/servis kaydına BAĞLI DEĞİL. PDF herkese aynı (isimsiz); müşteri adı
 // e-posta METNİNDE ("Sayın …,") yer alır: kullanıcı adı yazar, metni kopyalar, PDF'i ek olarak ekler.
 // Dosya: assets/A-PRO-Tanitim.pdf (kaynak: assets/A-PRO-Tanitim.kaynak.html; metin değişirse PDF yenilenir).
-const APRO_TANITIM_KONU = 'A-Pro Mühendislik | Tesisiniz için yangın güvenliği tanıtımı';
-function aproTanitimMetin(ad){
-  const hitap = (ad||'').trim() || 'Yetkili';
+function aproTanitimKonu(firma){
+  firma=(firma||'').trim();
+  return firma ? 'A-Pro Mühendislik | '+firma+' için yangın güvenliği tanıtımı' : 'A-Pro Mühendislik | Tesisiniz için yangın güvenliği tanıtımı';
+}
+function aproTanitimMetin(ad, firma){
+  ad=(ad||'').trim(); firma=(firma||'').trim();
+  const hitap = ad || (firma ? firma+' Yetkilisi' : 'Yetkili');
+  const tesis = firma ? firma+' tesislerini' : 'Tesisinizi';
   return 'Sayın '+hitap+',\n\n'+
     'Görüşmemiz vesilesiyle A-Pro Mühendislik\'in tanıtım dosyasını ekte paylaşıyorum. 2004\'ten beri sulu, gazlı, köpüklü, davlumbaz ve algılama sistemlerini tasarımdan devreye almaya tek ekiple yürütüyoruz.\n\n'+
-    'Tesisinizi yerinde görüp ücretsiz keşif ve fiyat teklifi sunmak isteriz (Ankara içi keşif ücretsizdir). Size uygun bir gün ve saat için bu e-postaya yanıt vermeniz ya da beni aramanız yeterli.\n\n'+
+    tesis+' yerinde görüp ücretsiz keşif ve fiyat teklifi sunmak isteriz (Ankara içi keşif ücretsizdir). Size uygun bir gün ve saat için bu e-postaya yanıt vermeniz ya da beni aramanız yeterli.\n\n'+
     'Saygılarımla,';
 }
 function downloadAproTanitim(){
@@ -414,21 +419,25 @@ async function _copyText(t, okMsg){
 }
 function buildAproTanitimModal(){
   const inpSt={width:'100%',padding:'10px 13px',background:'#fff',border:'1.5px solid '+G4,borderRadius:'8px',color:T1,fontSize:'13px',boxSizing:'border-box',fontFamily:"'DM Sans',sans-serif"};
-  const nameInp=h('input',{type:'text',placeholder:'Örn. Ahmet Yılmaz Bey (boşsa "Yetkili")',style:inpSt});
-  const prev=h('textarea',{readOnly:true,style:{...inpSt,minHeight:'210px',resize:'vertical',lineHeight:'1.5'}},aproTanitimMetin(''));
-  nameInp.addEventListener('input',()=>{ prev.value=aproTanitimMetin(nameInp.value); });   // yeniden çizim yok: yazılan kaybolmaz
+  const firmInp=h('input',{type:'text',placeholder:'Örn. ABC İnşaat A.Ş.',style:inpSt});
+  const nameInp=h('input',{type:'text',placeholder:'Örn. Ahmet Yılmaz Bey (boşsa "… Yetkilisi")',style:inpSt});
+  const subjInp=h('input',{type:'text',readOnly:true,value:aproTanitimKonu(''),style:inpSt});
+  const prev=h('textarea',{readOnly:true,style:{...inpSt,minHeight:'210px',resize:'vertical',lineHeight:'1.5'}},aproTanitimMetin('',''));
+  const upd=()=>{ prev.value=aproTanitimMetin(nameInp.value,firmInp.value); subjInp.value=aproTanitimKonu(firmInp.value); };   // yeniden çizim yok: yazılan kaybolmaz
+  nameInp.addEventListener('input',upd); firmInp.addEventListener('input',upd);
   const body=h('div',{},
-    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'12px',lineHeight:'1.5'}},'1) PDF\'i indirin  2) Müşteri adını yazıp e-posta metnini kopyalayın  3) Kendi e-postanızda yeni ileti açıp metni yapıştırın, PDF\'i ek olarak ekleyin.'),
+    h('div',{style:{fontSize:'13px',color:T2,marginBottom:'12px',lineHeight:'1.5'}},'1) PDF\'i indirin  2) Firma ve kişi adını yazıp konuyu / e-posta metnini kopyalayın  3) Kendi e-postanızda yeni ileti açıp yapıştırın, PDF\'i ek olarak ekleyin.'),
     h('div',{style:{marginBottom:'14px'}},btn('⬇️ A-PRO Tanıtım PDF\'ini indir',()=>downloadAproTanitim(),'linear-gradient(135deg,#c00000,#a00000)','#fff','11px 16px',{fontSize:'14px',width:'100%'})),
-    field('Müşteri adı (e-posta metnindeki hitap)',nameInp),
+    row(field('Müşteri firma adı',firmInp,true),field('Yetkili kişi (hitap)',nameInp,true)),
+    field('E-posta konusu',subjInp),
     field('E-posta metni',prev),
     h('div',{style:{display:'flex',gap:'10px',flexWrap:'wrap',marginTop:'4px'}},
-      btn('📋 Konuyu kopyala',()=>_copyText(APRO_TANITIM_KONU,'✅ Konu kopyalandı.'),'#eff6ff','#1d4ed8','10px 14px',{fontSize:'13px',border:'1px solid #bfdbfe',flex:'1'}),
-      btn('📋 E-posta metnini kopyala',()=>_copyText(aproTanitimMetin(nameInp.value),'✅ E-posta metni kopyalandı.'),'linear-gradient(135deg,#6366f1,#8b5cf6)','#fff','10px 14px',{fontSize:'13px',flex:'1'}),
+      btn('📋 Konuyu kopyala',()=>_copyText(subjInp.value,'✅ Konu kopyalandı.'),'#eff6ff','#1d4ed8','10px 14px',{fontSize:'13px',border:'1px solid #bfdbfe',flex:'1'}),
+      btn('📋 E-posta metnini kopyala',()=>_copyText(prev.value,'✅ E-posta metni kopyalandı.'),'linear-gradient(135deg,#6366f1,#8b5cf6)','#fff','10px 14px',{fontSize:'13px',flex:'1'}),
       btn('Kapat',()=>setState({modal:null}),'#21262d','#8b949e','10px 18px',{fontSize:'13px'})
     )
   );
-  return modal('📄 A-PRO Tanıtım', body, ()=>setState({modal:null}), '560px');
+  return modal('📄 A-PRO Tanıtım', body, ()=>setState({modal:null}), '600px');
 }
 function openKartvizitPlatform(){ window.open(KARTVIZIT_URL, '_blank', 'noopener'); }
 const TEKLIF_APP_URL  = 'https://apro-teklif.nextaura.tr';
