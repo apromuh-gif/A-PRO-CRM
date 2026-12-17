@@ -677,6 +677,12 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 - **Hakediş** aşamalardan bağımsızdır; yeni projelerde iş başından sonra her ay açılır.
 
+### Eksik kayıt uyarıları (engellemez, görev açmaz)
+- Proje penceresindeki sarı kutu: onaysız ya da 15 günden eski iş programı, boş gerçekleşen %, geçmiş proje bitişi, gönderilmemiş hakediş, 3 iş günü boyunca saha raporu girilmemesi (17.12.2026'dan itibaren; saha sorumlusuna bildirim de gider).
+- Aylık hakediş ve montaj görevi kapatılırken ve **Projeyi kapat** denince eksikler sorulur; eksikle kapatılan projede liste kayıtta kalır.
+- O ay hakediş yoksa: Hakediş sekmesi → **Bu ay hakediş yok** (neden zorunlu). Sahada iş yoksa saha raporunda "çalışma yok" kaydedin.
+- Kesin hakediş görevi, proje Kapanış aşamasına geçince 30 gün vadeyle açılır.
+
 ### Devam eden projeyi yeni plana geçirme (yalnız yönetici, proje başına bir kez)
 Proje penceresi → **🔁 Yeni plana geçir**. İş başı ve montaj tarihini, sorumluları girin; 10 görevin her biri için **Yapıldı**, **Devam ediyor / yapılacak** (sorumlu, vade), **Kapsam dışı** ya da **Sırası gelince açılsın** seçip **Geçişi uygula** deyin. Açık eski görevler silinmez, "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Aşama, hakediş ve iş programı değişmez; aşamayı sonra "Sonraki aşama" ile ilerletin. İşlem geri alınamaz.
 

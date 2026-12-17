@@ -6,6 +6,7 @@ const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')
 const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; };
 const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
+  between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
@@ -19,7 +20,7 @@ function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, p
     alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
     ensureSiteLead:async x=>x.execSiteLead, suggestStageTasks:async()=>{ log.suggested=true; }, projectScheduleSync:async()=>{},
-    clHasFreshCompleted:()=>true, sfHasFreshCompleted:()=>true, _addMonth:d=>d, _bizOffsetDay:()=>'2027-01-11', _offsetDay:()=>'2027-01-11', _hkCur:()=>ctx.state.opportunities[0], hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
+    clHasFreshCompleted:()=>true, sfHasFreshCompleted:()=>true, _addMonth:d=>d, _bizOffsetDay:()=>'2027-01-11', _offsetDay:()=>'2027-01-11', _hkCur:()=>ctx.state.opportunities[0], hkList:x=>x.hakedisler||[], hkDay:x=>x.hakedisGunu||0, hkPeriodLabel:x=>x, ipList:x=>x.isProgramiRevs||[], ipApplies:x=>x.execActive===true&&!x.execClosedAt, tl:v=>v, hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
     showNotification:()=>{}, playBeep:()=>{}, _triggerTaskChain:()=>{}, _taskParentClosed:()=>false, render:()=>{}, _toTR:d=>d, taskReassign:async()=>{},
     personelSaveDoc:async(c,d)=>{ log.saved.push(d); const a=(ctx.state[c]||[]).filter(x=>x.id!==d.id); ctx.state[c]=a.concat([d]); },
     setState:p=>Object.assign(ctx.state,p) };
@@ -114,8 +115,8 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     assert(L.find(t=>t.id==='m').planMoved); assert(!L.find(t=>t.id==='ms').planMoved && L.find(t=>t.id==='ms').status==='onaylandi' && L.find(t=>t.id==='ms').completedAt==='2026-12-30');
     assert.strictEqual(L.find(t=>t.planKey==='isg').assignedTo,'Yeni'); }
   // Yeni planda iş programı güncellemesi 15 günlük değil, aylık hakediş gününe bağlı
-  r=mk({opp:{planV:2, hakedisGunu:28, isProgramiRevs:[{no:0,date:'2026-12-01'},{no:1,date:'2026-12-09'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-28');
-  r=mk({opp:{planV:2, hakedisGunu:0, isProgramiRevs:[{no:0,date:'2027-01-05'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-02-28');
+  r=mk({opp:{planV:2, hakedisGunu:28, isProgramiRevs:[{no:0,date:'2026-12-01'},{no:1,date:'2026-12-09'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2026-12-24');
+  r=mk({opp:{planV:2, hakedisGunu:0, isProgramiRevs:[{no:0,date:'2027-01-05'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-20');
   r=mk({opp:{planV:2}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-18');
   // İş programı yönetici onayı: saha sorumlusu onaylayamaz; iade gerekçeli; içerik değişince onay düşer; Saha planı onaysız kapanmaz
   { const plan={start:'2027-01-04', end:'2027-02-01', rows:[{phase:'A', name:'Kazı', sel:[0]}]};

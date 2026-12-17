@@ -8,7 +8,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctu
   let now='2026-12-09';
   const ctx={ today:()=>now, stamp:()=>({}), prompt:()=>'eksik', showToast:()=>{}, playBeep:()=>{},
     _pYtdInPeriod:()=>true, _pInPeriod:()=>true, _periodYear:()=>2026, recFY:()=>2026,
-    _taskFormGate:()=>'', _planTaskGate:()=>'', _taskParentClosed:()=>false, _taskServiceRelated:()=>false, _triggerTaskChain:()=>{}, TASK_STATUS_META:{},
+    _taskFormGate:()=>'', _planTaskGate:()=>'', projUyariOnay:()=>true, _taskParentClosed:()=>false, _taskServiceRelated:()=>false, _triggerTaskChain:()=>{}, TASK_STATUS_META:{},
     state:{ currentUser:{displayName:'Veren'}, tasks:[{id:'1', assignedTo:'x', assignedBy:'Veren', dueDate:'2026-12-10', status:'devam', needsApproval:true}] },
     personelSaveDoc:async(c,d)=>{ ctx.state.tasks=[d]; } };
   vm.createContext(ctx); vm.runInContext(src, ctx);
