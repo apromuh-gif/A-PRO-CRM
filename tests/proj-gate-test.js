@@ -9,7 +9,8 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
   between('// ================= PROJE SORUMLULARI','// ================= /PROJE SORUMLULARI'),
-  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('const TASK_STATUS_META','const TASK_KANBAN_COLUMNS'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
@@ -17,7 +18,7 @@ function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, p
   const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04'}, opp);
   const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
     state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
-    projStage:x=>x.execStage||'teknik', _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_MAX_HAFTA:104, IP_PH_KEYS:['A'], genId0:0, IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
+    projStage:x=>x.execStage||'teknik', _diffDays:d=>Math.round((new Date(d)-new Date(ctx.today()))/864e5), _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_MAX_HAFTA:104, IP_PH_KEYS:['A'], genId0:0, IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
     _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
     alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
@@ -37,15 +38,24 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   // Rivulis (eski plan): sevkiyat saha hazırlığı durdurmaz, montajı durdurur (devreden görev dahil)
   let r=mk({tasks:[sevk()]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),['saha']);
   r=mk({tasks:[sevk()], opp:{execStage:'saha'}}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
-  assert(r.log.alerts[0].includes('Sevkiyat / teslim takibi (Emrah)'));
+  // Engel varsa alert yerine "Ne yapılmalı" penceresi açılır: her iş için sorumlu + adımlar
+  assert.strictEqual(r.ctx.state.modal.type,'projGecis'); assert.strictEqual(r.ctx.state.modal.target,'montaj');
+  { const it=r.ctx.projGateItems(r.o(),'montaj'); assert.strictEqual(it.length,1); assert.strictEqual(it[0].title,'Sevkiyat / teslim takibi'); assert.strictEqual(it[0].who,'Emrah');
+    assert(it[0].steps.some(s=>s.includes('Emrah görev penceresinde "✓ Tamamladım"'))); assert(!it[0].steps.some(s=>s.includes('✅ Onayla')),'onay gerekmeyen görevde onay adımı yok'); assert.strictEqual(it[0].taskId,'Sevkiyat / teslim takibi'); }
+  assert.strictEqual(r.log.alerts.length+r.log.prompts.length,0,'alert/prompt yok');
   // Tanınmayan elle görev kendi aşamasından sonrakini kilitler; kesin kabul hiç kilitlemez
   r=mk({tasks:[task('Özel iş')]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
-  r=mk({tasks:[task('Kesin kabul',{execStage:'hakedis'})], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert.strictEqual(r.log.alerts.length,0);
-  r=mk({tasks:[sevk()], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert(r.log.alerts[0].includes('Proje kapatılamaz'));
+  r=mk({tasks:[task('Kesin kabul',{execStage:'hakedis'})], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert(!r.ctx.state.modal,'engel yoksa pencere açılmaz');
+  r=mk({tasks:[sevk()], opp:{execStage:'hakedis'}}); await r.ctx.projClose(r.o()); assert.strictEqual(r.ctx.state.modal.target,'kapat'); assert(r.ctx.projGateItems(r.o(),'kapat').every(x=>x.hard),'kapanışta gerekçeyle geçiş yok');
+  { const x=mk({opp:{execStage:'hakedis'}}); x.ctx.clHasFreshCompleted=()=>false; x.ctx.sfHasFreshCompleted=()=>false; await x.ctx.projClose(x.o());
+    const it=x.ctx.projGateItems(x.o(),'kapat'); assert.strictEqual(JSON.stringify(it.map(i=>i.title)),JSON.stringify(['Test / Devreye Alma Checklist (imzalı)','Servis-Devreye Alma Formu (imzalı)']));
+    assert(it[0].steps[0].includes('📋 Formlar') && it[1].steps[1].includes('müşteri imzası')); assert.strictEqual(x.ctx.state.modal.target,'kapat'); }
   r=mk({tasks:[task('Fatura kesimi',{dedupeKey:'fatura_x', execStage:''})]}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),['saha'],'fatura aşamayı kilitlemez');
   // Yönetici istisnası: gerekçe zorunlu ve kayda geçer
-  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true, promptAns:''}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]);
-  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true, promptAns:'işveren talebi'}); await r.ctx.projAdvance(r.o());
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true}); await r.ctx.projAdvance(r.o()); assert.deepStrictEqual(stages(r),[]); assert.strictEqual(r.ctx.state.modal.type,'projGecis');
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}}); await r.ctx.projAdvance(r.o(),'kaçak'); assert.deepStrictEqual(stages(r),[],'yönetici değilse gerekçe işlemez');
+  r=mk({tasks:[sevk()], opp:{execStage:'saha', hakedisGunu:0}, admin:true}); await r.ctx.projAdvance(r.o(),'x'); assert.deepStrictEqual(stages(r),[],'hakediş günü gerekçeyle atlanmaz');
+  r=mk({tasks:[sevk()], opp:{execStage:'saha'}, admin:true}); await r.ctx.projAdvance(r.o(),'işveren talebi');
   assert.strictEqual(r.log.saved[0].execStageHistory[0].override,'işveren talebi');
 
   // İş günü: hafta sonu ve 08–11.03.2027 (arife + bayram) sayılmaz
@@ -85,8 +95,8 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   await r.ctx.planMarkWaived(byKey('test')||{planKey:'kabul', linkId:'p'}); r.ctx.state.trash={tasks:[]};
   assert(!missing('kapat').includes('Teslim ve geçici kabul'));
   // Yeni planda hakediş günü ilk aşama geçişinde istenmez, sahaya çıkarken istenir
-  r=mk({opp:{planV:2, execStage:'teknik', hakedisGunu:0, planNA:{baslangic:true}}}); await r.ctx.projAdvance(r.o()); assert.strictEqual(r.log.alerts.length,0);
-  r=mk({opp:{planV:2, execStage:'satinalma', hakedisGunu:0}}); await r.ctx.projAdvance(r.o()); assert(r.log.alerts[0].includes('HAKEDİŞ GÜNÜ'));
+  r=mk({opp:{planV:2, execStage:'teknik', hakedisGunu:0, planNA:{baslangic:true}}}); await r.ctx.projAdvance(r.o()); assert(!r.ctx.state.modal);
+  r=mk({opp:{planV:2, execStage:'satinalma', hakedisGunu:0}}); await r.ctx.projAdvance(r.o()); { const it=r.ctx.projGateItems(r.o(),'saha'); assert.strictEqual(it[0].title,'Hakediş günü seçilmemiş'); assert(it[0].hard && it[0].steps[0].includes('HAKEDİŞ GÜNÜ')); assert.strictEqual(r.ctx.state.modal.type,'projGecis'); }
   // Yeni plana geçiş: eski görevler taşınır, yapıldı/kapsam dışı sayılanlar açılmaz, aşama ve performans etkilenmez
   { const old=(id,title,x={})=>Object.assign({id, title, linkType:'opportunity', linkId:'p', status:'yapilacak', assignedTo:'Emrah', dueDate:'2026-12-01', needsApproval:false}, x);
     r=mk({admin:true, opp:{execStage:'satinalma', hakedisGunu:5}, tasks:[ old('s','Sözleşme / iş emri açılışı',{status:'onaylandi'}), old('h','Hidrolik hesap / sistem tasarımı',{status:'onaylandi'}),
@@ -199,5 +209,42 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     // Saha sorumlusu seçimi soru sormaz
     moved.length=0; r.log.prompts.length=0; let asked=0; r.ctx.confirm=()=>{ asked++; return true; };
     await r.ctx.projSetSiteLead(r.o(),'Servet'); assert.strictEqual(asked,0); assert(moved.length>=3); }
+
+  // ---- "Ne yapılmalı" adımları (17.12.2026) ----
+  { const o2={planV:2, execStage:'montaj', planIB:'2027-01-11', planMB:'2027-01-18', isProgramiPlan:{}};
+    const x=mk({opp:o2, tasks:[
+      task('🔧 KESME — Rivulis',{id:'r1', ipRowId:'R1', execStage:'montaj', lockStage:'hakedis', needsApproval:false, assignedTo:'Servet'}),
+      task('Test ve devreye alma — Rivulis',{id:'t1', planKey:'test', dedupeKey:'p2_p_test', execStage:'montaj', lockStage:'hakedis', needsApproval:true, assignedTo:'Servet', assignedBy:'sistem',
+        checklist:[{id:'a',t:'Basınç testi tutanağı',done:false,na:false},{id:'b',t:'Devreye alma kontrol listesi',done:true,na:false}]}),
+      task('Satın alma — Rivulis',{id:'s1', planKey:'satinalma', dedupeKey:'p2_p_satinalma', execStage:'satinalma', lockStage:'montaj', status:'tamamlandi', needsApproval:true, assignedTo:'Ali', assignedBy:'Erkan'}),
+      task('Rev asil',{id:'v0', status:'revizyon', execStage:'montaj', lockStage:'hakedis', assignedTo:'Can'}),
+      task('↩ Revizyon 1: Rev asil',{id:'v1', revOf:'v0', execStage:'montaj', lockStage:'yok', assignedTo:'Can', dueDate:'2027-01-12'}) ]});
+    x.ctx.ipSahaRows=()=>[{row:{id:'R1',name:'KESME'}, start:'2027-01-11', end:'2027-01-15', pct:40}];
+    x.ctx.ipSahaKalan=()=>[{row:{id:'R1',name:'KESME'}, pct:40}];
+    x.ctx.planIsgPending=()=>false; x.ctx.ipHasApproved=()=>true;
+    const it=x.ctx.projGateItems(x.o(),'hakedis'), by=t=>it.find(i=>i.title.indexOf(t)>=0);
+    const kesme=by('KESME');
+    assert(kesme.steps[0].includes('Saha Raporu') && kesme.steps[0].includes('"KESME"') && kesme.steps[0].includes('%40'), kesme.steps[0]);
+    assert(kesme.steps[1].includes('kendiliğinden kapanır') && !kesme.steps.some(s=>s.includes('Tamamladım"a basmalı')),'satır görevi elle kapatılmaz');
+    const test=by('Test ve devreye');
+    assert(test.steps.some(s=>s.includes('1 saha işi %100') && s.includes('KESME %40')));
+    assert(test.steps.some(s=>s.includes('Basınç testi tutanağı') && !s.includes('Devreye alma kontrol listesi')),'yalnız işaretlenmemiş madde');
+    assert(test.steps.some(s=>s.startsWith('Sonra Servet')) && test.steps.some(s=>s.includes('Ardından yönetici "✅ Onayla"')),'sistem görevi: onaylayan yönetici');
+    const rev=by('Rev asil');
+    assert.strictEqual(rev.durum,'Revizyonda'); assert.strictEqual(rev.taskId,'v1','revizyon görevine yönlendirir'); assert(rev.steps[0].includes('Revizyon 1'));
+    assert(!by('↩ Revizyon 1'),'revizyon görevi kilitlemez (lockStage yok)');
+    const sa=x.ctx.projGateItems(x.o(),'hakedis').find(i=>i.title.indexOf('Satın alma')===0);
+    assert(sa.steps.some(s=>s.includes('Ali görevi tamamladı') && s.includes('görevi veren (Erkan)') && s.includes('✅ Onayla')), JSON.stringify(sa.steps));
+    // Henüz açılmamış plan görevi: neden açılmadığı + açılınca kontrol maddeleri
+    const miss=x.ctx.projGateItems(x.o(),'hakedis').find(i=>i.missing && i.k==='kabul');
+    assert(!miss,'kabul kapanışı kilitler, hakedişi değil');
+    const y=mk({opp:{planV:2, execStage:'saha', planIB:'2027-01-11'}, tasks:[]});
+    const t2=y.ctx.projGateItems(y.o(),'montaj'), sev=t2.find(i=>i.k==='sevkiyat');
+    assert(sev && sev.missing && sev.durum==='Görev henüz açılmadı');
+    assert(sev.steps[0].includes('Önce "Malzeme satın alma" işi bitmeli') && sev.steps.some(s=>s.includes('İrsaliye, Sayım')), JSON.stringify(sev.steps));
+    const tes=t2.find(i=>i.k==='teslim'); assert(tes.steps.some(s=>s.includes('İSG ve saha mobilizasyonu')),'İSG önce');
+    const z=mk({opp:{planV:2, execStage:'saha'}, tasks:[]}); const tz=z.ctx.projGateItems(z.o(),'montaj').find(i=>i.k==='teslim');
+    assert(tz.steps.some(s=>s.includes('İŞ BAŞI tarihi girilmeli')),'iş başı yoksa söylenir');
+  }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });
