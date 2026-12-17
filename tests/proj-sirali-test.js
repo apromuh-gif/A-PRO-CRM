@@ -109,5 +109,23 @@ const arr=x=>JSON.parse(JSON.stringify(x));
   assert.deepStrictEqual(arr(r.ctx.projRaporDurum(r.o())), {son:'2026-12-17', engec:'2026-12-22', gecikti:false});
   r=mk({now:'2026-12-23', reports:[{projectId:'p', status:'tamam', reportDate:'2026-12-17'}]}); assert.strictEqual(r.ctx.projRaporDurum(r.o()).gecikti,true);
   r=mk({opp:{planIB:''}}); assert.strictEqual(r.ctx.projRaporDurum(r.o()),null);
+  // 9) Ofis / tedarik / test / kabul satırları ilgili plan görevi kapanınca %100 olur (sevkiyatın devam partisi açıkken tedarik bekler)
+  { const rows=[{id:'o',phase:'A',name:'Tasarım',sel:[0],pct:0},{id:'t',phase:'B',name:'Tedarik',sel:[0],pct:20},{id:'s',phase:'C',name:'Montaj',sel:[0],pct:100},
+      {id:'d',phase:'D',name:'Basınç testi',sel:[1],pct:0},{id:'e',phase:'E',name:'Geçici kabul',sel:[1],pct:0}];
+    r=mk({tasks:[pt('isg'), pt('tasarim'), pt('sevkiyat'), pt('sevkiyat2',{dedupeKey:'p2_p_sevkiyat2', planKey:undefined, status:'yapilacak'}), pt('test',{status:'tamamlandi', needsApproval:true}), pt('kabul',{status:'revizyon'})], opp:onayli(rows)});
+    await r.ctx.planSync();
+    const P=()=>Object.fromEntries(r.o().isProgramiPlan.rows.map(x=>[x.id,x.pct]));
+    assert.deepStrictEqual(P(), {o:100,t:20,s:100,d:0,e:0}, 'onay bekleyen test, revizyondaki kabul ve açık 2. sevkiyat satırı doldurmaz');
+    assert(r.o().ipPctLog.some(x=>x.rowId==='o' && x.by==='sistem' && x.gorev==='tasarim'));
+    r.ctx.state.tasks=r.ctx.state.tasks.map(x=>/sevkiyat2|test|kabul/.test(x.dedupeKey)?Object.assign({},x,{status:'onaylandi'}):x);
+    await r.ctx.planSync(); assert.deepStrictEqual(P(), {o:100,t:100,s:100,d:100,e:100});
+    assert.strictEqual(r.ctx.ipProgress(r.ctx.ipNormPlan(r.o())),100);
+    // Geçişte "yapıldı" sayılan görev de satırı doldurur
+    r=mk({tasks:[pt('isg')], opp:Object.assign(onayli([{id:'o',phase:'A',name:'Tasarım',sel:[0],pct:0}]), {planDone:{tasarim:true}})});
+    await r.ctx.planSync(); assert.strictEqual(r.o().isProgramiPlan.rows[0].pct,100); }
+  // 10) Revizyondaki satır ve montaj görevi kendiliğinden yeniden kapanmaz
+  r=rivulis([row('a',[0],100)], [{id:'x', dedupeKey:'ipr_p_a', ipRowId:'a', linkType:'opportunity', linkId:'p', status:'revizyon', title:'a'}]);
+  r.ctx.state.tasks=r.ctx.state.tasks.map(x=>x.planKey==='montaj'?Object.assign({},x,{status:'revizyon'}):x);
+  await r.ctx.planSync(); assert.strictEqual(r.t('ipr_p_a').status,'revizyon'); assert.strictEqual(r.t('p2_p_montaj').status,'revizyon');
   console.log('✅ sıralı icra testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });

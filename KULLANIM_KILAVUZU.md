@@ -685,6 +685,12 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 - Engel kalmayınca aşama kendiliğinden ilerler. Saha raporu test bitene kadar istenir.
 - Görevler ekranındaki **🧭 Sıradaki işin** kartı: sıradaki görev + saha raporu en geç günü. Hakediş tutarı elle girilir.
 
+### Revizyon
+- Onay bekleyen ya da son 30 günde kapanmış görevde **↩ Revizyon iste**: gerekçe + düzeltme süresi (iş günü).
+- Asıl görev "Revizyon" durumunda bekler; aynı kişiye **"↩ Revizyon n: …"** görevi açılır (onay gerekir). Onaylanınca asıl görev kapanır; beğenilmezse yeniden revizyon istenir.
+- Zamanında teslim asıl vadeye ve yeniden teslim tarihine göre ölçülür; revizyon görevi performansa ayrıca sayılmaz.
+- İş programında ofis / tedarik / test / kabul satırları ilgili plan görevi kapanınca %100 olur.
+
 ### Eksik kayıt uyarıları (engellemez, görev açmaz)
 - Proje penceresindeki sarı kutu: onaysız ya da 15 günden eski iş programı, boş gerçekleşen %, geçmiş proje bitişi, gönderilmemiş hakediş, 3 iş günü boyunca saha raporu girilmemesi (17.12.2026'dan itibaren; saha sorumlusuna bildirim de gider).
 - Aylık hakediş ve montaj görevi kapatılırken ve **Projeyi kapat** denince eksikler sorulur; eksikle kapatılan projede liste kayıtta kalır.

@@ -8,7 +8,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
-  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){

@@ -9932,7 +9932,7 @@ function taskPeople(){
 function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts)||[]), (u&&u.depo)?'stok':''].filter(Boolean))]; }
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
 // Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
-function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved); }
+function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.revOf); }   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
@@ -12433,10 +12433,28 @@ function ipSahaRows(o){
 }
 function ipSahaKalan(o){ return ipSahaRows(o).filter(x=>x.pct<100); }
 function ipMontajEnd(o){ const rs=ipSahaRows(o); return rs.length ? rs.map(x=>x.end).sort().pop() : ''; }
+// Ofis / tedarik / test / kabul satırları ilgili plan görevi kapanınca (ya da geçişte "yapıldı" sayılınca) %100 olur.
+const IP_FAZ_GOREV = { A:'tasarim', B:'sevkiyat', D:'test', E:'kabul' };
+async function ipFazSync(o){
+  if(!o || !o.isProgramiPlan) return;
+  const done=k=>{ const t=planTask(o,k); return t ? taskIsClosed(t) : !!((o.planDone||{})[k]); };
+  const sk=planTaskId(o,'sevkiyat');
+  const sevkAcik=(state.tasks||[]).map(normTask).some(t=>String(t.dedupeKey||'').indexOf(sk)===0 && !taskIsClosed(t));   // devam partisi bekleniyor
+  const plan=JSON.parse(JSON.stringify(o.isProgramiPlan)), now=today(), log=[];
+  (plan.rows||[]).forEach(r=>{
+    const k=IP_FAZ_GOREV[r.phase];
+    if(!k || !String(r.name||'').trim() || (Number(r.pct)||0)>=100 || !done(k) || (k==='sevkiyat' && sevkAcik)) return;
+    log.push({ rowId:r.id, name:r.name, from:Number(r.pct)||0, to:100, at:now, by:'sistem', gorev:k });
+    r.pct=100; r.pctAt=now;
+  });
+  if(!log.length) return;
+  await _oppPatch(o, { isProgramiPlan:plan, ipPctLog:(o.ipPctLog||[]).concat(log).slice(-300), ...stamp() });
+}
 // Satır görevlerini açar / vadelerini programla eşler / programdan çıkanları kapatır; saha işleri bitince montajı kapatır.
 async function ipRowSync(oppId){
   const o=(state.opportunities||[]).find(x=>x.id===oppId);
   if(!(o && o.planV===2 && projIsActive(o) && ipApplies(o) && ipHasApproved(o))) return;
+  await ipFazSync(o);
   const rows=ipSahaRows(o), now=today(), who='sistem';
   const tasks=()=>(state.tasks||[]).map(normTask);
   const trash=((state.trash&&state.trash.tasks)||[]);
@@ -12452,7 +12470,7 @@ async function ipRowSync(oppId){
         extra:{ ipRowId:x.row.id, lockStage:'hakedis', needsApproval:false, planDue:x.end } });
       continue;
     }
-    if(taskIsClosed(t)) continue;
+    if(taskIsClosed(t) || t.status==='revizyon') continue;   // revizyondaki iş yönetici onayıyla kapanır
     if(x.pct>=100){
       await personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:x.row.pctAt||now, ...stamp() }));
     } else if(t.planDue!==x.end && String(t.dueDate||'').slice(0,10)===String(t.planDue||'')){
@@ -12465,7 +12483,7 @@ async function ipRowSync(oppId){
       comments:(t.comments||[]).concat([{ by:who, text:'İş programından çıkarıldı (performansa sayılmaz).', at:now }]), ...stamp() }));
   // Montaj: vade programın saha bitişine bağlı; tüm saha işleri %100 olunca kendiliğinden kapanır (test bu turda açılır).
   const m=planTask(o,'montaj');
-  if(m && !taskIsClosed(m) && rows.length){
+  if(m && !taskIsClosed(m) && m.status!=='revizyon' && rows.length){
     if(!ipSahaKalan(o).length){
       const at=rows.map(x=>x.row.pctAt||'').sort().pop()||now;
       await personelSaveDoc('tasks', Object.assign({}, m, { status:'tamamlandi', needsApproval:false, completedAt:at, comments:(m.comments||[]).concat([{ by:who, text:'✓ İş programındaki tüm saha işleri %100 — montaj kendiliğinden kapandı.', at:now }]), ...stamp() }));
@@ -12530,7 +12548,7 @@ function projSiradakiKart(myName){
   const due=t=>String(t.dueDate||'9999').slice(0,10);
   const items=(state.opportunities||[]).filter(o=>projIsActive(o) && o.planV===2).map(o=>{
     // Kilidi açılmamış iş (saha işleri bitmeden montaj/test) sıranın sonuna: önce yapılabilecek iş gösterilir.
-    const bekler=t=>(t.planKey==='montaj'||t.planKey==='test') && ipSahaKalan(o).length>0;
+    const bekler=t=>t.status==='revizyon' || ((t.planKey==='montaj'||t.planKey==='test') && ipSahaKalan(o).length>0);
     const ts=mine.filter(t=>t.linkId===o.id).sort((a,b)=>(bekler(a)-bekler(b)) || due(a).localeCompare(due(b)));
     const rep=_sameName(o.execSiteLead,myName) ? projRaporDurum(o) : null;
     return (ts.length||rep) ? { o, t:ts[0], more:ts.length-1, rep } : null;
@@ -13727,6 +13745,7 @@ function _taskFormGate(t){
   return '';
 }
 async function taskSetStatus(t, status){
+  { const _r=_taskRevGate(normTask(t)); if(_r){ showToast('⚠️ '+_r,'#d97706'); return; } }
   const closing = (status==='tamamlandi' || status==='onaylandi');
   if(closing){ const _g=_taskFormGate(t)||_planTaskGate(t); if(_g){ showToast('⚠️ '+_g,'#d97706'); return; } if(!projUyariOnay(t)) return; }
   if(closing && _taskParentClosed(t) && !(state.currentUser && state.currentUser.isAdmin)){
@@ -13742,6 +13761,7 @@ async function taskSetStatus(t, status){
 }
 
 async function taskApprove(t){
+  { const _r=_taskRevGate(normTask(t)); if(_r){ showToast('⚠️ '+_r,'#d97706'); return; } }
   { const _g=_taskFormGate(t)||_planTaskGate(t); if(_g){ showToast('⚠️ '+_g,'#d97706'); return; } }
   if(t.status!=='tamamlandi' && !projUyariOnay(t)) return;   // 'tamamlandı'da kullanıcı zaten uyarıldı
   if(_taskParentClosed(t) && !(state.currentUser && state.currentUser.isAdmin)){
@@ -13753,6 +13773,16 @@ async function taskApprove(t){
   playBeep('win');
   { const _m=/^is_programi_(.+)_(\d+)$/.exec(rec.dedupeKey||''); const _o=_m && (state.opportunities||[]).find(x=>x.id===_m[1]); const _r=_o && ipLastRev(_o);
     if(_r && _r.no===Number(_m[2]) && ipRevSt(_r)==='onay' && state.currentUser && state.currentUser.isAdmin) await ipApprove(_o.id, _r.no); }
+  // Revizyon görevi onaylandı → asıl görev kapanır (teslim = revizyonun teslimi) ve onun zinciri tetiklenir.
+  if(rec.revOf && !rec.revRejected){
+    const o0=(state.tasks||[]).map(normTask).find(x=>x.id===rec.revOf);
+    if(o0 && o0.status==='revizyon'){
+      const oc=Object.assign({}, o0, { status:'onaylandi', approvedAt:today(), approvedBy:who, completedAt:rec.completedAt||today(), revOpen:null,
+        comments:o0.comments.concat([{ by:who, text:'✅ Revizyon '+(rec.revNo||'')+' onaylandı; görev kapandı.', at:today() }]), ...stamp() });
+      await personelSaveDoc('tasks', oc);
+      _triggerTaskChain(oc);
+    }
+  }
   // GAP 6: Onaylanan görev de zincir tetikler
   _triggerTaskChain(rec);
   showToast('✅ Görev onaylandı.');
@@ -13771,17 +13801,50 @@ function _triggerTaskChain(rec){
     }
   });
 }
+// REVİZYON (17.12.2026): yönetici gerekçeyle revizyon ister → asıl görev "Revizyon" durumunda bekler, aynı kişiye yeni
+// "↩ Revizyon n: …" görevi açılır (yönetici onaylı, yeni vade). Revizyon görevi onaylanınca asıl görev kendiliğinden kapanır;
+// teslim tarihi revizyonun teslimidir (zamanında teslim asıl vadeye göre ölçülür). Revizyon görevi performansa ayrıca sayılmaz.
+// Revizyon görevi de beğenilmezse yeniden revizyon istenir: o görev "kabul edilmedi" diye kapanır, sıradaki revizyon açılır.
 async function taskRevise(t){
+  const cur = normTask(t);
+  const orig = cur.revOf ? (normTask((state.tasks||[]).find(x=>x.id===cur.revOf)) || null) : cur;
+  if(!orig){ showToast('⚠ Asıl görev bulunamadı.','#dc2626'); return; }
   const note = prompt('Revizyon nedeni (zorunlu — neyin düzeltileceğini yazın):');
   if(!note || !note.trim()){ showToast('⚠ Revizyon için açıklama zorunlu.','#dc2626'); return; }
+  const gunS = prompt('Düzeltme için kaç iş günü verilsin?','3');
+  if(gunS===null) return;
+  const gun = Math.max(1, Math.round(Number(String(gunS).replace(',','.')))||3);
   const who = (state.currentUser && state.currentUser.displayName)||'';
-  const base = normTask(t);
-  const comments = base.comments.concat([{ by:who, text:'↩ Revizyon: '+note.trim(), at:today() }]);
+  const n = (orig.revisionCount||0)+1, why = note.trim(), revId = genId();
+  if(cur.revOf) await personelSaveDoc('tasks', Object.assign({}, cur, { status:'onaylandi', revRejected:true, approvedAt:today(), approvedBy:who,
+    comments:cur.comments.concat([{ by:who, text:'✖ Kabul edilmedi — Revizyon '+n+' açıldı: '+why, at:today() }]), ...stamp() }));
   // completedAt silinir: zamanında teslim, düzeltilmiş işin yeniden teslim tarihine göre ölçülür.
-  const rec = Object.assign({}, base, { status:'devam', completedAt:null, revisionCount:(base.revisionCount||0)+1, comments, ...stamp() });
-  await personelSaveDoc('tasks', rec);
+  await personelSaveDoc('tasks', Object.assign({}, orig, { status:'revizyon', completedAt:null, revisionCount:n, revOpen:revId,
+    comments:orig.comments.concat([{ by:who, text:'↩ Revizyon '+n+': '+why, at:today() }]), ...stamp() }));
+  const base = String(orig.title||'Görev');
+  await personelSaveDoc('tasks', normTask({ id:revId, title:'↩ Revizyon '+n+': '+base,
+    desc:'Düzeltme isteği ('+who+'): '+why+(orig.desc?('\n\nAsıl görev: '+orig.desc):''),
+    assignedTo:orig.assignedTo, department:orig.department, assignedBy:who, context:orig.context,
+    linkType:orig.linkType, linkId:orig.linkId, linkLabel:orig.linkLabel, execStage:orig.execStage||'',
+    dueDate:_bizOffsetDay(gun), dueTime:'', startDate:'', status:'yapilacak', completedAt:null, priority:'yuksek', needsApproval:true,
+    revisionCount:0, assignmentHistory:[], comments:[], createdBy:who, createdAt:today(), fiscalYear:orig.fiscalYear||activeFiscalYear(),
+    revOf:orig.id, revNo:n, lockStage:'yok', ctxV:2 }));
   playBeep('warning');
-  showToast('↩ Revizyona gönderildi.');
+  showToast('↩ Revizyon '+n+' görevi açıldı: '+(orig.assignedTo||'')+' · vade '+_toTR(_bizOffsetDay(gun)));
+}
+// Revizyondaki asıl görev elle kapatılamaz: açık revizyon görevi onaylanınca kapanır.
+function _taskRevGate(t){
+  if(!t || t.status!=='revizyon') return '';
+  const r=(state.tasks||[]).map(normTask).find(x=>x.revOf===t.id && !taskIsClosed(x));
+  return r ? 'Bu görev revizyonda: "'+r.title+'" görevi onaylanınca kendiliğinden kapanır.' : '';
+}
+// Kapanmış görevde (son 30 gün) ya da onay bekleyen görevde revizyon istenebilir; kabul edilmemiş eski revizyon görevinde istenmez.
+function taskCanRevise(t){
+  if(!t || t.revRejected || t.status==='revizyon') return false;
+  if(t.status==='tamamlandi' && t.needsApproval) return true;
+  if(!taskIsClosed(t)) return false;
+  const at=String(t.approvedAt||t.completedAt||'').slice(0,10);
+  return !!at && at>=_addDays(today(),-30);
 }
 
 async function taskReassign(t, toName, reason, note, newDue){
@@ -13835,11 +13898,18 @@ function buildTaskModal(taskId){
   const approveBtns = [];
   if(isGiver && t.status==='tamamlandi' && t.needsApproval){
     approveBtns.push(btn('✅ Onayla',()=>taskApprove(t),'linear-gradient(135deg,#16a34a,#15803d)','#fff','8px 14px'));
-    approveBtns.push(btn('↩ Revizyon',()=>taskRevise(t),'#fee2e2','#dc2626','8px 14px'));
+    approveBtns.push(btn('↩ Revizyon iste',()=>taskRevise(t),'#fee2e2','#dc2626','8px 14px'));
+  } else if(isGiver && taskCanRevise(t)){
+    approveBtns.push(btn('↩ Revizyon iste',()=>taskRevise(t),'#fee2e2','#dc2626','8px 14px'));
+  }
+  { const _ro=t.revOf && normTask((state.tasks||[]).find(x=>x.id===t.revOf));
+    const _rv=t.status==='revizyon' && (state.tasks||[]).map(normTask).find(x=>x.revOf===t.id && !taskIsClosed(x));
+    if(_ro) approveBtns.unshift(h('div',{style:{width:'100%',fontSize:'12px',color:'#b91c1c',fontWeight:'600'}},'↩ Revizyon görevi · asıl görev: ',h('a',{href:'#',onclick:e=>{e.preventDefault();openTaskModal(_ro.id);}},_ro.title)));
+    if(_rv) approveBtns.unshift(h('div',{style:{width:'100%',fontSize:'12px',color:'#b91c1c',fontWeight:'600'}},'↩ Revizyonda · düzeltme görevi: ',h('a',{href:'#',onclick:e=>{e.preventDefault();openTaskModal(_rv.id);}},_rv.title+' ('+(_rv.assignedTo||'')+', vade '+_toTR(_rv.dueDate)+')'),' — onaylanınca bu görev kapanır.'));
   }
 
   let devretPanel = h('span');
-  if(isGiver && !taskIsClosed(t)){
+  if(isGiver && !taskIsClosed(t) && t.status!=='revizyon'){   // revizyondaki görev değil, açık revizyon görevi devredilir
     const d = state._devretDraft || (state._devretDraft = { to:'', reason:'is_yuku', note:'', newDue:t.dueDate||'', wide:true });
     // Devredilebilecek kişiler: aktif tüm kullanıcılar (departmansız olanlar da dahil), mevcut atanan hariç.
     const _allPeople = (state.users||[]).filter(u=> u.active!==false && u.displayName && u.displayName!==t.assignedTo);
@@ -14310,6 +14380,7 @@ function renderTaskKanban(tasks){
     const items = tasks.filter(t=>{
       if(st==='onaylandi') return t.status==='onaylandi';
       if(st==='tamamlandi') return t.status==='tamamlandi';
+      if(st==='beklemede') return t.status==='beklemede' || t.status==='revizyon';
       return t.status===st;
     });
     return h('div',{style:{minWidth:'220px',flex:'1',background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:'10px',padding:'10px'}},
