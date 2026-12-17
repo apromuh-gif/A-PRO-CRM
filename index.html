@@ -14807,7 +14807,8 @@ function ipRemindApproval(){
   (state.opportunities||[]).filter(ipApplies).forEach(function(o){
     const r=ipLastRev(o); if(!r) return;
     if(ipRevSt(r)==='onay') showNotification('ip_onay_'+o.id+'_'+r.no+'_'+today(), '📆 İş programı onayınızı bekliyor', (o.title||'Proje')+' · '+ipLabel(r.no)+' · '+(r.by||''), 'warning', 'admin');
-    else if(r.st==='iade' && o.execSiteLead) showNotification('ip_iade_'+o.id+'_'+r.no+'_'+today(), '↩ İş programı düzeltmeye döndü', (o.title||'Proje')+' · '+(r.returnNote||''), 'urgent', o.execSiteLead);
+    // Düzeltme hatırlatması yalnız saha sorumlusuna (yönetici programı kendisi geri gönderdi; durumu İş Programı sekmesinde görür).
+    else if(r.st==='iade' && o.execSiteLead && state.currentUser && state.currentUser.displayName===o.execSiteLead) showNotification('ip_iade_'+o.id+'_'+r.no+'_'+today(), '↩ İş programı düzeltmeye döndü', (o.title||'Proje')+' · '+(r.returnNote||''), 'urgent', o.execSiteLead);
   });
 }
 // Onay durumu şeridi: İş Programı sekmesinde en üstte.
@@ -16871,6 +16872,10 @@ function showNotification(key, title, body, type, targetUser) {
     if(cu.displayName!==targetUser && !isAdmin) return;
   }
   window._notifiedKeys.add(key);
+  // 17.12.2026: aynı bildirim aynı gün YALNIZ BİR KEZ açılır pencere olur. _notifiedKeys bellekte tutulduğu için her sayfa
+  // açılışında sıfırlanıyor, "günde bir" hatırlatmalar (iş programı düzeltmede, onay bekliyor…) her açılışta yeniden çıkıyordu.
+  // Bugün gösterilmişse tekrar açılmaz; 🔔 panelinde durur.
+  if(_notifSeenToday(key)) return;
   _notifHistAdd(key, title, body, type, targetUser); // kalıcı geçmiş: toast kaybolsa da 🔔 panelinden görülür
   playBeep(type||'info');
   const colors={info:'#2563eb',warning:'#d97706',urgent:'#dc2626',win:'#16a34a',lose:'#dc2626'};
@@ -16904,6 +16909,17 @@ function showNotification(key, title, body, type, targetUser) {
 }
 
 // ── BİLDİRİM GEÇMİŞİ (kullanıcı başına, bu cihazda saklanır) ──────────────
+function _notifSeenToday(key) {
+  try {
+    const cu=state.currentUser, lk='apro_notif_seen_'+((cu&&(cu.email||cu.displayName))||'anon'), td=today();
+    const m=JSON.parse(localStorage.getItem(lk)||'{}')||{};
+    if(m[key]===td) return true;
+    m[key]=td;
+    const lim=_addDays(td,-7); Object.keys(m).forEach(k=>{ if(!(m[k]>=lim)) delete m[k]; });   // 7 günden eski kayıtlar silinir
+    localStorage.setItem(lk, JSON.stringify(m));
+  } catch(e) {}
+  return false;
+}
 function _notifHistKey() {
   const cu=state.currentUser;
   return 'apro_notif_hist_'+((cu&&(cu.email||cu.displayName))||'anon');
