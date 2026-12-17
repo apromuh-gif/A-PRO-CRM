@@ -677,6 +677,14 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 - **Hakediş** aşamalardan bağımsızdır; yeni projelerde iş başından sonra her ay açılır.
 
+### Sıralı icra (yeni plan)
+- İş programı onaylıysa "SAHA MONTAJ" fazındaki her iş, başlangıç haftası gelince saha sorumlusuna görev olur (vade = bitiş haftası; İSG bitmeden açılmaz).
+- Saha raporunda iş seçilip **% bitti** yazılır → programın gerçekleşen %'si güncellenir (eski tarihli rapor ezmez, değişiklik kaydı tutulur); %100 → görev kapanır.
+- Tüm saha işleri %100 → **İmalat ve montaj** kapanır, **Test ve devreye alma** açılır; öncesinde ikisi elle kapatılamaz. Montaj vadesi = programın saha bitişi.
+- Program revizyonunda açık işlerin vadesi kayar (elle değiştirilen korunur); programdan çıkan işin görevi performansa sayılmadan kapanır.
+- Engel kalmayınca aşama kendiliğinden ilerler. Saha raporu test bitene kadar istenir.
+- Görevler ekranındaki **🧭 Sıradaki işin** kartı: sıradaki görev + saha raporu en geç günü. Hakediş tutarı elle girilir.
+
 ### Eksik kayıt uyarıları (engellemez, görev açmaz)
 - Proje penceresindeki sarı kutu: onaysız ya da 15 günden eski iş programı, boş gerçekleşen %, geçmiş proje bitişi, gönderilmemiş hakediş, 3 iş günü boyunca saha raporu girilmemesi (17.12.2026'dan itibaren; saha sorumlusuna bildirim de gider).
 - Aylık hakediş ve montaj görevi kapatılırken ve **Projeyi kapat** denince eksikler sorulur; eksikle kapatılan projede liste kayıtta kalır.

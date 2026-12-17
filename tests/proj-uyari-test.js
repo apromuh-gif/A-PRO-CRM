@@ -22,7 +22,8 @@ function mk({opp={}, reports=[], tasks=[], now='2027-01-13', confirmAns=true}={}
     normTask:t=>t, taskIsClosed:t=>t.status==='onaylandi',
     showNotification:(...a)=>log.notes.push(a), confirm:m=>{ log.confirms.push(m); return confirmAns; },
     ensureSiteLead:async x=>x.execSiteLead, _custName:()=>'', hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>v, _hkCur:()=>ctx.state.opportunities[0],
-    autoCreateTask:async t=>{ log.created.push(t); } };
+    autoCreateTask:async t=>{ log.created.push(t); },
+    planTask:(x,k)=>(ctx.state.tasks||[]).find(t=>t.dedupeKey==='p2_'+x.id+'_'+k)||null, planWaived:()=>false, ipSahaRows:()=>[] };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   return {ctx, log, o:()=>ctx.state.opportunities[0]};
 }
@@ -45,8 +46,8 @@ const plan=rows=>({start:'2027-01-04', end:'2027-02-28', rows});
   r=mk({opp:{planIB:''}}); assert.strictEqual(r.ctx.projRaporEksik(r.o()).length,0);
   r=mk({opp:{planV:1, planIB:'', execStage:'satinalma'}}); assert.strictEqual(r.ctx.projRaporEksik(r.o()).length,0);
   r=mk({opp:{planV:1, planIB:''}}); assert(r.ctx.projRaporEksik(r.o()).length>0);
-  // Kapanış aşamasına geçtikten sonraki günler istenmez
-  r=mk({opp:{execStage:'hakedis', execStageHistory:[{stage:'hakedis', at:'2027-01-07'}]}});
+  // Eski planda Kapanış aşamasına geçtikten sonraki günler istenmez (yeni planda test bitene kadar: proj-sirali-test)
+  r=mk({opp:{planV:1, execStage:'hakedis', execStageHistory:[{stage:'hakedis', at:'2027-01-07'}]}});
   assert.deepStrictEqual(arr(r.ctx.projRaporEksik(r.o())), ['2027-01-06']);
   // Servis/bakım ve kapanmış projede uyarı yok
   r=mk({opp:{salesType:'servis'}}); assert.strictEqual(r.ctx.projUyarilar(r.o()).length,0);

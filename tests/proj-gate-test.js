@@ -7,6 +7,7 @@ const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; 
 const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
+  between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
   between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
@@ -99,7 +100,7 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     assert(moved.status==='onaylandi' && moved.planMoved); assert.strictEqual(L().find(t=>t.id==='hk').status,'yapilacak');
     assert(neu.assignedTo==='Emrah' && neu.lockStage==='montaj' && neu.checklist.some(x=>x.t.startsWith('Eski görev:')));
     assert.deepStrictEqual(Array.from(L().filter(t=>t.planKey), t=>t.planKey), ['sevkiyat']);
-    assert.strictEqual(o().planV,2); assert.strictEqual(o().execStage,'satinalma');
+    assert.strictEqual(o().planV,2); assert.strictEqual(o().execStage,'saha','engel kalmayınca aşama kendiliğinden ilerler');
     assert.deepStrictEqual(Array.from(c.projBlockers(o(),'saha')),[]); assert.strictEqual(c.projBlockers(o(),'montaj').length,1);
     assert.strictEqual(await c.planGecApply('p',d), false, 'ikinci kez uygulanmaz'); }
   // Eski mobilizasyon görevi İSG'ye taşınır; üstten sorumlu değişimi satıra yansır; bitmiş-onaysız iş performansta kalır

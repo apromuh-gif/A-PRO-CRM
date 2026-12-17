@@ -2347,6 +2347,7 @@ function h(tag, attrs={}, ...children) {
     if(k==='style'&&typeof v==='object') Object.assign(el.style, v);
     else if(k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
     else if(k==='className') el.className=v;
+    else if(k==='checked'||k==='disabled'||k==='selected') el[k]=!!v;   // özellik olarak: checked:false işaretli görünmesin
     else el.setAttribute(k,v);
   }
   for(const c of children.flat()) {
@@ -8546,6 +8547,7 @@ async function frSave(fr){
   if(missing.length){showToast('Eksik: '+missing.join(', '),'#d97706');return;}
   fr.status='tamam'; fr.completedAt=today();
   await _frPersist(fr,'Saha raporu kaydedildi');
+  try{ await projRaporIlerleme(fr); }catch(e){ showToast('⚠ İş programı ilerlemesi güncellenemedi: '+((e&&e.message)||e),'#d97706'); }
 }
 async function frSaveDraft(fr){
   fr.status='taslak';
@@ -8759,8 +8761,9 @@ function buildFieldReportModal(fr){
     _openTasks.length?h('div',{style:{marginBottom:'12px',marginTop:'-6px'}},
       _clSelect([{v:'',l:'+ Projenin açık görevlerinden iş kalemi ekle…'}].concat(_openTasks.map(function(t){return {v:t.id,l:t.title};})),'',function(v){
         if(!v) return; var t=_openTasks.find(function(x){return x.id===v;}); if(!t) return;
-        fr.workItems.push({desc:t.title,quantity:'',unit:'',pct:'',note:'',taskId:t.id}); rerender();
-      })):h('span'));
+        fr.workItems.push({desc:t.title,quantity:'',unit:'',pct:'',note:'',taskId:t.id,ipRowId:t.ipRowId||''}); rerender();
+      }),
+      _openTasks.some(function(t){return t.ipRowId;})?h('div',{style:{fontSize:'11.5px',color:'#047857',marginTop:'4px'}},'🔧 İş programı işlerinde "% bitti" = işin toplamda yüzde kaçının bittiği. Rapor tamamlanınca programa yazılır; %100 olunca görev kapanır.'):h('span')):h('span'));
   var matSec=arrSection('KULLANILAN MALZEME',fr.materialsUsed,'Malzeme',[
     {k:'name',p:'Malzeme adı',flex:'2 1 200px'},{k:'quantity',p:'Miktar',flex:'0 0 70px'},{k:'unit',p:'Birim',flex:'0 0 70px'}
   ]);
@@ -11993,7 +11996,7 @@ function planDates(o, it){
   let open, due;
   if(it.open==='kazanim'){ open=k; due=bizAdd(k,it.days); }
   else if(it.open==='ib'){ if(!o.planIB) return null; open=bizAdd(o.planIB,it.openOff); due=bizAdd(o.planIB,it.dueOff); }
-  else if(it.open==='mb'){ if(!mb) return null; open=mb; due=bizAdd(mb,it.days); }
+  else if(it.open==='mb'){ if(!mb) return null; open=mb; due=(it.k==='montaj' && ipMontajEnd(o)) || bizAdd(mb,it.days); }
   else {
     const prev=planTask(o,it.after);
     if(!(prev ? taskIsClosed(prev) : planWaived(o,it.after))) return null;
@@ -12031,7 +12034,10 @@ async function _planCreate(o, it, due, owner, planDue, checklist){
 function planSync(){
   if(!state.currentUser) return Promise.resolve();
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
-    for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)) await _planSyncProject(o.id);
+    for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)){
+      try{ await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
+      catch(e){ console.warn('planSync '+o.id, e); }   // bir projedeki hata diğerlerini durdurmasın
+    }
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
@@ -12046,6 +12052,14 @@ function _planPastStartOk(ib){
 }
 // İSG, kontrol maddeleri ve iş başı tarihi tamamlanmadan plan görevi kapatılamaz.
 function _planTaskGate(t){
+  if(t.ipRowId){
+    const o=(state.opportunities||[]).find(x=>x.id===t.linkId), x=o && ipSahaRows(o).find(r=>r.row.id===t.ipRowId);
+    if(x && x.pct<100) return 'Bu iş iş programında %'+x.pct+'. Saha raporunda bu işi seçip "% bitti" girin; %100 olunca görev kendiliğinden kapanır.';
+  }
+  if(t.planKey==='montaj' || t.planKey==='test'){
+    const o=(state.opportunities||[]).find(x=>x.id===t.linkId), k=o ? ipSahaKalan(o) : [];
+    if(k.length) return 'İş programında '+k.length+' saha işi %100 değil ('+k.slice(0,3).map(x=>x.row.name+' %'+x.pct).join(', ')+(k.length>3?' …':'')+'). Önce saha raporlarıyla ilerlemeyi girin.';
+  }
   if(ISG_ONCE.includes(t.planKey)){
     const o=(state.opportunities||[]).find(x=>x.id===t.linkId);
     if(o && planIsgPending(o)) return 'İSG ve saha mobilizasyonu tamamlanmadan bu görev kapatılamaz.';
@@ -12277,18 +12291,26 @@ const PROJ_RAPOR_ARALIK = 3;   // saha raporu en geç 3 iş gününde bir
 function _projKapsamda(o){ return !!o && ipApplies(o); }
 function _projOpp(t){ return (t && t.linkType==='opportunity') ? (state.opportunities||[]).find(x=>x.id===t.linkId) || null : null; }
 function _projRaporlar(o){ return (state.fieldReports||[]).filter(r=>r.projectId===o.id && r.status==='tamam'); }
+// Saha raporunun istendiği dönem {from, end} (end hariç) ya da null.
+// Yeni planda iş başından TEST VE DEVREYE ALMA bitene kadar (aşama etiketine bakılmaz); eski planda montaj aşamasında.
+function _projRaporPencere(o){
+  if(!_projKapsamda(o)) return null;
+  const ib = o.planIB || (o.planV!==2 && o.execStage==='montaj' ? String(o.execStartedAt||'').slice(0,10) : '');
+  if(!ib) return null;
+  const from = ib>PROJ_UYARI_BASLANGIC ? ib : PROJ_UYARI_BASLANGIC;
+  let end = today();
+  const _stageEnd=()=>{ const h=(o.execStageHistory||[]).filter(x=>x.stage==='hakedis').pop(); return h ? String(h.at).slice(0,10) : from; };
+  if(o.planV===2){
+    const tt=planTask(o,'test');
+    if(tt && taskIsClosed(tt)) end=String(tt.completedAt||tt.approvedAt||today()).slice(0,10);
+    else if(!tt && planWaived(o,'test') && o.execStage==='hakedis') end=_stageEnd();
+  } else if(o.execStage==='hakedis') end=_stageEnd();
+  return { from, end };
+}
 // Saha raporu (ya da "çalışma yok" kaydı) PROJ_RAPOR_ARALIK iş gününde en az bir kez girilir. Dönen tarihler: rapor gelmeden dolan 3. iş günleri.
 function projRaporEksik(o){
-  if(!_projKapsamda(o)) return [];
-  // Yeni planda iş başı tarihi esastır; iş başı alanı olmayan eski projelerde yalnız montaj aşamasında istenir.
-  const ib = o.planIB || (o.planV!==2 && o.execStage==='montaj' ? String(o.execStartedAt||'').slice(0,10) : '');
-  if(!ib) return [];
-  let d = ib>PROJ_UYARI_BASLANGIC ? ib : PROJ_UYARI_BASLANGIC;
-  let end = today();
-  if(o.execStage==='hakedis'){   // kapanış aşamasında saha işi bitmiştir
-    const h=(o.execStageHistory||[]).filter(x=>x.stage==='hakedis').pop();
-    end = h ? String(h.at).slice(0,10) : d;
-  }
+  const w=_projRaporPencere(o); if(!w) return [];
+  let d=w.from; const end=w.end;
   const var_ = new Set(_projRaporlar(o).map(r=>String(r.reportDate||'').slice(0,10)));
   const out=[]; let bos=0;
   for(let i=0; d<end && i<750; i++, d=_addDays(d,1)){
@@ -12353,7 +12375,7 @@ function projGorevUyarilari(t){
     const r=_projRaporMetni(o); if(r) out.push(r);
     out.push(...projProgramUyari(o));
   }
-  if(t.planKey==='montaj') out.push(...projMontajUyari(o));
+  if(t.planKey==='montaj' && !ipSahaRows(o).length) out.push(...projMontajUyari(o));
   return out;
 }
 function projUyariOnay(t){
@@ -12387,7 +12409,7 @@ async function projKesinHakedisGorevi(o, gun){
   const cn=_custName(o.customerId);
   const _lead=await ensureSiteLead(o);
   const _hs=hkSummary(_hkCur(o.id)||o);
-  await autoCreateTask({ dedupeKey:'hakedis_kapanis_'+o.id, title:'\u{1F4D1} Hakediş dosyası (kapanış) — '+(o.title||'')+(cn?' — '+cn:''), desc:'Kapanış (kesin) hakedişi. Bugüne kadar '+_hs.count+' aylık hakediş kaydı · toplam '+tl(_hs.total)+' · tahsil edilen '+tl(_hs.paid)+' · bekleyen '+tl(_hs.pending)+'. Projeler → Hakedişler bölümünden kümülatif tutarı kontrol edin.', dept:'saha', assignedTo:_lead||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'', execStage:'hakedis', dueOffset:gun||7, priority:'yuksek', extra:{ lockStage:'yok' } });
+  await autoCreateTask({ id:'hakedis_kapanis_'+o.id, dedupeKey:'hakedis_kapanis_'+o.id, title:'\u{1F4D1} Hakediş dosyası (kapanış) — '+(o.title||'')+(cn?' — '+cn:''), desc:'Kapanış (kesin) hakedişi. Bugüne kadar '+_hs.count+' aylık hakediş kaydı · toplam '+tl(_hs.total)+' · tahsil edilen '+tl(_hs.paid)+' · bekleyen '+tl(_hs.pending)+'. Projeler → Hakedişler bölümünden kümülatif tutarı kontrol edin.', dept:'saha', assignedTo:_lead||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'', execStage:'hakedis', dueOffset:gun||7, priority:'yuksek', extra:{ lockStage:'yok' } });
 }
 function projUyariKutusu(o){
   const closed=!!o.execClosedAt, list=closed ? (o.closeWarnings||[]) : projUyarilar(o);
@@ -12396,6 +12418,136 @@ function projUyariKutusu(o){
     h('b',{}, closed ? ('Proje şu eksiklerle kapatıldı'+(o.closedBy?' ('+o.closedBy+')':'')+':') : '⚠️ Eksik kayıtlar:'), '\n• '+list.join('\n• '));
 }
 // ================= /PROJE UYARILARI =================
+// ================= SIRALI İCRA (iş programı → saha görevleri → saha raporu → montaj → test → kabul) =================
+// 17.12.2026 kararı: sahada işler programdaki sırayla görev olarak gelir; ilerleme saha raporundan programa yazılır; aşama görevler bitince ilerler.
+const IP_SAHA_FAZ = 'C';   // İş programında "SAHA MONTAJ" fazı
+function ipRowTaskId(o, rowId){ return 'ipr_'+o.id+'_'+rowId; }
+// Programın saha işleri: { row, start, end, pct } (adı ve boyalı haftası olanlar).
+function ipSahaRows(o){
+  if(!o || !o.isProgramiPlan) return [];
+  const plan=ipNormPlan(o), weeks=ipWeeks(plan);
+  return plan.rows.filter(r=>r.id && r.phase===IP_SAHA_FAZ && String(r.name||'').trim()).map(r=>{
+    const w=ipRowWeeks(plan,weeks,r); if(!w.length) return null;
+    return { row:r, start:_ymd(weeks[w[0]].a), end:_ymd(weeks[w[w.length-1]].b), pct:Number(r.pct)||0 };
+  }).filter(Boolean);
+}
+function ipSahaKalan(o){ return ipSahaRows(o).filter(x=>x.pct<100); }
+function ipMontajEnd(o){ const rs=ipSahaRows(o); return rs.length ? rs.map(x=>x.end).sort().pop() : ''; }
+// Satır görevlerini açar / vadelerini programla eşler / programdan çıkanları kapatır; saha işleri bitince montajı kapatır.
+async function ipRowSync(oppId){
+  const o=(state.opportunities||[]).find(x=>x.id===oppId);
+  if(!(o && o.planV===2 && projIsActive(o) && ipApplies(o) && ipHasApproved(o))) return;
+  const rows=ipSahaRows(o), now=today(), who='sistem';
+  const tasks=()=>(state.tasks||[]).map(normTask);
+  const trash=((state.trash&&state.trash.tasks)||[]);
+  for(const x of rows){
+    const id=ipRowTaskId(o,x.row.id), t=tasks().find(k=>k.dedupeKey===id);
+    if(!t){
+      if(x.pct>=100 || x.start>now || planIsgPending(o) || trash.some(k=>k.dedupeKey===id)) continue;
+      const floor=bizAdd(now,2);
+      await autoCreateTask({ id:id, dedupeKey:id, title:'\u{1F527} '+String(x.row.name).trim()+' — '+(o.title||'Proje'),
+        desc:'İş programındaki saha işi ('+_toTR(x.start)+' – '+_toTR(x.end)+'). İlerlemeyi saha raporunda "Projenin açık görevlerinden iş kalemi ekle" ile bu işi seçip "% bitti" yazarak girin; %100 olunca görev kendiliğinden kapanır.',
+        dept:'saha', assignedTo:planOwner(o,'saha')||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje',
+        execStage:'montaj', dueDate: x.end<floor ? floor : x.end, priority:'orta',
+        extra:{ ipRowId:x.row.id, lockStage:'hakedis', needsApproval:false, planDue:x.end } });
+      continue;
+    }
+    if(taskIsClosed(t)) continue;
+    if(x.pct>=100){
+      await personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:x.row.pctAt||now, ...stamp() }));
+    } else if(t.planDue!==x.end && String(t.dueDate||'').slice(0,10)===String(t.planDue||'')){
+      await personelSaveDoc('tasks', Object.assign({}, t, { dueDate:x.end, planDue:x.end, comments:(t.comments||[]).concat([{ by:who, text:'📆 İş programı revizyonu: vade '+_toTR(t.dueDate)+' → '+_toTR(x.end), at:now }]), ...stamp() }));
+    }
+  }
+  const live=new Set(rows.map(x=>x.row.id));
+  for(const t of tasks().filter(k=>k.ipRowId && k.linkId===o.id && !taskIsClosed(k) && !live.has(k.ipRowId)))
+    await personelSaveDoc('tasks', Object.assign({}, t, { status:'onaylandi', planMoved:true, completedAt:now, approvedAt:now, approvedBy:who,
+      comments:(t.comments||[]).concat([{ by:who, text:'İş programından çıkarıldı (performansa sayılmaz).', at:now }]), ...stamp() }));
+  // Montaj: vade programın saha bitişine bağlı; tüm saha işleri %100 olunca kendiliğinden kapanır (test bu turda açılır).
+  const m=planTask(o,'montaj');
+  if(m && !taskIsClosed(m) && rows.length){
+    if(!ipSahaKalan(o).length){
+      const at=rows.map(x=>x.row.pctAt||'').sort().pop()||now;
+      await personelSaveDoc('tasks', Object.assign({}, m, { status:'tamamlandi', needsApproval:false, completedAt:at, comments:(m.comments||[]).concat([{ by:who, text:'✓ İş programındaki tüm saha işleri %100 — montaj kendiliğinden kapandı.', at:now }]), ...stamp() }));
+    } else {
+      const end=ipMontajEnd(o);
+      if(end && end!==m.planDue && String(m.dueDate||'').slice(0,10)===String(m.planDue||'')){
+        const due=end<bizAdd(now,2) ? bizAdd(now,2) : end;
+        await personelSaveDoc('tasks', Object.assign({}, m, { dueDate:due, planDue:end, ...stamp() }));
+      }
+    }
+  }
+}
+// Tamamlanan saha raporundaki iş programı kalemlerinin "% bitti" değeri programın gerçekleşen %'sine yazılır.
+// Daha eski tarihli bir rapor, yeni tarihli raporun girdiği değeri ezmez. Her değişiklik ipPctLog'a kaydedilir.
+async function projRaporIlerleme(fr){
+  if(!fr || fr.status!=='tamam' || !fr.projectId) return;
+  const o=(state.opportunities||[]).find(x=>x.id===fr.projectId); if(!o || !o.isProgramiPlan) return;
+  const plan=JSON.parse(JSON.stringify(o.isProgramiPlan)), d=String(fr.reportDate||today()).slice(0,10);
+  const who=(state.currentUser&&state.currentUser.displayName)||'', log=[];
+  (fr.workItems||[]).forEach(w=>{
+    if(!w || !w.ipRowId) return;
+    const sv=String(w.pct==null?'':w.pct).replace('%','').replace(',','.').trim(); if(sv==='') return;
+    const n=Number(sv); if(!isFinite(n)) return;
+    const v=Math.max(0, Math.min(100, Math.round(n)));
+    const r=(plan.rows||[]).find(x=>x.id===w.ipRowId); if(!r) return;
+    if(r.pctAt && r.pctAt>d) return;
+    const from=Number(r.pct)||0;
+    r.pctAt=d;
+    if(from===v) return;
+    r.pct=v; log.push({ rowId:r.id, name:r.name, from:from, to:v, at:d, by:who, fr:fr.id });
+  });
+  if(!log.length) return;
+  await _oppPatch(o, { isProgramiPlan:plan, ipPctLog:(o.ipPctLog||[]).concat(log).slice(-300), ...stamp() });
+  await planSync();
+}
+// Yeni planda aşamayı engelleyen iş kalmayınca aşama kendiliğinden ilerler (yönetici düğmesi istisna için kalır).
+async function projAutoAdvance(oppId){
+  for(let i=0;i<PROJECT_STAGES.length;i++){
+    const o=(state.opportunities||[]).find(x=>x.id===oppId);
+    if(!(o && o.planV===2 && projIsActive(o))) return;
+    const idx=_projStageIndex(projStage(o)); if(idx>=PROJECT_STAGES.length-1) return;
+    if(!hkDay(o) && idx>=1) return;
+    const next=PROJECT_STAGES[idx+1];
+    if(projBlockers(o,next).length) return;
+    await _oppPatch(o, { execStage:next, execStageHistory:[...(o.execStageHistory||[]), { stage:next, at:today(), by:'sistem', auto:true }], ...stamp() });
+    showNotification('proj_asama_'+o.id+'_'+next, '➡️ '+(o.title||'Proje')+': '+PROJECT_STAGE_META[next].l+' aşamasına geçti', 'Önceki aşamanın görevleri tamamlandı.', 'info', o.execSiteLead||'admin');
+    if(next==='hakedis' && ipApplies(o)) await projKesinHakedisGorevi(o, 30);   // geçici kabul sürerken hemen gecikmiş sayılmasın
+  }
+}
+// Saha sorumlusu için: son rapor ve en geç hangi gün yeni rapor girilmeli (3. boş iş günü).
+function projRaporDurum(o){
+  const w=_projRaporPencere(o); if(!w || w.end<today()) return null;
+  const son=_projRaporlar(o).map(r=>String(r.reportDate||'').slice(0,10)).sort().pop()||'';
+  let d=(son && son>=w.from) ? _addDays(son,1) : w.from, n=0;
+  for(let i=0;i<60;i++){ if(_isWorkDay(_toDate(d)) && ++n===PROJ_RAPOR_ARALIK) break; d=_addDays(d,1); }
+  return { son:son, engec:d, gecikti:d<today() };
+}
+// Görevler ekranının başında: her aktif projede kişinin sıradaki işi + saha sorumlusuysa rapor durumu.
+function projSiradakiKart(myName){
+  if(!myName) return h('span');
+  const now=today(), mine=(state.tasks||[]).map(normTask).filter(t=>!taskIsClosed(t) && t.linkType==='opportunity' && _sameName(t.assignedTo,myName));
+  const due=t=>String(t.dueDate||'9999').slice(0,10);
+  const items=(state.opportunities||[]).filter(o=>projIsActive(o) && o.planV===2).map(o=>{
+    // Kilidi açılmamış iş (saha işleri bitmeden montaj/test) sıranın sonuna: önce yapılabilecek iş gösterilir.
+    const bekler=t=>(t.planKey==='montaj'||t.planKey==='test') && ipSahaKalan(o).length>0;
+    const ts=mine.filter(t=>t.linkId===o.id).sort((a,b)=>(bekler(a)-bekler(b)) || due(a).localeCompare(due(b)));
+    const rep=_sameName(o.execSiteLead,myName) ? projRaporDurum(o) : null;
+    return (ts.length||rep) ? { o, t:ts[0], more:ts.length-1, rep } : null;
+  }).filter(Boolean);
+  if(!items.length) return h('span');
+  const openP=(o)=>setState({modal:{type:'proje', oppId:o.id}});
+  const line=(txt, color, act)=>h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap',fontSize:'13px',color:color||'#0f1f35',marginTop:'4px'}}, h('span',{style:{flex:'1',minWidth:'200px'}},txt), act||h('span'));
+  return h('div',{style:{background:'linear-gradient(135deg,#ecfdf5,#f0f9ff)',border:'1px solid #a7f3d0',borderRadius:'12px',padding:'12px 14px',marginBottom:'14px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'14px',color:'#065f46',marginBottom:'4px'}},'🧭 Sıradaki işin'),
+    ...items.map(({o,t,more,rep})=>h('div',{style:{borderTop:'1px solid #d1fae5',paddingTop:'6px',marginTop:'6px'}},
+      h('div',{style:{fontWeight:'700',fontSize:'13px',color:'#047857'}},(o.title||'Proje')+' · '+PROJECT_STAGE_META[projStage(o)].l),
+      t ? line('▶ '+t.title+(t.dueDate?(' · vade '+_toTR(due(t))):'')+(more>0?(' (+'+more+' iş daha)'):''), due(t)<now?'#b91c1c':'#0f1f35',
+            btn('Projeyi aç',()=>openP(o),'#047857','#fff','5px 11px',{fontSize:'12px'})) : h('span'),
+      rep ? line('📋 Saha raporu: '+(rep.son?('son '+_toTR(rep.son)):'henüz yok')+' · en geç '+_toTR(rep.engec)+(rep.gecikti?' — GECİKTİ':''), rep.gecikti?'#b91c1c':'#0f1f35',
+            btn('+ Saha raporu',()=>openFieldReport({ projectId:o.id, linkType:'project', linkId:o.id, customerId:o.customerId||'' }),'#1e3a5f','#fff','5px 11px',{fontSize:'12px'})) : h('span'))));
+}
+// ================= /SIRALI İCRA =================
 // ================= FAZ 3a: ARIZA SERVİS İCRA =================
 const SERVICE_STAGES = ['talep','planlama','mudahale','kapanis'];
 const SERVICE_STAGE_META = {
@@ -14000,7 +14152,7 @@ function renderPersonelGorevler(period, isAdmin, cu){
     ? h('div',{}, ...(filtered.length? filtered.map(t=>taskCard(t,isAdmin,myName)) : [emptyMsg]))
     : renderTaskGrouped(filtered, isAdmin, myName);
 
-  return h('div',{}, (tasksForFY(activeFiscalYear()).length ? h('span') : fyEmptyBanner('tasks','görev')), renderTaskDigest(isAdmin, myName), addBtn, addPanel, ctxBar, mgrBar, projBar, filterBar, oldBar, body);
+  return h('div',{}, (tasksForFY(activeFiscalYear()).length ? h('span') : fyEmptyBanner('tasks','görev')), projSiradakiKart(myName), renderTaskDigest(isAdmin, myName), addBtn, addPanel, ctxBar, mgrBar, projBar, filterBar, oldBar, body);
 }
 
 function renderTaskDigest(isAdmin, myName){
@@ -14308,8 +14460,9 @@ function ipTaskKey(oppId, n){ return 'is_programi_'+oppId+'_'+n; }
 function ipRevSt(r){ return (r&&r.st) || 'onay'; }
 function ipLastRev(o){ const l=ipList(o); return l.length ? l[l.length-1] : null; }
 // Programın içeriği (onaylanan ile ekrandaki/yazdırılan aynı mı?). Hazırlayan adı gibi alanlar içerik sayılmaz.
-function ipPlanKey(p){ if(!p) return ''; return JSON.stringify([p.start,p.end,(p.rows||[]).filter(function(r){ return String(r.name||'').trim(); }).map(function(r){ return [r.phase,String(r.name).trim(),(r.sel||[]).slice(),Number(r.pct)||0,!!r.ms]; }),p.workHol||{},p.extraHol||[]]); }
-function ipApprovalOf(o, plan){ const k=ipPlanKey(plan); return ipList(o).slice().reverse().find(function(r){ return r.st==='onayli' && r.plan && ipPlanKey(r.plan)===k; }) || null; }
+function ipPlanKey(p, noPct){ if(!p) return ''; return JSON.stringify([p.start,p.end,(p.rows||[]).filter(function(r){ return String(r.name||'').trim(); }).map(function(r){ return [r.phase,String(r.name).trim(),(r.sel||[]).slice(),noPct?0:(Number(r.pct)||0),!!r.ms]; }),p.workHol||{},p.extraHol||[]]); }
+// Onay planı (tarih, iş, hafta) kapsar; gerçekleşen % saha raporundan değiştiği için onayı düşürmez.
+function ipApprovalOf(o, plan){ const k=ipPlanKey(plan,true); return ipList(o).slice().reverse().find(function(r){ return r.st==='onayli' && r.plan && ipPlanKey(r.plan,true)===k; }) || null; }
 function ipHasApproved(o){ return ipList(o).some(function(r){ return r.st==='onayli'; }); }
 async function _ipSetRev(o, no, patch){
   const list=ipList(o).map(function(r){ return r.no===no ? Object.assign({}, r, patch) : r; });
@@ -14361,7 +14514,7 @@ function ipApprovalBar(o, plan){
   const txt=function(t){ return h('span',{style:{flex:'1',minWidth:'200px'}},t); };
   if(!r) return box('#f1f5f9','#cbd5e1','#475569',[txt('Program henüz onaya gönderilmedi. Hazır olunca "📌 Onaya gönder" deyin.')]);
   const dirty=!!plan && ipPlanKey(plan)!==ipPlanKey(ipNormPlan(o));
-  const st=ipRevSt(r), changed=st==='onayli' && plan && r.plan && ipPlanKey(plan)!==ipPlanKey(r.plan);
+  const st=ipRevSt(r), changed=st==='onayli' && plan && r.plan && ipPlanKey(plan,true)!==ipPlanKey(r.plan,true);
   const again=changed ? ' Ekrandaki program bu kayıttan farklı; son halini yeniden onaya gönderin.' : '';
   if(st==='onayli') return box(changed?'#fff7ed':'#f0fdf4', changed?'#fed7aa':'#bbf7d0', changed?'#9a3412':'#166534', [txt((changed?'⚠️ ':'✓ ')+ipLabel(r.no)+' onaylandı — '+(r.approvedBy||'')+' · '+_toTR(r.approvedAt)+'.'+again)]);
   if(st==='iade') return box('#fef2f2','#fecaca','#b91c1c',[txt('↩ '+ipLabel(r.no)+' düzeltmeye gönderildi: '+(r.returnNote||''))]);
