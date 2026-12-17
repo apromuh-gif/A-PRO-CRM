@@ -677,6 +677,12 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 - **Hakediş** aşamalardan bağımsızdır; yeni projelerde iş başından sonra her ay açılır.
 
+### Proje sorumluları
+- Yönetici icrayı başlatınca görevler açılmadan **Proje sorumluları** penceresi açılır: saha sorumlusu, yönetici, proje, satın alma, idari, depo + isteğe bağlı iş başı/montaj tarihi ve hakediş günü. Vazgeç → icra başlamaz.
+- Sonradan **👥 Sorumlular** ile değişiklik: o rolün açık görevleri sorusuz yeni kişiye geçer ("sorumlu değişikliği", performansa sayılmaz).
+- Yönetici dışında başlatılırsa önerilen kişilerle başlar; yöneticiye bildirim gider, onaylanmadan İş başlangıcı kapanmaz.
+- Satın alma / Stok-Sevkiyat / Fatura için Kullanıcılar ekranında ek departman işaretleyin.
+
 ### Sıralı icra (yeni plan)
 - İş programı onaylıysa "SAHA MONTAJ" fazındaki her iş, başlangıç haftası gelince saha sorumlusuna görev olur (vade = bitiş haftası; İSG bitmeden açılmaz).
 - Saha raporunda iş seçilip **% bitti** yazılır → programın gerçekleşen %'si güncellenir (eski tarihli rapor ezmez, değişiklik kaydı tutulur); %100 → görev kapanır.

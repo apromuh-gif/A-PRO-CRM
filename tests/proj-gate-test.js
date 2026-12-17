@@ -8,7 +8,8 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
-  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('// ================= PROJE SORUMLULARI','// ================= /PROJE SORUMLULARI'),
+  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
@@ -71,7 +72,8 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   // Kontrol maddeleri ve iş başı tarihi olmadan kapatılamaz
   assert(r.ctx._planTaskGate(byKey('tasarim')).includes('5 kontrol'));
   const bas=Object.assign({}, byKey('baslangic'), {checklist:[]});
-  assert(r.ctx._planTaskGate(bas).includes('iş başı'));
+  assert(r.ctx._planTaskGate(bas).includes('sorumluları'),'önce sorumlu onayı');
+  await r.ctx._oppPatch(r.o(),{planOwnersOk:true}); assert(r.ctx._planTaskGate(bas).includes('iş başı'));
   // İş başı girilince: İSG açılış penceresi (İB−10) gelmeden açılmaz, gelince açılır
   await r.ctx._oppPatch(r.o(),{planNA:{}, planIB:'2027-03-01', planMB:'2027-03-15'}); await r.ctx.planSync(); assert(!byKey('isg'));
   r.ctx.today=()=>'2027-02-15'; await r.ctx.planSync();
@@ -166,5 +168,36 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     ({r,d}=gec(true)); assert.strictEqual(await r.ctx.planGecApply('p',d), true);
     r=mk({now:'2026-12-14', admin:true, confirmAns:false, opp:{planV:2}}); assert.strictEqual(await r.ctx.planSave('p',{ib:'2026-01-15', mb:'', owners:{}}), false); assert(!r.o().planIB);
     assert.strictEqual(await r.ctx.planSave('p',{ib:'2027-01-15', mb:'', owners:{}}), true,'ileri tarih onay istemez'); }
+  // PROJE SORUMLULARI: yönetici icrayı başlatınca önce sorumlu penceresi açılır; görevler seçilen kişilere açılır
+  { const fresh={execActive:false, execStartedAt:'', execStage:'', execSiteLead:''};
+    let r=mk({admin:true, opp:fresh});
+    assert.strictEqual(await r.ctx.projStart(r.o()), 'pencere'); assert(!r.o().execActive); assert.strictEqual(r.ctx.state.tasks.length,0);
+    assert.strictEqual(r.ctx.state.modal.type,'projSorumlu'); const d=r.ctx.state._sorDraft;
+    assert.strictEqual(d.saha,'kisi-saha'); assert.strictEqual(d.owners.satinalma,'kisi-satinalma'); assert.strictEqual(d.owners.yonetici,'Erkan');
+    assert.strictEqual(await r.ctx.projStart(r.o(), {saha:'Ayşe', owners:{satinalma:'Ali', proje:'Pelin'}, ib:'2027-01-11', mb:'', hk:'5'}), 'basladi');
+    const o=r.o(), byKey=k=>r.ctx.state.tasks.find(t=>t.planKey===k);
+    assert.strictEqual(o.planV,2); assert.strictEqual(o.execSiteLead,'Ayşe'); assert.strictEqual(o.planOwnersOk,true); assert.strictEqual(o.hakedisGunu,5);
+    assert.strictEqual(o.planIB,'2027-01-11'); assert.strictEqual(o.planMB,'2027-01-18');
+    assert.strictEqual(byKey('satinalma').assignedTo,'Ali'); assert.strictEqual(byKey('tasarim').assignedTo,'Pelin'); assert.strictEqual(byKey('sahaplan').assignedTo,'Ayşe');
+    // Yönetici dışında başlatılırsa önerilerle başlar; sorumlular onaylanmadan İş başlangıcı kapanmaz
+    r=mk({admin:false, opp:fresh}); assert.strictEqual(await r.ctx.projStart(r.o()), 'basladi');
+    assert.strictEqual(r.o().planOwnersOk,false); assert(r.ctx._planTaskGate({planKey:'baslangic', linkId:'p', checklist:[]}).includes('sorumluları'));
+    // Sorumlu değişikliği: o rolün açık görevleri sorusuz yeni kişiye geçer; kapalı ve elle başkasına devredilmiş görevler kalır
+    r=mk({admin:true, opp:{planV:2, execSiteLead:'Servet', planOwners:{satinalma:'Ali', depo:'Emrah'}, planOwnersOk:false}, tasks:[
+      task('Saha planı',{id:'s1', planKey:'sahaplan', assignedTo:'Servet', autoGenerated:true}),
+      task('Kazı',{id:'s2', ipRowId:'x', dedupeKey:'ipr_p_x', assignedTo:'Servet', autoGenerated:true}),
+      task('Hakediş',{id:'s3', dedupeKey:'hakedis_p_2027_01', department:'saha', assignedTo:'Servet', autoGenerated:true}),
+      task('Saha teslimi',{id:'s4', planKey:'teslim', assignedTo:'Servet', autoGenerated:true, status:'onaylandi'}),
+      task('İmalat',{id:'s5', planKey:'montaj', assignedTo:'Üçüncü', autoGenerated:true}),
+      task('Malzeme',{id:'b1', planKey:'satinalma', assignedTo:'Ali', autoGenerated:true}),
+      task('Sevkiyat 2',{id:'d2', dedupeKey:'p2_p_sevkiyat2', assignedTo:'Emrah', autoGenerated:true}) ]});
+    const moved=[]; r.ctx.taskReassign=async(t,to,reason,note)=>{ moved.push([t.id,to,reason]); r.ctx.state.tasks=r.ctx.state.tasks.map(x=>x.id===t.id?Object.assign({},x,{assignedTo:to}):x); };
+    await r.ctx.projSetOwners('p',{saha:'Mehmet', owners:{satinalma:'Veli', depo:'Emrah'}});
+    assert.deepStrictEqual(moved.map(x=>x.slice(0,2)).sort(), [['b1','Veli'],['s1','Mehmet'],['s2','Mehmet'],['s3','Mehmet']]);
+    assert(moved.every(x=>x[2]==='diger'), 'performansa sayılmaz');
+    assert.strictEqual(r.o().execSiteLead,'Mehmet'); assert.strictEqual(r.o().planOwners.satinalma,'Veli'); assert.strictEqual(r.o().planOwnersOk,true);
+    // Saha sorumlusu seçimi soru sormaz
+    moved.length=0; r.log.prompts.length=0; let asked=0; r.ctx.confirm=()=>{ asked++; return true; };
+    await r.ctx.projSetSiteLead(r.o(),'Servet'); assert.strictEqual(asked,0); assert(moved.length>=3); }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });
