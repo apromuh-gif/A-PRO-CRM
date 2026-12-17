@@ -9,7 +9,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
   between('// ================= PROJE SORUMLULARI','// ================= /PROJE SORUMLULARI'),
-  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','ipZorunlu','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
   between('const TASK_STATUS_META','const TASK_KANBAN_COLUMNS'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 
@@ -259,6 +259,13 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     q=noIp([{no:0, st:'onayli', date:'2027-01-04'}]); assert(!q.ctx.projBlockers(q.o(),'montaj').some(x=>x.ip));
     q=noIp([], {opp:{planV:2, execStage:'satinalma', salesType:'servis', isProgramiRevs:[]}}); assert(!q.ctx.projBlockers(q.o(),'saha').some(x=>x.ip),'servis/bakımda iş programı yok');
     assert(q.ctx._gateLines([{title:'İş programı (yönetici onaylı)', ip:true}]).includes('hazırlanıp onaylanmalı'));
+  }
+
+  // Ürün-malzeme satışı iş programı şartından muaf
+  { const q=mk({opp:{planV:2, execStage:'satinalma', salesType:'urun', isProgramiRevs:[], planDone:{baslangic:true,tasarim:true,satinalma:true,sahaplan:true,isg:true}}, admin:true});
+    assert(!q.ctx.projBlockers(q.o(),'saha').some(x=>x.ip)); assert(!q.ctx.projBlockers(q.o(),'kapat').some(x=>x.ip));
+    assert.strictEqual(q.ctx.projProgramUyari(q.o()).length,0); assert(!q.ctx.projKapanisUyarilari(q.o()).some(x=>x.includes('İş programı')));
+    for(const st of ['sistem','anahtar','']){ const z=mk({opp:{planV:2, execStage:'satinalma', salesType:st, isProgramiRevs:[]}}); assert(z.ctx.projBlockers(z.o(),'saha').some(x=>x.ip),'zorunlu: '+st); }
   }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });

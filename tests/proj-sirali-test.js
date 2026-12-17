@@ -20,7 +20,7 @@ function mk({tasks=[], opp={}, now='2026-12-17', reports=[]}={}){
   const ctx={ console, window:{}, today:()=>now, IP_MAX_HAFTA:104, IP_OZELLIK_TARIHI:'2026-11-18',
     state:{tasks, opportunities:[o], fieldReports:reports, users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:'Servet'}, testMode:true, trash:{tasks:[]}},
     projStage:x=>x.execStage||'teknik', _projStageIndex:s=>Math.max(0,['teknik','satinalma','saha','montaj','hakedis'].indexOf(s)), projIsActive:x=>x.execActive===true&&!x.execClosedAt,
-    ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
+    ipZorunlu:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='urun', ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
     _custName:()=>'', _bizOffsetDay:n=>'is+'+n, _offsetDay:n=>'gun+'+n, deptParent:d=>d, defaultNeedsApproval:()=>true, leastBusyInDept:d=>'kisi-'+d, activeFiscalYear:()=>2026, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
     ensureSiteLead:async x=>x.execSiteLead, _hkCur:()=>ctx.state.opportunities[0], hkList:x=>x.hakedisler||[], hkPeriodLabel:x=>x, hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>String(v),
