@@ -88,7 +88,11 @@ const arr=x=>JSON.parse(JSON.stringify(x));
   assert(r.ctx.taskIsClosed(r.t('p2_p_montaj'))); assert(r.t('p2_p_test') && !r.ctx.taskIsClosed(r.t('p2_p_test')));
 
   // 6) Otomatik aşama: engel kalmayınca ilerler (kayıt + bildirim), Kapanış'a geçince kesin hakediş görevi açılır; engel varsa durur
-  r=mk({opp:{execStage:'satinalma', planDone:{baslangic:true,tasarim:true,satinalma:true,sahaplan:true,isg:true,sevkiyat:true,teslim:true,montaj:true,test:true}}});
+  const tumuYapildi={baslangic:true,tasarim:true,satinalma:true,sahaplan:true,isg:true,sevkiyat:true,teslim:true,montaj:true,test:true};
+  // Onaylı iş programı yoksa: plan görevleri "geçişte yapıldı" sayılsa da Saha Hazırlık'a geçilmez (17.12.2026)
+  r=mk({opp:{execStage:'satinalma', planDone:tumuYapildi}}); await r.ctx.planSync();
+  assert.strictEqual(r.o().execStage,'satinalma','onaylı program olmadan sahaya geçmez');
+  r=mk({opp:Object.assign(onayli([row('a',[0],100)]), {execStage:'satinalma', planDone:tumuYapildi})});
   await r.ctx.planSync();
   assert.strictEqual(r.o().execStage,'hakedis'); const H=r.o().execStageHistory;
   assert.deepStrictEqual(arr(H.map(x=>x.stage)),['saha','montaj','hakedis']); assert(H.every(x=>x.auto && x.by==='sistem'));

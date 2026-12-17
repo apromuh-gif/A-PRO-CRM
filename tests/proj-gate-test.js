@@ -15,7 +15,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
   const log={alerts:[], prompts:[], saved:[]};
-  const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04'}, opp);
+  const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, execStage:'satinalma', execSiteLead:'Servet', hakedisGunu:15, execStartedAt:'2027-01-04', isProgramiRevs:[{no:0, st:'onayli', date:'2027-01-04'}]}, opp);
   const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
     state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
     projStage:x=>x.execStage||'teknik', _diffDays:d=>Math.round((new Date(d)-new Date(ctx.today()))/864e5), _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_MAX_HAFTA:104, IP_PH_KEYS:['A'], genId0:0, IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
@@ -130,7 +130,7 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   // Yeni planda iş programı güncellemesi 15 günlük değil, aylık hakediş gününe bağlı
   r=mk({opp:{planV:2, hakedisGunu:28, isProgramiRevs:[{no:0,date:'2026-12-01'},{no:1,date:'2026-12-09'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2026-12-24');
   r=mk({opp:{planV:2, hakedisGunu:0, isProgramiRevs:[{no:0,date:'2027-01-05'}]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-20');
-  r=mk({opp:{planV:2}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-18');
+  r=mk({opp:{planV:2, isProgramiRevs:[]}}); assert.strictEqual(r.ctx.ipNextDue(r.o()),'2027-01-18');
   // İş programı yönetici onayı: saha sorumlusu onaylayamaz; iade gerekçeli; içerik değişince onay düşer; Saha planı onaysız kapanmaz
   { const plan={start:'2027-01-04', end:'2027-02-01', rows:[{phase:'A', name:'Kazı', sel:[0]}]};
     const mkIp=(admin)=>mk({admin, opp:{planV:2, isProgramiRevs:[{no:0, date:'2027-01-05', by:'Servet', plan}]}, tasks:[task('İş programı hazırla',{id:'ipt', dedupeKey:'is_programi_p_0', status:'tamamlandi', needsApproval:true})]});
@@ -245,6 +245,20 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     const tes=t2.find(i=>i.k==='teslim'); assert(tes.steps.some(s=>s.includes('İSG ve saha mobilizasyonu')),'İSG önce');
     const z=mk({opp:{planV:2, execStage:'saha'}, tasks:[]}); const tz=z.ctx.projGateItems(z.o(),'montaj').find(i=>i.k==='teslim');
     assert(tz.steps.some(s=>s.includes('İŞ BAŞI tarihi girilmeli')),'iş başı yoksa söylenir');
+  }
+
+  // ---- Onaylı iş programı aşama kapısı (17.12.2026) ----
+  { const noIp=(revs,x)=>mk(Object.assign({opp:{planV:2, execStage:'satinalma', planDone:{baslangic:true,tasarim:true,satinalma:true,sahaplan:true,isg:true}, isProgramiRevs:revs}, admin:true}, x||{}));
+    let q=noIp([]); let it=q.ctx.projGateItems(q.o(),'saha');
+    assert.strictEqual(it[0].title,'İş programı (yönetici onaylı)'); assert(it[0].hard && it[0].ipBtn); assert.strictEqual(it[0].durum,'Hazırlanmadı');
+    assert(it[0].steps[0].includes('📆 İş Programı') && it[0].steps[1].includes('📌 Onaya gönder'));
+    await q.ctx.projAdvance(q.o(),'gerekçe'); assert.strictEqual(q.o().execStage,'satinalma','yönetici gerekçesiyle de geçilmez');
+    q=noIp([{no:0, st:'onay', by:'Servet', date:'2027-01-04'}]); it=q.ctx.projGateItems(q.o(),'saha'); assert.strictEqual(it[0].durum,'Onay bekliyor'); assert(it[0].steps[1].includes('✓ Onayla'));
+    q=noIp([{no:0, st:'iade', returnNote:'haftalar eksik', date:'2027-01-04'}]); it=q.ctx.projGateItems(q.o(),'saha'); assert.strictEqual(it[0].durum,'Düzeltmede'); assert(it[0].steps[0].includes('haftalar eksik'));
+    assert(!q.ctx.projBlockers(q.o(),'satinalma').some(x=>x.ip),'teknik → satın alma geçişinde program aranmaz');
+    q=noIp([{no:0, st:'onayli', date:'2027-01-04'}]); assert(!q.ctx.projBlockers(q.o(),'montaj').some(x=>x.ip));
+    q=noIp([], {opp:{planV:2, execStage:'satinalma', salesType:'servis', isProgramiRevs:[]}}); assert(!q.ctx.projBlockers(q.o(),'saha').some(x=>x.ip),'servis/bakımda iş programı yok');
+    assert(q.ctx._gateLines([{title:'İş programı (yönetici onaylı)', ip:true}]).includes('hazırlanıp onaylanmalı'));
   }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });

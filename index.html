@@ -11716,6 +11716,9 @@ function projBlockers(o, target){
   const blocks=lock=>lock!=='yok' && LOCK_ORDER.indexOf(lock)<=ti;
   const open=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===o.id && !taskIsClosed(t) && !_retiredStageTask(t) && blocks(taskLockStage(t,o)));
   if(o.planV===2) PLAN_ITEMS.forEach(it=>{ if(blocks(it.lock) && !planTask(o,it.k) && !planWaived(o,it.k)) open.push({ title:it.t, missing:true, k:it.k }); });
+  // 17.12.2026: Saha Hazırlık ve sonrasına onaylı iş programı olmadan geçilemez. (Önceden şart yalnız "Saha planı" görevinin
+  // kapanışındaydı; görev kapsam dışı / geçişte yapıldı / silindi / kural öncesi kapandıysa program hiç hazırlanmadan ilerlenebiliyordu.)
+  if(ipApplies(o) && ti>=LOCK_ORDER.indexOf('saha') && !ipHasApproved(o)) open.unshift({ title:'İş programı (yönetici onaylı)', ip:true });
   return open;
 }
 // Kaldırılan eski otomatik görevler (sipariş formu, mobilizasyon, İSG/izin) önceden açılmış olsa bile kapıyı kilitlemez.
@@ -11726,7 +11729,7 @@ function _retiredStageTask(t){
   return t.execStage==='hakedis' && (/^fatura_hakedis_/.test(k) || /^chain_fatura_/.test(k));
 }
 function _gateLines(open){
-  return open.slice(0,6).map(t=>'• '+String(t.title||'').replace(/^[^\wÇĞİÖŞÜçğıöşü(]+/,'')+(t.assignedTo?' ('+t.assignedTo+')':'')+(t.missing?' — henüz açılmadı':t.status==='tamamlandi'?' — onay bekliyor':'')).join('\n')+(open.length>6?'\n… ve '+(open.length-6)+' görev daha':'');
+  return open.slice(0,6).map(t=>'• '+String(t.title||'').replace(/^[^\wÇĞİÖŞÜçğıöşü(]+/,'')+(t.assignedTo?' ('+t.assignedTo+')':'')+(t.ip?' — hazırlanıp onaylanmalı':t.missing?' — henüz açılmadı':t.status==='tamamlandi'?' — onay bekliyor':'')).join('\n')+(open.length>6?'\n… ve '+(open.length-6)+' görev daha':'');
 }
 function _gateBlock(kind, open){
   if(!open.length) return false;
@@ -11749,6 +11752,22 @@ function _gateVade(t){
 }
 function projGateSteps(o, t){
   const S=[];
+  if(t.ip){
+    const r=ipLastRev(o), sor=planOwner(o,'saha')||o.execSiteLead||'';
+    if(!r){
+      S.push('Proje penceresi → 📆 İş Programı sekmesinde programı hazırlayın: faz, saha işleri (kesme, kazı, montaj…) ve her işin haftaları işaretlenir.');
+      S.push((sor||'Saha sorumlusu')+' "📌 Onaya gönder"e basar; yönetici aynı sekmede programı inceleyip "✓ Onayla"ya basar.');
+      return { who:sor, durum:'Hazırlanmadı', steps:S, ipBtn:true };
+    }
+    if(ipRevSt(r)==='iade'){
+      S.push(ipLabel(r.no)+' düzeltmeye döndü'+(r.returnNote?' — gerekçe: "'+r.returnNote+'"':'')+'.');
+      S.push((sor||'Saha sorumlusu')+' İş Programı sekmesinde düzeltip yeniden "📌 Onaya gönder"e basar; ardından yönetici "✓ Onayla"ya basar.');
+      return { who:sor, durum:'Düzeltmede', steps:S, ipBtn:true };
+    }
+    S.push(ipLabel(r.no)+' onay bekliyor'+(r.by?' ('+r.by+' gönderdi)':'')+'.');
+    S.push('Yönetici Proje penceresi → 📆 İş Programı sekmesinde programı inceleyip "✓ Onayla"ya basar (uygun değilse gerekçeyle düzeltmeye gönderir).');
+    return { who:'Yönetici', durum:'Onay bekliyor', steps:S, ipBtn:true };
+  }
   if(t.missing){
     const it=PLAN_ITEMS.find(x=>x.k===t.k);
     if(!it) return { durum:'Henüz açılmadı', steps:['Bu işin görevi henüz açılmadı; birkaç saniye içinde açılmazsa sayfayı yenileyin.'] };
@@ -11830,7 +11849,7 @@ function projGateItems(o, target){
     if(!clHasFreshCompleted('project', o.id, '')) items.push({ hard:true, title:'Test / Devreye Alma Checklist (imzalı)', durum:'Eksik', steps:['Proje penceresi → 📋 Formlar → 🧪 Servis Checklist (NFPA) → "+ Yeni Checklist" ile devreye alma checklist\'ini açın.','Maddeleri doldurun; personel ve müşteri imzasını alıp checklist\'i tamamlayın.'] });
     if(!sfHasFreshCompleted('project', o.id, '')) items.push({ hard:true, title:'Servis-Devreye Alma Formu (imzalı)', durum:'Eksik', steps:['Proje penceresi → 📋 Formlar → 📝 Servis-Devreye Alma Formu → "+ Yeni Servis Formu" ile formu açın.','Formu doldurun; personel ve müşteri imzasını alıp tamamlayın.'] });
   }
-  projBlockers(o, target).forEach(t=>{ const d=projGateSteps(o,t); items.push(Object.assign({ title:_gateTitle(t), raw:t.title, hard:target==='kapat', missing:!!t.missing, k:t.k||'' }, d)); });
+  projBlockers(o, target).forEach(t=>{ const d=projGateSteps(o,t); items.push(Object.assign({ title:_gateTitle(t), raw:t.title, hard:target==='kapat' || !!t.ip, missing:!!t.missing, k:t.k||'' }, d)); });
   return items;
 }
 function projGatePenceresi(o, target){
@@ -11857,7 +11876,8 @@ function buildProjGecisModal(){
     (it.who||it.vade) ? h('div',{style:{fontSize:'12px',color:'#475569',marginTop:'4px'}}, [it.who?'👤 Sorumlu: '+it.who:'', it.vade?'📅 '+it.vade:''].filter(Boolean).join('   ·   ')) : h('span'),
     h('div',{style:{fontSize:'11.5px',fontWeight:'800',color:'#334155',marginTop:'8px',letterSpacing:'.03em'}},'NE YAPILMALI'),
     h('ol',{style:{margin:'4px 0 0',paddingLeft:'20px',fontSize:'12.5px',color:'#1e293b',lineHeight:'1.55'}}, ...it.steps.map(s=>h('li',{style:{marginBottom:'3px'}},s))),
-    (it.taskId || (isAdm && it.missing)) ? h('div',{style:{display:'flex',gap:'8px',marginTop:'8px',flexWrap:'wrap'}},
+    (it.taskId || it.ipBtn || (isAdm && it.missing)) ? h('div',{style:{display:'flex',gap:'8px',marginTop:'8px',flexWrap:'wrap'}},
+      it.ipBtn ? btn('📆 İş Programı\'nı aç', ()=>{ state._gecisDraft=null; setState({ modal:{ type:'isprogrami', oppId:o.id } }); }, '#f5f3ff','#5b21b6','6px 12px',{fontSize:'12px',border:'1px solid #ddd6fe'}) : h('span'),
       it.taskId ? btn('📋 Görevi aç', ()=>gorevAc(it.taskId), '#eef2ff','#3730a3','6px 12px',{fontSize:'12px',border:'1px solid #c7d2fe'}) : h('span'),
       (isAdm && it.missing && it.k) ? btn('Bu projede kapsam dışı', ()=>kapsamDisi(it.k), '#fff','#64748b','6px 12px',{fontSize:'12px',border:'1px solid #e2e8f0'}) : h('span')) : h('span'));
   const hard=items.some(x=>x.hard);
@@ -11872,7 +11892,7 @@ function buildProjGecisModal(){
         h('b',{},'⛔ '+hedef+' için '+items.length+' iş tamamlanmalı.'), h('div',{style:{marginTop:'3px',fontSize:'12.5px'}},'Her iş için sorumlu kişi ve yapılacaklar aşağıda. İşler kapandıkça bu liste kendiliğinden kısalır; liste boşalınca tekrar "'+(kapanis?'✓ Projeyi kapat':'Sonraki aşama →')+'" düğmesine basın.'))
     : h('div',{style:{background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',padding:'10px 13px',marginBottom:'12px',fontSize:'13px',color:'#166534',fontWeight:'700'}},'✓ Engel kalmadı — pencereyi kapatıp "'+(kapanis?'✓ Projeyi kapat':'Sonraki aşama →')+'" düğmesine basabilirsiniz.');
   const override = (isAdm && !kapanis && items.length) ? (hard
-    ? h('div',{style:{fontSize:'12px',color:'#b91c1c',marginTop:'4px'}},'Kırmızı işaretli iş tamamlanmadan yönetici gerekçesiyle de geçilemez.')
+    ? h('div',{style:{fontSize:'12px',color:'#b91c1c',marginTop:'4px'}},'Kırmızı işaretli iş (hakediş günü, onaylı iş programı) tamamlanmadan yönetici gerekçesiyle de geçilemez.')
     : h('div',{style:{borderTop:'1px solid #e2e8f0',paddingTop:'12px',marginTop:'6px'}},
         h('div',{style:{fontWeight:'800',fontSize:'12.5px',color:'#334155'}},'Yönetici olarak eksiklerle geçmek'),
         h('div',{style:{fontSize:'12px',color:'#64748b',margin:'3px 0 6px'}},'Gerekçe ve açık kalan işler aşama geçmişine yazılır. Açık görevler kapanmaz; sorumlularında kalır.'),
