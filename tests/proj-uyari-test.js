@@ -16,7 +16,7 @@ function mk({opp={}, reports=[], tasks=[], now='2027-01-13', confirmAns=true}={}
     _addDays:(s,n)=>{ const d=toDate(s); d.setDate(d.getDate()+n); return ymd(d); },
     _diffDays:s=>Math.round((toDate(s)-toDate(now))/86400000),
     state:{opportunities:[o], fieldReports:reports, tasks, currentUser:{displayName:'Servet'}},
-    ipZorunlu:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='urun', ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
+    ipZorunlu:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='urun'&&x.salesType!=='sistem', ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
     ipList:x=>x.isProgramiRevs||[], ipHasApproved:x=>(x.isProgramiRevs||[]).some(r=>r.st==='onayli'),
     hkList:x=>x.hakedisler||[], hkDay:x=>x.hakedisGunu||0, hkPeriodLabel:p=>p,
     normTask:t=>t, taskIsClosed:t=>t.status==='onaylandi',

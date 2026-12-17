@@ -14768,8 +14768,8 @@ function hkSummary(o){
 const IP_REVIZYON_GUN = 15, IP_ONCE_ACILIS_GUN = 3, IP_ILK_PROGRAM_GUN = 7;
 const IP_OZELLIK_TARIHI = '2026-11-18';   // özelliğin devreye girdiği gün: bu tarihten önce icraya başlamış projelerin ilk program vadesi bu günden sayılır
 function ipApplies(o){ return !!o && projIsActive(o) && o.salesType!=='servis' && o.salesType!=='bakim'; }
-// İş programı ZORUNLU mu? Ürün-malzeme satışı muaf (17.12.2026, kullanıcı kararı): program isterse yine girilebilir, ama aşamayı/görevi kilitlemez, gecikme ve eksik uyarısı üretmez.
-function ipZorunlu(o){ return ipApplies(o) && o.salesType!=='urun'; }
+// İş programı ZORUNLU mu? Ürün-malzeme satışı ve sistem satışı muaf (17.12.2026, kullanıcı kararı): program isterse yine girilebilir, ama aşamayı/görevi kilitlemez, gecikme ve eksik uyarısı üretmez.
+function ipZorunlu(o){ return ipApplies(o) && o.salesType!=='urun' && o.salesType!=='sistem'; }
 function ipList(o){ return (Array.isArray(o&&o.isProgramiRevs)?o.isProgramiRevs:[]).slice().sort(function(a,b){ return (a.no||0)-(b.no||0); }); }
 function ipLabel(n){ return n===0 ? 'İlk program' : ('Rev '+n); }
 // Sıradaki revizyonun vadesi: son revizyon + 15 gün (ilk program yoksa icra başlangıcı + 7 gün).
@@ -15642,7 +15642,7 @@ function buildIsProgramiBlock(o, isAdmin, closed){
   const head=h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginBottom:'8px'}},
     h('span',{style:{fontWeight:'800',fontSize:'14px',color:'#0f766e'}},'📆 Revizyon takibi'),
     h('span',{style:{fontSize:'12px',color:late?'#dc2626':T3,fontWeight:late?'800':'600'}},
-      closed ? 'Proje kapandı' : !zorunlu ? 'Ürün-malzeme satışında iş programı zorunlu değil (isteğe bağlı).' : (l.length ? ('Sonraki revizyon: '+_toTR(due)+(late?(' — '+Math.abs(_diffDays(due))+' gün gecikti'):'')) : ('İlk program vadesi: '+_toTR(due)+(late?' — gecikti':'')))),
+      closed ? 'Proje kapandı' : !zorunlu ? 'Ürün ve sistem satışında iş programı zorunlu değil (isteğe bağlı).' : (l.length ? ('Sonraki revizyon: '+_toTR(due)+(late?(' — '+Math.abs(_diffDays(due))+' gün gecikti'):'')) : ('İlk program vadesi: '+_toTR(due)+(late?' — gecikti':'')))),
     closed ? h('span') : btn(d.open?'✕ Vazgeç':('+ '+((last&&(last.st==='iade'||last.st==='onay'))?('Düzeltilmiş programı gönder ('+ipLabel(last.no)+')'):l.length?('Revizyon ekle ('+ipLabel(l.length)+')'):'İlk programı kaydet')), function(){ d.open=!d.open; if(d.open){ d.date=today(); } render(); }, '#ccfbf1','#0f766e','5px 11px',{fontSize:'12px',border:'1px solid #5eead4'}));
   const rows=l.map(function(r){
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'8px 11px',marginBottom:'6px'}},

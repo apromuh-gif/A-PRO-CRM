@@ -265,7 +265,8 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
   { const q=mk({opp:{planV:2, execStage:'satinalma', salesType:'urun', isProgramiRevs:[], planDone:{baslangic:true,tasarim:true,satinalma:true,sahaplan:true,isg:true}}, admin:true});
     assert(!q.ctx.projBlockers(q.o(),'saha').some(x=>x.ip)); assert(!q.ctx.projBlockers(q.o(),'kapat').some(x=>x.ip));
     assert.strictEqual(q.ctx.projProgramUyari(q.o()).length,0); assert(!q.ctx.projKapanisUyarilari(q.o()).some(x=>x.includes('İş programı')));
-    for(const st of ['sistem','anahtar','']){ const z=mk({opp:{planV:2, execStage:'satinalma', salesType:st, isProgramiRevs:[]}}); assert(z.ctx.projBlockers(z.o(),'saha').some(x=>x.ip),'zorunlu: '+st); }
+    { const s=mk({opp:{planV:2, execStage:'satinalma', salesType:'sistem', isProgramiRevs:[]}}); assert(!s.ctx.projBlockers(s.o(),'saha').some(x=>x.ip)); assert.strictEqual(s.ctx.projProgramUyari(s.o()).length,0); }
+    for(const st of ['anahtar','']){ const z=mk({opp:{planV:2, execStage:'satinalma', salesType:st, isProgramiRevs:[]}}); assert(z.ctx.projBlockers(z.o(),'saha').some(x=>x.ip),'zorunlu: '+st); }
   }
   console.log('✅ proje aşama kapısı ve icra planı testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });
