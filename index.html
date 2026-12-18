@@ -2776,7 +2776,7 @@ async function saveOpp(form, isEdit) {
   // K2: kazanma/kayıp tarihini AŞAMANIN DEĞİŞTİĞİ AN damgala. Prim ve yıllık hedef atfı
   // (_pOppDate) artık "Ön Gör. Sipariş Tarihi"ne değil gerçek kapanış tarihine bakıyor.
   const prevOpp = isEdit ? (state.opportunities||[]).find(o=>o.id===id) : null;
-  const data = {...form, id, ...stamp(), ..._oppCloseStamp(form, prevOpp), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && !form.source) ? {source:'manual'} : {})};
+  const data = {...form, id, ...stamp(), ..._oppCloseStamp(form, prevOpp), ...((!prevOpp || prevOpp.stage!==form.stage) ? {stageAt:new Date().toISOString()} : {}), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && !form.source) ? {source:'manual'} : {})};
   const _leadChanged = (Number(data.leadTimeDays)||0) > 0 && (Number(data.leadTimeDays)||0) !== (Number(prevOpp&&prevOpp.leadTimeDays)||0);
   if(_leadChanged) Object.assign(data, { leadTimeDays:Number(data.leadTimeDays), leadTimeSetAt:today(), leadTimeSetBy:((state.currentUser&&state.currentUser.displayName)||''), expectedDelivery:_addDays(today(), Number(data.leadTimeDays)) });
   await saveDoc('opportunities', id, data);
@@ -17227,11 +17227,12 @@ function checkAllNotifications() {
   (state.opportunities||[]).forEach(o=>{
     const cn=_custName(o.customerId);
     // Kazanıldı - anında (son 2 dk)
-    if(o.stage==='KAZANILDI' && o.updatedAt && (new Date()-new Date(o.updatedAt))<120000) {
+    // Bildirim YALNIZ aşama gerçekten değiştiğinde (stageAt): eskiden updatedAt'a bakıldığı için kazanılmış projede herhangi bir kayıt (iş programı onayı vb.) "Fırsat Kazanıldı" bildirimi çıkarıyordu.
+    if(o.stage==='KAZANILDI' && o.stageAt && (new Date()-new Date(o.stageAt))<120000) {
       showNotification('opp_win_'+o.id,'🏆 Fırsat Kazanıldı!',o.title+' · '+cn,'win','admin');
     }
     // Kaybedildi - anında
-    if(LOST.includes(o.stage) && o.updatedAt && (new Date()-new Date(o.updatedAt))<120000) {
+    if(LOST.includes(o.stage) && o.stageAt && (new Date()-new Date(o.stageAt))<120000) {
       showNotification('opp_lose_'+o.id,'❌ Fırsat Kaybedildi',o.title+' · '+cn+' ('+o.stage+')','lose','admin');
     }
     // Sipariş tarihi 7 gün kaldı - 09:00
