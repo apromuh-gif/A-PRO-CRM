@@ -353,8 +353,9 @@ const TASK_STATUS_META = {
   tamamlandi:  { l:'Tamamlandı',   c:'#0f766e', bg:'#ccfbf1' },
   onaylandi:   { l:'Onaylandı',    c:'#16a34a', bg:'#dcfce7' },
   revizyon:    { l:'Revizyon',     c:'#dc2626', bg:'#fee2e2' },
+  iptal:       { l:'İptal',        c:'#64748b', bg:'#e2e8f0' },   // yönetici iptali: kapalı sayılır ama performansa (+/−) girmez
 };
-const TASK_KANBAN_COLUMNS = ['yapilacak','devam','beklemede','tamamlandi','onaylandi'];
+const TASK_KANBAN_COLUMNS = ['yapilacak','devam','beklemede','tamamlandi','onaylandi','iptal'];
 const DEVIR_REASONS = [
   { v:'is_yuku',   l:'İş yükü dengeleme' },
   { v:'uzmanlik',  l:'Farklı uzmanlık gerekiyor' },
@@ -1864,7 +1865,7 @@ function servIsOverdue(s){
 // "Kapalı" (iş bitti) sayılan durumlar: onaylandi her zaman; tamamlandi yalnız onay gerekmiyorsa.
 function taskIsClosed(t){
   const n = normTask(t)||{};
-  return n.status==='onaylandi' || (n.status==='tamamlandi' && !n.needsApproval);
+  return n.status==='onaylandi' || n.status==='iptal' || (n.status==='tamamlandi' && !n.needsApproval);
 }
 // Görevler sekmesinde görünürlük: aktif yılın görevleri + önceki yıllardan KALAN AÇIK görevler.
 // (Eskiden yıl süzgeci kapalı olmayan görevleri de gizliyordu: 1 Ocak'ta geçen yıldan kalan işler kayboluyordu.)
@@ -6294,7 +6295,7 @@ function renderDashboardAdmin() {
     {l:'Şirket Yıllık Hedef',v:eur(compTarget),s:'Hedefe ulaşma: '+(compTarget>0?targetPct+'%':'Hedef girilmedi'),c:'#0891b2',i:'🎯'},
     {l:'Kaybedilen Fırsat',v:String(lost),s:'KAÇTI + NO GO + ÖLDÜ',c:'#dc2626',i:'❌'},
     {l:'Teknik Servis Ciro',v:eur(serviceTotal),s:S.length+' servis · '+_maintN+' bakım sözleşmesi',c:'#ea580c',i:'🔧'},
-    (()=>{ const wonOpps=OF.filter(o=>o.stage==='KAZANILDI'); const tasks=(state.tasks||[]).map(normTask); const invoiced=wonOpps.filter(o=>tasks.some(t=>t.linkType==='opportunity'&&t.linkId===o.id&&t.title&&t.title.indexOf('Fatura')>=0&&taskIsClosed(t))); const uninv=wonOpps.filter(o=>!invoiced.includes(o)).reduce((a,o)=>a+(Number(o.value)||0),0); return {l:'Fatura Edilmemiş İş',v:eur(uninv),s:(wonOpps.length-invoiced.length)+' / '+wonOpps.length+' proje',c:uninv>0?'#d97706':'#16a34a',i:'📄'}; })(),
+    (()=>{ const wonOpps=OF.filter(o=>o.stage==='KAZANILDI'); const tasks=(state.tasks||[]).map(normTask); const invoiced=wonOpps.filter(o=>tasks.some(t=>t.linkType==='opportunity'&&t.linkId===o.id&&t.title&&t.title.indexOf('Fatura')>=0&&taskIsClosed(t)&&t.status!=='iptal')); const uninv=wonOpps.filter(o=>!invoiced.includes(o)).reduce((a,o)=>a+(Number(o.value)||0),0); return {l:'Fatura Edilmemiş İş',v:eur(uninv),s:(wonOpps.length-invoiced.length)+' / '+wonOpps.length+' proje',c:uninv>0?'#d97706':'#16a34a',i:'📄'}; })(),
   ].forEach(k=>kpiGrid.appendChild(kpiCard(k.l,k.v,k.s,k.c,k.i)));
 
   // Tarih aralığı filtre kutusu
@@ -9932,7 +9933,7 @@ function taskPeople(){
 function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts)||[]), (u&&u.depo)?'stok':''].filter(Boolean))]; }
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
 // Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
-function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.revOf); }   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
+function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal'); }   // iptal edilen görev performansa ne olumlu ne olumsuz yansır (devir/performans sinyali dahil)   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
@@ -14086,6 +14087,34 @@ async function taskRevise(t){
   playBeep('warning');
   showToast('↩ Revizyon '+n+' görevi açıldı: '+(orig.assignedTo||'')+' · vade '+_toTR(_bizOffsetDay(gun)));
 }
+// YÖNETİCİ İPTALİ: görev süreç içinde gereksiz kaldıysa yalnız admin gerekçeyle iptal eder. İptal = kapalı (aşama kapısı, açık/geciken
+// listeleri, bildirimler etkilenmez) AMA _perfTasks dışında kalır → kişinin performansını ne artırır ne düşürür; zincir (fatura→tahsilat vb.) tetiklenmez.
+// Revizyon görevi iptal edilirse revizyondaki asıl görev de iptal olur (aksi halde kilitli kalırdı); asıl görev iptalinde açık revizyonu da iptal edilir.
+async function taskCancel(t){
+  if(!(state.currentUser && state.currentUser.isAdmin)){ showToast('⚠️ Görevi yalnız yönetici iptal edebilir.','#dc2626'); return; }
+  const cur = normTask(t);
+  if(taskIsClosed(cur)){ showToast('⚠️ Kapanmış görev iptal edilemez.','#d97706'); return; }
+  const why = prompt('İptal nedeni (zorunlu):');
+  if(!why || !why.trim()){ showToast('⚠ İptal için açıklama zorunlu.','#dc2626'); return; }
+  const who = (state.currentUser && state.currentUser.displayName)||'';
+  const all = (state.tasks||[]).map(normTask);
+  const group = [cur];
+  if(cur.revOf){ const o=all.find(x=>x.id===cur.revOf); if(o && !taskIsClosed(o)) group.push(o); }
+  all.filter(x=>x.revOf===cur.id && !taskIsClosed(x)).forEach(x=>group.push(x));
+  for(const g of group){
+    await personelSaveDoc('tasks', Object.assign({}, g, { status:'iptal', cancelledAt:today(), cancelledBy:who, cancelReason:why.trim(), revOpen:null,
+      comments:g.comments.concat([{ by:who, text:'🚫 Görev iptal edildi: '+why.trim()+' (performansa yansımaz)', at:today() }]), ...stamp() }));
+  }
+  playBeep('info');
+  showToast('🚫 Görev iptal edildi'+(group.length>1?' ('+group.length+' kayıt)':'')+' — performansa yansımaz.');
+}
+async function taskReopen(t){
+  if(!(state.currentUser && state.currentUser.isAdmin)){ showToast('⚠️ Yalnız yönetici yeniden açabilir.','#dc2626'); return; }
+  const cur = normTask(t); if(cur.status!=='iptal') return;
+  await personelSaveDoc('tasks', Object.assign({}, cur, { status:'yapilacak', cancelledAt:null, cancelledBy:'', cancelReason:'',
+    comments:cur.comments.concat([{ by:(state.currentUser.displayName||''), text:'↩ İptal geri alındı, görev yeniden açıldı.', at:today() }]), ...stamp() }));
+  showToast('↩ Görev yeniden açıldı.');
+}
 // Revizyondaki asıl görev elle kapatılamaz: açık revizyon görevi onaylanınca kapanır.
 function _taskRevGate(t){
   if(!t || t.status!=='revizyon') return '';
@@ -14160,6 +14189,12 @@ function buildTaskModal(taskId){
     const _rv=t.status==='revizyon' && (state.tasks||[]).map(normTask).find(x=>x.revOf===t.id && !taskIsClosed(x));
     if(_ro) approveBtns.unshift(h('div',{style:{width:'100%',fontSize:'12px',color:'#b91c1c',fontWeight:'600'}},'↩ Revizyon görevi · asıl görev: ',h('a',{href:'#',onclick:e=>{e.preventDefault();openTaskModal(_ro.id);}},_ro.title)));
     if(_rv) approveBtns.unshift(h('div',{style:{width:'100%',fontSize:'12px',color:'#b91c1c',fontWeight:'600'}},'↩ Revizyonda · düzeltme görevi: ',h('a',{href:'#',onclick:e=>{e.preventDefault();openTaskModal(_rv.id);}},_rv.title+' ('+(_rv.assignedTo||'')+', vade '+_toTR(_rv.dueDate)+')'),' — onaylanınca bu görev kapanır.'));
+  }
+
+  if(isAdmin && !taskIsClosed(t)) approveBtns.push(btn('🚫 İptal et',()=>taskCancel(t),'#f1f5f9','#475569','8px 14px'));
+  if(isAdmin && t.status==='iptal'){
+    approveBtns.push(h('div',{style:{width:'100%',fontSize:'12px',color:'#475569',fontWeight:'600'}},'🚫 İptal edildi'+(t.cancelledBy?' · '+t.cancelledBy:'')+(t.cancelledAt?' · '+_toTR(t.cancelledAt):'')+(t.cancelReason?' — '+t.cancelReason:'')+' · performansa yansımaz'));
+    approveBtns.push(btn('↩ Yeniden aç',()=>taskReopen(t),'#e0f2fe','#0369a1','8px 14px'));
   }
 
   let devretPanel = h('span');
