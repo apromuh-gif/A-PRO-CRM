@@ -15249,7 +15249,7 @@ function buildIsProgramiPanel(oppId){
   const mv=function(i,d){ const a=plan.rows; const j=i+d; if(j<0||j>=a.length) return; const t=a[i]; a[i]=a[j]; a[j]=t; rerender(); };
   const thS={background:'#1e2d4a',color:'#fff',fontSize:'11px',padding:'5px 4px',textAlign:'center',border:'1px solid #334155',fontWeight:'700'};
   const tdS={padding:'3px 4px',borderBottom:'1px solid #e2e8f0',verticalAlign:'middle'};
-  const hdr1=[h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'34px'})},'No'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'150px'})},'Faz (renk)'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'230px'})},'Yapılacak iş'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'58px'})},'Gerç. %'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'26px'}),title:'Kilometre taşı'},'◆')];
+  const hdr1=[h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'34px'})},'No'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'150px'})},'Faz (renk)'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'340px',minWidth:'340px'})},'Yapılacak iş'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'58px'})},'Gerç. %'),h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'26px'}),title:'Kilometre taşı'},'◆')];
   { let i=0; while(i<GW){ const m=gw[i].a.getMonth(), y=gw[i].a.getFullYear(); let c=0; while(i+c<GW && gw[i+c].a.getMonth()===m) c++; hdr1.push(h('th',{colSpan:String(c),style:thS},IP_MONTHS[m]+' '+y)); i+=c; } }
   hdr1.push(h('th',{rowSpan:'2',style:Object.assign({},thS,{width:'96px'})},''));
   const hdr2=gw.map(function(w,i){ return h('th',{title:ipFmtShort(_ipIso(w.a))+' – '+ipFmtShort(_ipIso(w.b))+(gHolTxt[i]?(' · Resmî tatil: '+gHolTxt[i]):''),style:Object.assign({},thS,{minWidth:'26px',fontSize:'10px',background:gWork[i]?'#d97706':(gHolTxt[i]?'#b91c1c':'#1e2d4a')})},String(w.a.getDate())+(gHolTxt[i]?(gWork[i]?'⚒':'●'):'')); });
@@ -15273,12 +15273,17 @@ function buildIsProgramiPanel(oppId){
       return td;
     });
     const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=!!r.ms; cb.title='Kilometre taşı (◆)'; cb.onchange=function(){ r.ms=cb.checked; rerender(); };
-    const nm=small(inp('İş / faaliyet adı (Enter = yeni satır)',r.name,function(v){ r.name=v; })); nm.className='ip-name-input';
+    // Çok satırlı, kendiliğinden büyüyen alan: uzun iş açıklamaları kesilmeden okunur (eskiden tek satırlık dar kutuydu).
+    const nm=document.createElement('textarea'); nm.rows=1; nm.value=r.name||''; nm.placeholder='İş / faaliyet adı (Enter = yeni satır)'; nm.title=r.name||'';
+    nm.style.cssText='width:100%;min-width:300px;box-sizing:border-box;padding:6px 8px;font-size:13px;line-height:1.35;border:1px solid #cbd5e1;border-radius:8px;resize:none;overflow:hidden;font-family:inherit;display:block';
+    const grow=function(){ nm.style.height='auto'; nm.style.height=(nm.scrollHeight+2)+'px'; };
+    nm.addEventListener('input',function(){ if(/\n/.test(nm.value)) nm.value=nm.value.replace(/\s*\n+\s*/g,' '); r.name=nm.value; nm.title=nm.value; grow(); });
+    setTimeout(grow,0); nm.className='ip-name-input';
     nm.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); const n=ipNewRow(); n.phase=r.phase; plan.rows.splice(i+1,0,n); PMOD.ipFocusRow=i+1; rerender(); } });
     return h('tr',{},
       h('td',{style:Object.assign({},tdS,{textAlign:'center',fontWeight:'800'})},String(i+1)),
       h('td',{style:tdS}, small(sel(phOpts,r.phase,function(v){ r.phase=v; rerender(); }))),
-      h('td',{style:tdS}, nm),
+      h('td',{style:Object.assign({},tdS,{minWidth:'340px'})}, nm),
       h('td',{style:tdS}, small(inp('%',r.pct,function(v){ r.pct=Math.max(0,Math.min(100,Number(v)||0)); rerender(); },'number',{},'change'),'54px')),
       h('td',{style:Object.assign({},tdS,{textAlign:'center'})}, cb),
       ...cells,
