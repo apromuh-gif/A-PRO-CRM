@@ -884,6 +884,12 @@ function selectTeklifFormat(defaultFormat, locked) {
   });
 }
 
+// Listelerde teklifin güncel formatı (Satış Türü'nden ayrı bilgi)
+function quoteFmtBadge(x){
+  const l = x && x.quotationId && !x.quotationDeleted && TEKLIF_FMT_LABEL[x.quotationFormat];
+  return l ? h('span',{title:'Teklif formatı (Teklif Programı)',style:{display:'inline-block',marginTop:'3px',fontSize:'10px',fontWeight:'700',color:'#6d28d9',background:'#f5f3ff',border:'1px solid #c4b5fd',padding:'1px 7px',borderRadius:'8px',whiteSpace:'nowrap'}},'📄 '+l) : h('span');
+}
+
 function selectConvertFormat(currentFormat){
   var formatMap={SYSTEM_SALES:"Sistem Satış",UNIT_PRICE:"Birim Fiyatlı",SYSTEM_ROLLUP:"Sistem Master"};
   var allFormats=["SYSTEM_SALES","UNIT_PRICE","SYSTEM_ROLLUP"];
@@ -7597,7 +7603,7 @@ function renderOpportunities() {
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},tag(o.sector||'')),
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},tag(o.jobStatus||'')),
       h('td',{style:{padding:'10px 11px',fontSize:'13px',color:T2,whiteSpace:'nowrap'}},o.assignedTo||''),
-      h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3,minWidth:'140px',maxWidth:'200px',wordBreak:'break-all',whiteSpace:'normal'}},(o.tenderRef&&o.tenderRef.startsWith('http'))?h('a',{href:o.tenderRef,target:'_blank',style:{color:'#2563eb',textDecoration:'none',fontWeight:'600'}},'📎 Aç'):o.tenderRef||''),
+      h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3,minWidth:'140px',maxWidth:'200px',wordBreak:'break-all',whiteSpace:'normal'}},(o.tenderRef&&o.tenderRef.startsWith('http'))?h('a',{href:o.tenderRef,target:'_blank',style:{color:'#2563eb',textDecoration:'none',fontWeight:'600'}},'📎 Aç'):o.tenderRef||'',h('div',{},quoteFmtBadge(o))),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',whiteSpace:'nowrap'}},o._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},o._editedBy),h('br'),h('span',{style:{color:T4}},o._editedAt||'')):h('span',{style:{color:T4}},'—')),
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px'}},
         btn('Düzenle',()=>setState({modal:{type:'opportunity',item:o}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),
@@ -7742,7 +7748,7 @@ function renderProposals() {
       h('td',{style:{padding:'10px 11px',position:'sticky',left:'0',zIndex:'1',background:i%2===0?'#edf5fc':'#dde8f6',boxShadow:'3px 0 6px rgba(0,0,0,.1)'}},h('div',{style:{fontSize:'13px',fontWeight:'700',maxWidth:'158px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},p.title||'')),
       h('td',{style:{padding:'10px 11px',fontSize:'13px',color:T3}},c?.firmName||'-'),
       h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',alignItems:'center',gap:'7px'}},h('div',{style:{width:'25px',height:'25px',borderRadius:'50%',background:'linear-gradient(135deg,#6366f1,#8b5cf6)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'10px',fontWeight:'700',color:'#fff'}},(p.preparedBy||'?').split(' ').map(n=>n[0]).join('').slice(0,2)),h('span',{style:{fontSize:'12px',color:T2}},p.preparedBy||''))),
-      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},_propStatusBadge(p),p.salesType?h('span',{title:'Satış türü',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#fff',background:(SALES_TYPES.find(t=>t.v===p.salesType)||{}).c||'#64748b',padding:'2px 7px',borderRadius:'8px',whiteSpace:'nowrap'}},salesTypeLabel(p.salesType)):h('span'),_legacy(p)?h('span',{title:'Fırsattan açılmış eski teklif kaydı',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#92400e',background:'#fef3c7',padding:'2px 7px',borderRadius:'8px'}},'ESKİ'):h('span'),_noQuote(p)?h('span',{title:'Durum Gönderildi ama Teklif Programı\'nda bağlı teklif yok (eski elle kayıt)',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#b91c1c',background:'#fee2e2',padding:'2px 7px',borderRadius:'8px',whiteSpace:'nowrap'}},'⚠ teklif bağlı değil'):h('span')),
+      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},_propStatusBadge(p),p.salesType?h('span',{title:'Satış türü',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#fff',background:(SALES_TYPES.find(t=>t.v===p.salesType)||{}).c||'#64748b',padding:'2px 7px',borderRadius:'8px',whiteSpace:'nowrap'}},salesTypeLabel(p.salesType)):h('span'),_legacy(p)?h('span',{title:'Fırsattan açılmış eski teklif kaydı',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#92400e',background:'#fef3c7',padding:'2px 7px',borderRadius:'8px'}},'ESKİ'):h('span'),_noQuote(p)?h('span',{title:'Durum Gönderildi ama Teklif Programı\'nda bağlı teklif yok (eski elle kayıt)',style:{marginLeft:'6px',fontSize:'10px',fontWeight:'700',color:'#b91c1c',background:'#fee2e2',padding:'2px 7px',borderRadius:'8px',whiteSpace:'nowrap'}},'⚠ teklif bağlı değil'):h('span'),h('div',{},quoteFmtBadge(p))),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},p.createdAt||''),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},p.validUntil||''),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},p.sentDate||''),
@@ -18010,6 +18016,15 @@ async function syncQuotationRefs(interactive) {
           updatedProps = updatedProps.map(x => x.id === p.id ? sentUpd : x);
           changed = true; autoSent.push(sentUpd);
           continue;
+        }
+        // Teklif formatı (Sistem Satış → Sistem Master gibi) talebe de yansır
+        if (d.format && d.format !== p.quotationFormat) {
+          const cur = updatedProps.find(x => x.id === p.id) || p;
+          const pf = { ...cur, quotationFormat: d.format };
+          await saveDoc('proposals', p.id, pf);
+          updatedProps = updatedProps.map(x => x.id === p.id ? pf : x);
+          changed = true;
+          p.quotationFormat = d.format;
         }
         if (d.status == null || d.status === p.quotationStatus) {
           const es = editorStampIfNewer(p, lastEditor, lastEditedAt);

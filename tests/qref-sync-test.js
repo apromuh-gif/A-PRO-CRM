@@ -9,11 +9,12 @@ function fn(name){
   const calls=[], saved=[];
   const ctx={ TEKLIF_APP_URL:'http://t', TEKLIF_API_KEY:'k', console, window:{}, document:{querySelectorAll:()=>[], visibilityState:'visible'},
     requestAnimationFrame:f=>f(), encodeURIComponent, Date, Map, Set,
+    syncQuoteNames:async()=>{}, cancelObsoleteQuoteTasks:async()=>{},
     state:{ opportunities:[], proposals:[{id:'p1',quotationId:'q1',status:'Gönderildi',quotationStatus:'DRAFT',quotationRef:'N',amount:1,salesType:'bakim'}] },
     _sbxQuoteOk:()=>true, _oppWonFrozen:()=>false, tpRefWithRev:()=>'N', tpValueEur:()=>1, tpWonOf:()=>({}), resolveEditorName:()=>null,
     editorStampIfNewer:()=>null, syncStamp:()=>({}), today:()=>'2026-12-13', showToast:()=>{},
     saveDoc:async(c,id,d)=>saved.push(d), setState:p=>Object.assign(ctx.state,p),
-    fetch:async url=>{ calls.push(url); const d={exists:true,id:'q1',status:'SENT'};
+    fetch:async url=>{ calls.push(url); const d={exists:true,id:'q1',status:'SENT',format:ctx.fmt};
       return {ok:true, json:async()=>({data: url.includes('?ids=') ? {items:[{...d,requestedId:'q1'}]} : d})}; },
   };
   vm.createContext(ctx);
@@ -26,6 +27,10 @@ function fn(name){
   await ctx.syncQuotationRefs();
   assert.strictEqual(calls.length,1,'değişiklik yoksa tek istek');
   assert.strictEqual(saved.length,0,'gereksiz yazma yok');
+
+  ctx.fmt='SYSTEM_ROLLUP';
+  await ctx.syncQuotationRefs();
+  assert.strictEqual(ctx.state.proposals[0].quotationFormat,'SYSTEM_ROLLUP','format değişikliği talebe de yansır');
 
   let runs=0; const store={};
   ctx.syncQuotationRefs=()=>runs++;
