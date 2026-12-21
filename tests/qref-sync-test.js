@@ -9,7 +9,7 @@ function fn(name){
   const calls=[], saved=[];
   const ctx={ TEKLIF_APP_URL:'http://t', TEKLIF_API_KEY:'k', console, window:{}, document:{querySelectorAll:()=>[], visibilityState:'visible'},
     requestAnimationFrame:f=>f(), encodeURIComponent, Date, Map, Set,
-    syncQuoteNames:async()=>{}, cancelObsoleteQuoteTasks:async()=>{},
+    cancelObsoleteQuoteTasks:async()=>{},
     state:{ opportunities:[], proposals:[{id:'p1',quotationId:'q1',status:'Gönderildi',quotationStatus:'DRAFT',quotationRef:'N',amount:1,salesType:'bakim'}] },
     _sbxQuoteOk:()=>true, _oppWonFrozen:()=>false, tpRefWithRev:()=>'N', tpValueEur:()=>1, tpWonOf:()=>({}), resolveEditorName:()=>null,
     editorStampIfNewer:()=>null, syncStamp:()=>({}), today:()=>'2026-12-13', showToast:()=>{},

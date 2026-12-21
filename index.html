@@ -1279,6 +1279,7 @@ async function attachQuotationToOpportunity(o, quotationId, quotationUrl, status
     proposals = [...state.proposals, propData];
   }
   setState({ opportunities: state.opportunities.map(x => x.id === o.id ? oppUpd : x), proposals });
+  await pushQuoteName(quotationId, o.title);
 }
 
 // Kopyalanacak teklifi seçtirir: CRM'de fırsata/teklif talebine bağlı mevcut teklifler, aranabilir liste.
@@ -2792,6 +2793,7 @@ async function saveOpp(form, isEdit) {
   const list = isEdit ? state.opportunities.map(o=>o.id===id?data:o) : [...state.opportunities, data];
   setState({opportunities:list, modal:null, saving:false});
   showToast('✅ Fırsat kaydedildi!');
+  if(prevOpp) try{ await propagateProjectName('opportunities', data, prevOpp.title); }catch(e){ showToast('⚠ Ad bağlı kayıtlara yansıtılamadı: '+((e&&e.message)||e),'#d97706'); }
   // KAZANILDI'ya geçişte (ya da kazanılmış fırsatın Satış Türü değişince) türe göre süreç başlar: ürün → sipariş/sevkiyat/fatura-tahsilat;
   // sistem → ürün süreci + check list + devreye alma; anahtar teslim → proje icrası. Görevler dedupeKey'li: tekrar çağrılsa çift oluşmaz.
   if (data.stage === 'KAZANILDI' && (!(prevOpp && prevOpp.stage === 'KAZANILDI') || (prevOpp.salesType||'') !== (data.salesType||''))) {
@@ -3331,6 +3333,7 @@ async function saveProp(form, isEdit) {
   await saveDoc('proposals', id, data);
   const list = isEdit ? state.proposals.map(p=>p.id===id?data:p) : [...state.proposals, data];
   setState({proposals:list, modal:null, saving:false});
+  try{ await propagateProjectName('proposals', data, prevProp&&prevProp.title); }catch(e){ showToast('⚠ Ad bağlı kayıtlara yansıtılamadı: '+((e&&e.message)||e),'#d97706'); }
   showToast('✅ Teklif kaydedildi!');
   // Servisten açılan talep: servis kaydı bu talebe bağlanır (teklif kazanılınca ikinci servis kaydı AÇILMAZ, bu kayıt güncellenir)
   try{
@@ -3892,7 +3895,7 @@ function buildOppModal(item) {
   fProb.addEventListener('input',e=>{f.probability=Number(e.target.value);probLabel.textContent=`Olasılık %${f.probability}`;});
 
   const content = h('div',{},
-    field('Fırsat Başlığı *',fTitle),
+    field('Fırsat Başlığı *',lockQuoteName(fTitle,'opportunities',item)),
     row(field('Müşteri *',fCust,true),field('Değer (€)',fValue,true)),
     row(field('Aşama',fStage,true),field('Müteahhit',fContr,true)),
     row(field('İdare',fAdmin,true),field('Sektör',fSector,true)),
@@ -3949,7 +3952,7 @@ function buildServiceOppModal(item) {
   fSvcNotes.addEventListener('input',e=>f.notes=e.target.value);
 
   const content = h('div',{},
-    field('Fırsat Adı *', inp('Fırsat adı',f.title,v=>f.title=v)),
+    field('Fırsat Adı *', lockQuoteName(inp('Fırsat adı',f.title,v=>f.title=v), 'opportunities', item)),
     row(field('Müşteri *', sel(custOpts,f.customerId,v=>f.customerId=v), true),
         field('Değer (€)', inp('0',f.value,v=>f.value=v,'number'), true)),
     row(field('Aşama', sel(STAGES,f.stage,v=>f.stage=v), true),
@@ -4070,7 +4073,7 @@ function buildPropModal(item) {
   };
   const propErrBox = h('div',{});
   const content = h('div',{},
-    field('Fırsat Başlığı *',fTitle),
+    field('Fırsat Başlığı *',lockQuoteName(fTitle,'proposals',item)),
     row(field('Müşteri *',fCust,true),field('Satış Temsilcisi *',fRep,true)),
     dupBox,
     field('Satış Türü *',fSalesType),
@@ -11225,7 +11228,7 @@ function printPersonelReport(person, period, isAdmin){
         const m = String((o && o.method) || 'GET').toUpperCase();
         // Deneme modunda yalnız teklif akışının gerektirdiği Teklif Programı uçlarına (demo kurumuna) yazılabilir.
         const _okTP = (function(){ try{ const us=String(typeof u==='string'?u:(u&&u.url)||''); if(typeof TEKLIF_APP_URL==='undefined' || us.indexOf(TEKLIF_APP_URL)!==0) return false;
-          return ['/api/v1/crm/auth','/api/v1/crm/open-quotation','/api/v1/crm/convert-quotation','/api/v1/crm/approve-quotation','/api/v1/crm/maintenance-scope','/api/v1/crm/maintenance-cost','/api/v1/crm/breakdown-cost','/api/v1/crm/rates-date'].some(function(e){ return us.indexOf(TEKLIF_APP_URL+e)===0; }); }catch(e){ return false; } })();
+          return ['/api/v1/crm/auth','/api/v1/crm/open-quotation','/api/v1/crm/rename-quotation','/api/v1/crm/convert-quotation','/api/v1/crm/approve-quotation','/api/v1/crm/maintenance-scope','/api/v1/crm/maintenance-cost','/api/v1/crm/breakdown-cost','/api/v1/crm/rates-date'].some(function(e){ return us.indexOf(TEKLIF_APP_URL+e)===0; }); }catch(e){ return false; } })();
         if(on() && m!=='GET' && m!=='HEAD' && !_okTP){
           console.warn('[DENEME] dış yazma isteği engellendi: '+m+' '+u);
           return Promise.resolve(new Response(JSON.stringify({ error:{ message:'Deneme modu açık: Teklif Programı\'na yazma kapalı.' } }), { status:503, headers:{'Content-Type':'application/json'} }));
@@ -14878,7 +14881,7 @@ async function ipReturn(oppId, no, reason){
 function ipRemindApproval(){
   (state.opportunities||[]).filter(ipApplies).forEach(function(o){
     const r=ipLastRev(o); if(!r) return;
-    if(ipRevSt(r)==='onay') showNotification('ip_onay_'+o.id+'_'+r.no+'_'+today(), '📆 İş programı onayınızı bekliyor', (o.title||'Proje')+' · '+ipLabel(r.no)+' · '+(r.by||''), 'warning', 'admin');
+    if(ipRevSt(r)==='onay') showNotification('ip_onay_'+o.id+'_'+r.no+'_'+(r.history||[]).length+'_'+today(), '📆 İş programı onayınızı bekliyor', (o.title||'Proje')+' · '+ipLabel(r.no)+' · '+(r.by||''), 'warning', 'admin');
     // Düzeltme hatırlatması yalnız saha sorumlusuna (yönetici programı kendisi geri gönderdi; durumu İş Programı sekmesinde görür).
     else if(r.st==='iade' && o.execSiteLead && state.currentUser && state.currentUser.displayName===o.execSiteLead) showNotification('ip_iade_'+o.id+'_'+r.no+'_'+today(), '↩ İş programı düzeltmeye döndü', (o.title||'Proje')+' · '+(r.returnNote||''), 'urgent', o.execSiteLead);
   });
@@ -14893,7 +14896,8 @@ function ipApprovalBar(o, plan){
   const st=ipRevSt(r), changed=st==='onayli' && plan && r.plan && ipPlanKey(plan,true)!==ipPlanKey(r.plan,true);
   const again=changed ? ' Ekrandaki program bu kayıttan farklı; son halini yeniden onaya gönderin.' : '';
   if(st==='onayli') return box(changed?'#fff7ed':'#f0fdf4', changed?'#fed7aa':'#bbf7d0', changed?'#9a3412':'#166534', [txt((changed?'⚠️ ':'✓ ')+ipLabel(r.no)+' onaylandı — '+(r.approvedBy||'')+' · '+_toTR(r.approvedAt)+'.'+again)]);
-  if(st==='iade') return box('#fef2f2','#fecaca','#b91c1c',[txt('↩ '+ipLabel(r.no)+' düzeltmeye gönderildi: '+(r.returnNote||''))]);
+  if(st==='iade') return box('#fef2f2','#fecaca','#b91c1c',[txt('↩ '+ipLabel(r.no)+' düzeltmeye gönderildi: '+(r.returnNote||'')+' — Düzelttikten sonra yeniden onaya gönderin; yalnız "Kaydet" yöneticiye göndermez.'),
+    closed ? h('span') : btn(isAdmin?'📌 Kaydet ve onayla':'📌 Yeniden onaya gönder',function(){ ipSaveRevisionFromPlan(o.id); },'#b91c1c','#fff','7px 14px',{fontSize:'13px'})]);
   return box('#fff7ed','#fed7aa','#9a3412',[ txt('⏳ '+ipLabel(r.no)+' yönetici onayı bekliyor ('+(r.by||'')+' · '+_toTR(r.date)+').'+again),
     (isAdmin&&!closed) ? btn(dirty?'✓ Kaydet ve onayla':'✓ Onayla',async function(){ if(dirty){ if(!ipValidatePlan(plan)) return; await ipSavePlan(o.id, plan); } if(await ipApprove(o.id,r.no)) render(); },'#16a34a','#fff','7px 14px',{fontSize:'13px'}) : h('span'),
     (isAdmin&&!closed) ? btn('↩ Düzeltmeye gönder',async function(){ const why=prompt('Düzeltme gerekçesi (saha sorumlusuna iletilir):',''); if(why===null) return; if(await ipReturn(o.id,r.no,why)) render(); },'#fff','#b91c1c','7px 14px',{fontSize:'13px',border:'1px solid #fecaca'}) : h('span') ]);
@@ -15236,6 +15240,14 @@ async function ipSaveRevisionFromPlan(oppId){
   const ok=await ipSaveRevision(oppId, { date:today(), progress:String(ipProgress(plan)), planEnd:plan.end, link:'', note:note, plan:JSON.parse(JSON.stringify(Object.assign({}, plan, {oppId:undefined}))) });
   if(ok){ showToast('✅ '+ipLabel(ipList(_hkCur(oppId)).length-1)+((state.currentUser&&state.currentUser.isAdmin)?' kaydedildi ve onaylandı':' yönetici onayına gönderildi')+' (genel ilerleme %'+ipProgress(plan)+').'); render(); }
 }
+// "Kaydet" onaya göndermez. Program düzeltmeye dönmüşse unutulmasın diye yeniden gönderim sorulur.
+async function ipSaveClick(oppId, plan){
+  await ipSavePlan(oppId, plan);
+  showToast('✅ İş programı kaydedildi.');
+  const r=ipLastRev(_hkCur(oppId));
+  if(!r || r.st!=='iade' || (state.currentUser&&state.currentUser.isAdmin)) return;
+  if(confirm('Program kaydedildi. Yönetici düzeltme istemişti.\n\nYeniden onaya gönderilsin mi?\n(İptal: yalnız kaydedilir, yöneticiye GİTMEZ.)')) await ipSaveRevisionFromPlan(oppId);
+}
 function buildIsProgramiPanel(oppId){
   const o=_hkCur(oppId);
   if(!o) return h('div',{},'Proje bulunamadı.');
@@ -15334,7 +15346,7 @@ function buildIsProgramiPanel(oppId){
   const prev=h('div',{style:{overflow:'auto',background:'#cbd5e1',borderRadius:'10px',padding:'10px',maxHeight:'560px'}});
   prev.innerHTML=pages.length ? ('<div style="zoom:.88">'+pages.join('')+'</div>') : '<div style="padding:20px;text-align:center;color:#475569">Önizleme için başlangıç/bitiş tarihlerini ve en az bir işi (adı + tarihleri) girin.</div>';
   const acts=h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center',margin:'12px 0'}},
-    btn('💾 Kaydet',async function(){ if(!ipValidatePlan(plan)) return; await ipSavePlan(oppId, plan); showToast('✅ İş programı kaydedildi.'); rerender(); },'linear-gradient(135deg,#14b8a6,#0f766e)','#fff','10px 18px',{fontSize:'14px'}),
+    btn('💾 Kaydet',async function(){ if(!ipValidatePlan(plan)) return; await ipSaveClick(oppId, plan); rerender(); },'linear-gradient(135deg,#14b8a6,#0f766e)','#fff','10px 18px',{fontSize:'14px'}),
     btn((state.currentUser&&state.currentUser.isAdmin)?'📌 Kaydet ve onayla':'📌 Onaya gönder',function(){ ipSaveRevisionFromPlan(oppId); },'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','10px 18px',{fontSize:'14px'}),
     btn('🖨️ Yazdır',function(){ if(!ipValidatePlan(plan)) return; ipOpenPrint(o, plan, 'Taslak', prevPlan, false); },'linear-gradient(135deg,#2563eb,#1d4ed8)','#fff','10px 18px',{fontSize:'14px'}),
     btn('⬇️ PDF indir',function(){ if(!ipValidatePlan(plan)) return; ipOpenPrint(o, plan, 'Taslak', prevPlan, true); },'linear-gradient(135deg,#16a34a,#15803d)','#fff','10px 18px',{fontSize:'14px'}),
@@ -17728,12 +17740,10 @@ function maybeSyncQuotationRefs(minGap) {
 async function syncQuotationRefsNow() {
   showToast('🔄 Teklifler eşitleniyor…', '#0369a1');
   try { if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(Date.now())); } catch(e) {}
-  window._qnameReport = null; window._qrefError = '';
+  window._qrefError = '';
   await syncQuotationRefs(true);
-  const r = window._qnameReport;
-  if(!r) showToast('⚠ Eşitleme tamamlanamadı' + (window._qrefError ? ': '+window._qrefError : '.'), '#dc2626');
-  else if(!r.named) showToast('⚠ Teklif Programı proje adlarını göndermedi — ad kontrolü yapılamadı.', '#d97706');
-  else showToast('✅ Teklifler eşitlendi · '+r.named+' teklifin adı kontrol edildi, '+r.renamed+' kayıt yeniden adlandırıldı.');
+  if(window._qrefError) showToast('⚠ Eşitleme tamamlanamadı: '+window._qrefError, '#dc2626');
+  else showToast('✅ Teklifler eşitlendi.');
 }
 
 
@@ -17759,63 +17769,75 @@ function getUserEmail(nameOrRole) {
 
 // Okunabilir mail içeriği oluştur
 
-// ── Teklif adı eşitleme + geçersiz teklif görevleri ──
-// Teklif Programı'nda proje adı değişince fırsat, teklif talebi ve bağlı görevlerin adı da değişir.
-// tpName = Teklif Programı'nda en son görülen ad. Yalnız o ad DEĞİŞİRSE otomatik uygulanır (CRM'de elle verilen ad ezilmez).
-// İlk karşılaşmada adlar farklıysa yalnız "Teklifleri şimdi eşitle" onay sorarak günceller.
-function _quoteNameDiffs(statuses, interactive){
-  const out=[];
-  [['opportunities',state.opportunities],['proposals',state.proposals]].forEach(function(pair){
-    (pair[1]||[]).forEach(function(r){
-      const d = r.quotationId && !r.quotationDeleted && statuses.get(r.quotationId);
-      const name = d && d.exists===true && String(d.projectName||'').trim();
-      if(!name || name==="CRM'den Oluşturuldu") return;
-      // Elle eşitlemede daha önce İptal denen farklar yeniden sorulur
-      const same = name===r.tpName;
-      if(same && !(interactive && String(r.title||'')!==name)) return;
-      out.push({ col:pair[0], id:r.id, name:name, old:String(r.title||''), first:!r.tpName || same });
-    });
-  });
-  return out;
+// ── Proje adı + geçersiz teklif görevleri ──
+// KURAL: proje adı yeni teklif talebinde girilir; Teklif Programı'nda değiştirilemez, fırsat aynı adla açılır.
+// Ad CRM'de düzeltilirse bağlı fırsat/talep, görevler ve teklif aynı ada döner.
+async function pushQuoteName(quotationId, name){
+  if(!quotationId || !name || state.testMode || !_sbxQuoteOk(quotationId) || !TEKLIF_API_KEY) return;
+  try{
+    const res = await fetch(TEKLIF_APP_URL+'/api/v1/crm/rename-quotation', { method:'POST', headers:{'Content-Type':'application/json','x-crm-key':TEKLIF_API_KEY},
+      body: JSON.stringify({ quotationId:quotationId, projectName:String(name).slice(0,300) }) });
+    if(res.status===409){ showToast('🔒 Teklif hazırlandı/gönderildi: teklifteki ad değişmedi. Yeni revizyon açıp kaydı tekrar kaydedin.','#d97706'); return; }
+    if(!res.ok) throw new Error('HTTP '+res.status);
+  }catch(e){ showToast('⚠ Yeni ad Teklif Programı\'na gönderilemedi; kaydı açıp tekrar kaydedin.','#d97706'); }
 }
-async function applyQuoteName(x, rename){
-  const rec=(state[x.col]||[]).find(function(r){ return r.id===x.id; }); if(!rec) return;
-  const upd=Object.assign({}, rec, { tpName:x.name }, rename ? Object.assign({ title:x.name }, stamp()) : {});
-  await saveDoc(x.col, rec.id, upd);
-  const s={}; s[x.col]=state[x.col].map(function(r){ return r.id===rec.id?upd:r; }); setState(s);
-  if(!rename || !x.old || x.old===x.name) return;
-  const swap=function(v){ return String(v||'').split(x.old).join(x.name); };
+async function renameLinkedTasks(col, id, old, name){
+  if(!old || old===name) return;
+  const swap=function(v){ return String(v||'').split(old).join(name); };
   for(const t of (state.tasks||[]).slice()){
-    const linked = x.col==='opportunities'
-      ? (t.linkType==='opportunity' && t.linkId===x.id)
-      : new RegExp('^(teklif_takip|prop_stale7|prop_stale15|prop_late2)_'+x.id+'(_|$)').test(t.dedupeKey||'');
+    const linked = col==='opportunities'
+      ? (t.linkType==='opportunity' && t.linkId===id)
+      : new RegExp('^(teklif_takip|prop_stale7|prop_stale15|prop_late2)_'+id+'(_|$)').test(t.dedupeKey||'');
     if(!linked) continue;
     // Yeni ad eskiyi içeriyorsa ve görev zaten güncellenmişse tekrar eklenmesin
-    if(x.name.indexOf(x.old)>=0 && [t.title,t.linkLabel].some(function(v){ return String(v||'').indexOf(x.name)>=0; })) continue;
+    if(name.indexOf(old)>=0 && [t.title,t.linkLabel].some(function(v){ return String(v||'').indexOf(name)>=0; })) continue;
     const nt=Object.assign({}, t, { title:swap(t.title), linkLabel:swap(t.linkLabel), desc:swap(t.desc) });
     if(nt.title===t.title && nt.linkLabel===(t.linkLabel||'') && nt.desc===(t.desc||'')) continue;
     await personelSaveDoc('tasks', nt);
     setState({ tasks:state.tasks.map(function(y){ return y.id===nt.id?nt:y; }) });
   }
 }
-async function syncQuoteNames(statuses, interactive){
-  const diffs=_quoteNameDiffs(statuses, interactive), ask=[];
-  const report={ named:Array.from(statuses.values()).filter(function(d){ return d && d.exists===true && d.projectName; }).length, renamed:0 };
-  for(const x of diffs){
-    if(x.old===x.name) await applyQuoteName(x, false);
-    else if(!x.first){ await applyQuoteName(x, true); report.renamed++; }
-    else if(interactive) ask.push(x);
+// Aynı işin kayıtları: aynı teklifi kullananlar ve fırsat ile onu doğuran talep. Başka kapsamlı talep/teklif dahil edilmez.
+function _nameGroup(col, rec){
+  const qid=function(x){ return x && x.quotationId && !x.quotationDeleted ? x.quotationId : ''; };
+  const own=qid(rec), out=[];
+  (state.opportunities||[]).forEach(function(o){
+    if(col==='opportunities' && o.id===rec.id) return;
+    if((own && qid(o)===own) || (col==='proposals' && o.proposalId===rec.id)) out.push(['opportunities',o]);
+  });
+  (state.proposals||[]).forEach(function(p){
+    if(col==='proposals' && p.id===rec.id) return;
+    if((own && qid(p)===own) || (col==='opportunities' && rec.proposalId===p.id)) out.push(['proposals',p]);
+  });
+  return { quote: own || out.map(function(x){ return qid(x[1]); }).find(Boolean) || '', others: out };
+}
+// Teklif hazırlandı/gönderildiyse ad kilitlidir: değiştirmek için Teklif Programı'nda yeni revizyon açılır (teklif taslağa döner).
+function quoteNameLocked(col, rec){
+  if(!rec || !rec.id) return false;
+  return [rec].concat(_nameGroup(col, rec).others.map(function(x){ return x[1]; })).some(function(x){
+    return x.quotationId && !x.quotationDeleted && x.quotationStatus && x.quotationStatus!=='DRAFT';
+  });
+}
+function lockQuoteName(input, col, rec){
+  if(!quoteNameLocked(col, rec)) return input;
+  input.readOnly=true; input.style.background='#e4ebf3'; input.style.cursor='not-allowed';
+  return h('div',{},input,h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'🔒 Teklif hazırlandı/gönderildi. Adı değiştirmek için Teklif Programı\'nda yeni revizyon açın.'));
+}
+// col/rec: az önce kaydedilen talep ya da fırsat.
+async function propagateProjectName(col, rec, oldTitle){
+  const name=String((rec&&rec.title)||'').trim();
+  if(!name || !oldTitle || String(oldTitle).trim()===name) return;
+  const g=_nameGroup(col, rec);
+  await renameLinkedTasks(col, rec.id, oldTitle, name);
+  for(const pair of g.others){
+    const c=pair[0], r=pair[1];
+    if(r.title===name) continue;
+    const upd=Object.assign({}, r, { title:name }, stamp());
+    await saveDoc(c, r.id, upd);
+    const s={}; s[c]=state[c].map(function(x){ return x.id===r.id?upd:x; }); setState(s);
+    await renameLinkedTasks(c, r.id, r.title, name);
   }
-  // Her ad çifti ayrı sorulur: birini güncellemek diğerlerini de değiştirmeye zorlamaz
-  const answers=new Map();
-  for(const x of ask){
-    const key=x.old+'\n'+x.name;
-    if(!answers.has(key)) answers.set(key, confirm('Teklif Programı\'ndaki proje adı CRM\'dekinden farklı:\n\nCRM: '+x.old+'\nTeklif: '+x.name+
-      '\n\nTamam: CRM\'de fırsat, talep ve görev adları güncellenir.\nİptal: CRM adı korunur.'));
-    await applyQuoteName(x, answers.get(key));
-    if(answers.get(key)) report.renamed++;
-  }
-  return report;
+  await pushQuoteName(g.quote, name);
 }
 // Otomatik teklif görevi hâlâ geçerli mi? Geçersizse iptal sebebi döner.
 function _obsoletePropTaskReason(t){
@@ -18061,8 +18083,6 @@ async function syncQuotationRefs(interactive) {
         [...document.querySelectorAll('.apro-no-sb')].forEach((el, i) => { if (_scrollSave[i]) el.scrollLeft = _scrollSave[i]; });
       });
     }
-    const nameReport = await syncQuoteNames(statuses, interactive);
-    if(interactive) window._qnameReport = nameReport;
     await cancelObsoleteQuoteTasks();
     if (legacyFixed > 0) showToast('📨 ' + legacyFixed + ' eski teklif kaydının durumu Teklif Programı\'na göre güncellendi.', '#0284c7');
     // Otomatik "Gönderildi" olan talepler için fırsatı oluştur (yönetici olmayan oturumda da kuralla izinlidir: talep Gönderildi)
