@@ -1,6 +1,69 @@
 # A-PRO Mühendislik CRM — Aktif Durum
-> Son güncelleme: 10 Aralık 2026 — CRM son commit `a431a79` · Teklif Programı `b480c5f` (ikisi de canlı)
+> Son güncelleme: 21 Aralık 2026 — CRM `46c2682` · Teklif Programı `0fe00fd` (ikisi de canlıda)
 > Geliştirme geçmişi (Mayıs–Kasım 2026): `progress-arsiv-2026.md`
+
+---
+
+## 📅 21 Aralık 2026 — Günün ilerleyişi (hepsi canlıda)
+
+| İş | Ne değişti | Commit |
+|---|---|---|
+| Görevler: Depo | Elle görev eklerken "📦 Depo / Sevkiyat" bağlamı; sevkiyat ve sevk talebi görevleri Depo altında | `697ed45` |
+| Periyodik bakım | Vadeye 30 gün kala herkes icrayı açıp tamamlayabilir; daha erkeni yönetici onayı | `65e3d16` |
+| Teklif görevleri | Teklif talebi silinince açık teklif görevleri iptal; teklif silinince "Teklif takibi" görevi iptal | `24126bb` |
+| Teklif formatı | Format değişikliği talebe de eşitlenir; Satış Türü'nden ayrı "📄 format" etiketi | `f41b0cd` |
+| Teklifleri şimdi eşitle | Süren otomatik turu bekler, hata varsa bildirir | `7c2a8d7` |
+| **Proje adı** | Ad yeni teklif talebinde girilir, Teklif Programı'nda kilitli, fırsat aynı adla açılır. Düzeltme CRM'de: talep, fırsat, görevler ve teklif birlikte. Teklif hazırlandıktan sonra kilitli (yeni revizyon gerekir) | `46c2682` · Teklif `7231b58` |
+| İş programı revizesi | Düzeltmeye dönen programda "Kaydet" yeniden onaya göndermeyi sorar; şeritte "Yeniden onaya gönder"; aynı gün tekrar bildirim | `46c2682` |
+
+**Aynı gün Teklif Programı'nda:** kur çevrimi tüm modüllerde tutarlı (`6e56062`), işçilik dağıtımı her seferinde ana fiyattan (`0fe00fd`). Ayrıntı Teklif Programı `progress.md`.
+
+**Canlıda kontrol edilecekler**
+- İlk yeni teklif talebinde: ad teklifte 🔒 mi, gönderilince fırsata aynen geçiyor mu.
+- Limak iş programı: Servet SAVAŞÇI "Yeniden onaya gönder"e basacak → yönetici onayı.
+- Eskiden farklı kalmış adlar kendiliğinden düzelmez; CRM'de adı değiştirip kaydedince teklife de yazılır.
+
+---
+
+## 📍 Proje icra sistemi — ilerleyiş (17 Aralık 2026)
+
+**Amaç:** Görevler projenin gerçek sırasına göre açılsın; aşama, ilgili görev bitmeden geçilmesin.
+
+| Adım | Durum | Commit |
+|---|---|---|
+| 10 görevlik icra planı, görev bazlı aşama kilidi | ✅ canlı | `2c6161f` |
+| Devam eden projeler için "Yeni plana geçir" ekranı | ✅ canlı | `a807ecf` |
+| Yeni planda iş programı aylık güncellenir (17 Aralık: 15 güne çevrildi) | ✅ canlı | `cf36222` → `7601131` |
+| İş programında yönetici onayı (onaysız çıktıda ONAYSIZ) | ✅ canlı | `3975cf7` |
+| İSG bitmeden saha işleri açılmaz/kapanmaz | ✅ canlı | `da00c19` |
+| Eksik kayıt uyarıları (saha raporu 3 iş gününde bir, iş programı 15 günde bir, hakediş aylık, kapanış); yalnız uyarır, görev açmaz (17 Aralık) | ✅ canlı | `7601131` |
+| Sıralı icra: program satırı → saha görevi, saha raporu → gerçekleşen %, montaj/test sırası, otomatik aşama, 🧭 Sıradaki işin (17 Aralık) | ✅ canlı | `32a1d8c` |
+| Revizyon görevi akışı (gerekçe + süre, yeni görev, onayla asıl görev kapanır); ofis/tedarik/test/kabul satırları görevle %100 (17 Aralık) | ✅ canlı | `159517c` |
+| Proje sorumluları penceresi (icra başında), sorusuz sorumlu devri, yönetici dışı başlatmada onay; çift Stok-Sevkiyat kutusu (17 Aralık) | ✅ canlı | `ce8617d` |
+| Proje bazlı süre/vade planı | ⬜ yapılmadı | — |
+
+**Bugünkü işleyiş (yeni plan, 17 Aralık)**
+1. **Başlatma:** Anahtar teslim "Kazanıldı" ya da "🏗 İcraya başlat" → yönetici **Proje sorumluları** penceresinde saha sorumlusu, yönetici, proje, satın alma, idari, depo (+ isteğe bağlı iş başı/montaj, hakediş günü) seçer; görevler bu kişilere açılır. Yönetici dışı başlatmada önerilerle başlar, onaylanmadan İş başlangıcı kapanmaz. Sonradan **👥 Sorumlular** ile değişiklikte açık görevler sorusuz devredilir.
+2. **Plan görevleri (10):** kazanımda İş başlangıcı, Tasarım, Satın alma, Saha planı; iş başına göre İSG, Saha teslimi; satın almadan sonra Sevkiyat; montaj tarihinde İmalat ve montaj; sonra Test → Geçici kabul. Kilitler: kontrol maddeleri, İSG, iş başı/montaj tarihi, onaylı iş programı (Saha planı), sorumlu onayı.
+3. **Saha işleri:** onaylı programdaki her "SAHA MONTAJ" satırı başlangıç haftasında saha sorumlusuna görev olur. İlerleme saha raporunda "% bitti" ile girilir → programa yazılır (kayıt tutulur) → %100 olan görev kapanır. Tüm saha işleri %100 → montaj kapanır → test açılır. Ofis/tedarik/test/kabul satırları ilgili görev kapanınca %100.
+4. **Aşama:** engel kalmayınca kendiliğinden ilerler (hakediş günü şartı); Kapanış'a geçince kesin hakediş görevi (30 iş günü, kapanışı kilitlemez). Yönetici istisna olarak gerekçeyle geçebilir.
+5. **Sıklıklar:** saha raporu 3 iş gününde bir (test bitene kadar), iş programı 15 günde bir, hakediş aylık (tutar elle). Eksikler sarı kutuda uyarı; hakediş/montaj kapatırken ve proje kapanışında sorulur.
+6. **Revizyon:** yönetici "↩ Revizyon iste" (gerekçe + süre) → asıl görev "Revizyon"da bekler, aynı kişiye "↩ Revizyon n" görevi; onaylanınca asıl görev kapanır.
+7. **Kapanış:** imzalı Devreye Alma Checklist + imzalı Servis Formu + kapanış engeli kalmaması.
+8. **🧭 Sıradaki işin** kartı (Görevler ekranı): her projede yapılabilir sıradaki iş ve saha raporunun en geç günü.
+
+**Canlı deneme (17 Aralık, deneme modu — veritabanına yazılmadı):** baştan sona 23 adım yürütüldü; görev açılışları, kilitler, otomatik aşama, saha raporu → %, hakediş → fatura → tahsilat zinciri doğrulandı. Bulunan ve düzeltilenler: ofis/test satırları %0 kalıyordu; revizyon ayrı görev değildi; sorumlular icra başında seçilmiyordu; saha raporundaki onay kutuları işaretsizken işaretli görünüyordu; Stok-Sevkiyat kutusu çiftti.
+
+**Canlı projeler (17 Aralık)**
+- **Rivulis:** yeni planda, İmalat/Montaj. KESME ve KEPÇE KAZMA görevleri Servet'e açıldı (saha raporuyla % girilecek); HDPE (31.12 haftası) ve POMPA ODASI (Şubat) sırası gelince açılır. Test, saha işleri %100 olmadan kapanmaz. Programın sıradaki güncellemesi 29.12.
+- **Limak:** yeni plana geçmiş (Satın Alma aşaması); eski "İş programı hazırla" görevi 25.11'den beri açık — elle kapatılmalı/silinmeli.
+- **Henkel:** eski planda; yeni plana geçirilmesi önerildi.
+
+**Kullanıcı ayarı:** Satın alma için Ahsen TEKE'ye "Satın Alma (Proje Grubu)" ek departmanı işaretlendi (17 Aralık).
+
+**Kod / test:** bloklar `İCRA PLANI v2`, `PROJE UYARILARI`, `SIRALI İCRA`, `PROJE SORUMLULARI` (index.html). Testler: `tests/proj-gate-test.js`, `proj-uyari-test.js`, `proj-sirali-test.js`, `task-revise-test.js` (hepsi geçiyor).
+
+**Sıradaki:** Limak'taki eski iş programı görevini temizle → Henkel'i yeni plana geçir → Rivulis'te saha raporlarıyla ilerleme girilmesini takip et → uyarıların engele çevrilmesine karar ver → proje bazlı süre/vade planı.
 
 ---
 
@@ -149,6 +212,76 @@
 
 ## 📋 Aralık 2026 Özet Değişiklikleri
 
+### 15 Aralık — Yüklenici değişimi ve Teklif Programı müşteri senkronu (canlı)
+(CRM `af2021a`, `4946b17`; Teklif Programı `99a59a4`, `c7efbd8`, `d5920db`, `9aee098` — ayrıntı Teklif Programı `progress.md`)
+- Revizyon nedenine "Yüklenici firma değişti" eklendi (bakım kapsamı penceresi `MT_REV_REASONS`). Performans değerlendirmesinde revizyon sayılmaz, puan düşmez.
+- **Müşteri senkronu:** CRM veriler yüklenince tüm firmaları Teklif Programı'na gönderir (`syncAllCustomersToTeklif`; değişiklik yoksa 30 dk içinde tekrarlanmaz). Yeni eklenen firma da artık anında gider (eskiden yalnız düzenleme gidiyordu). Alanlar `_tpCut` ile 200 karaktere kesilir, hata konsola `[CRM→Teklif]` önekiyle yazılır.
+- Neden: firmalar Teklif Programı'na yalnız teklif açılınca geçiyordu ve bir kaydın 381 karakterlik telefonu paketi reddettiriyordu. Canlıda 126 firmanın tamamı aktarıldı (GK HOLDING dahil).
+
+### 14 Aralık — Gün özeti: arıza tarifesi, teklif formatları, indirim kuralları, bakım çıktıları (canlı)
+**Fiyat, maliyet ve indirim oranları bu depoya yazılmaz; hepsi Teklif Programı deposundadır.**
+
+**Arıza çağrısı** (CRM `216fa4d`; Teklif Programı `bab3976`, `99a9c2d`, `413a563`)
+- Bedel sabit € tarifesi: il (Ankara içi/dışı), zaman ve sözleşme durumu belirler; ilk iş günü tek fiyat, sonraki günler ek. Formda yalnız İl, İş günü, Zaman kaldı.
+- Açıklamalara kapsanan gün, ek gün faturalama ve TCMB döviz satış kuru maddesi eklendi (yeni açılan tekliflerde).
+- Teklif türü penceresi Türkçe seçili gelir; pasif düğme eksik seçimi yazar.
+
+**Teklif formatları** (Teklif Programı `147f297`)
+- Birim Fiyatlı düzen geri getirildi: yatay, malzeme ve işçilik ayrı (ekran, önizleme, PDF, Excel). Neden: bakım için yapılan değişiklik formatın kendisini değiştirmişti.
+- Servis ve periyodik bakım teklifleri Sistem Satış düzeninde. **Bu teklifler için Birim Fiyatlı şablon değiştirilmez.** Teklif Master'a dokunulmadı.
+
+**Bakım fiyatı ve indirim** (CRM `e2c7d51`, `43b59d3`; Teklif Programı `0c7d1a0`)
+- Bakım paketi zorunlu ve belirgin seçim; "İş günü (tek ziyaret)" uyarısı ve yıllık toplam.
+- İndirimde ziyaret tabanı ve tahmini maliyetin büyüğünün altına inilmez.
+- Servis tekliflerinde personelin indirim yetkisi sınırlı; üzeri yönetici. Sınır ve taban personele gösterilmez (CRM fiyat hesabında yalnız liste tutarı).
+- Teknik personel gün maliyeti güncellendi.
+
+**Bakım / servis çıktıları** (Teklif Programı `4841034`, `8616f19`, `f13c9f1`, `75eca6a`)
+- "İlgili" alanında yalnız ad soyad.
+- Kapsam/Periyotlar ve Hizmet İçeriği önizlemeye ve teklif ekranına geri geldi (yalnız bakım tekliflerinde).
+- "Dahil olmayanlar": yakıt çıkarıldı; sarf malzeme Standart/Kapsamlı pakette yazmaz.
+
+**Doğrulama:** Teklif Programı 1.230 birim, 44 veritabanlı test; CRM testleri geçti. Görsel kontroller yerel kopyada yapıldı; canlı kontrol kullanıcıda.
+
+**Araç:** graphify haritaları iki projede de `graphify-out/` (yerel, git dışı). Büyük değişiklikten sonra güncellenir.
+
+### 14 Aralık — Teklif eşitlemesi, "Fırsatı Aç" (canlı: Teklif Programı `e13bbc3`, CRM `8fa8d3f`)
+- Bağlı tekliflerin durumu tek istekte sorulur; ayrıntı yalnız durumu değişen teklifte alınır. Sekmeye dönünce (30 sn'den eskiyse) hemen eşitlenir, açık formda çalışmaz; 15 dk'lık tur aynı.
+- "Son Düzenleyen" artık yalnız teklif durumu değiştiğinde güncellenir.
+- Servis Talepleri'nden "Fırsatı Aç" kaldırıldı (sonuç Fırsatlar sayfasından girilir).
+- [ ] Neon / Vercel kullanımı birkaç gün sonra kontrol edilecek; artış varsa dönüş bekleme süresi uzatılır (`QREF_RETURN_GAP_MS`).
+
+### 13 Aralık — Gönderilen teklif koruması, dahil çağrı, tutar sütunu (canlı: Teklif Programı `10bd9ab`, CRM `5dec8d3`)
+- Taslağa alınan teklifte yeni revizyon açılır; gönderilen revizyon değişmez. Gönderilmiş teklifte para birimi değişmez, yeniden hesaplanmaz; gönderilmiş revizyonu yalnız yönetici siler.
+- Pakete dahil arıza çağrısı kişi ve gün sayısından bağımsız ücretsiz.
+- Servis Talepleri tablosundan "Tutar (€)" sütunu kaldırıldı.
+- [ ] A-Pro-BT-26-0016: Servis İndirimi 40 olarak geri girilip toplam PDF ile karşılaştırılacak, durum "Gönderildi" yapılacak.
+- [ ] İndirimin neden sıfırlandığı bulunamadı.
+
+### 13 Aralık — Paket kartları, arıza kişi sayısı (canlı: Teklif Programı `e81cff5`, CRM `a5d726f`)
+- Satış türü etiketi "Periyodik Bakım"; arıza çağrısı kutusu müşterinin altında kırmızı uyarı kartı.
+- Bakım teklifinde paket seçimi açıklamalı kartlar; Teklif Programı çıktılarına (yazdır/PDF/Excel) paket açıklaması; Standart/Kapsamlı'da sarf dahil cümlesi.
+- Arıza çağrısında kişi sayısı: maliyetten hesaplanır, taban altına inmez; pakete dahil çağrı hakkı kişi sayısından bağımsızdır (kullanıcı kararı; ilave gün ücretli).
+- [ ] Canlıda deneme modunda Standart paket teklifi ve dahil arıza teklifi açılıp yazdır/PDF/Excel kontrol edilecek.
+- [ ] Fiyat politikası Word belgesi güncellenecek: sarf (Standart/Kapsamlı pakete dahil) ve arıza çağrısında kişi sayısı.
+
+### 13 Aralık — Bakım teklifi otomatik fiyat + arıza çağrısı (canlı)
+**Fiyat ve maliyet rakamları bu depoya YAZILMAZ (depo herkese açık).** Tasarım ve tutarlar Teklif Programı deposundadır: `docs/superpowers/specs/2026-12-13-bakim-maliyet-fiyatlandirma-design.md`.
+- **Bakım teklifi (`d331570`, `75c2c1b`):** CRM'de il başına kişi, iş günü, ulaşım ve paket girilir; "Fiyatı Hesapla" ile tutar görünür; teklif Teklif Programı'nda fiyatlı açılır. Deneme modunda da hesaplanır.
+- **Arıza çağrısı (`6667bf3`):** Servis Talepleri → "+ Yeni Teknik Servis" → Notlar altındaki "🚨 Arıza çağrısı" kutusu. Sözleşmeli / sözleşmesiz durumu kendiliğinden bulunur; Kapsamlı pakette dahil çağrılar sayılır; teklif tarifeden fiyatlı açılır.
+- **Periyot notu:** önerilenin altındaki periyotta bakım raporuna ve sözleşme penceresine eklenir (basılan sözleşme belgesi CRM'de yok).
+- **Fiyat güncelleme hatırlatması:** fiyat tablosu 90 günü geçince yöneticiye görev + bildirim, 15 günde bir tekrar.
+- **Politika belgesi:** `…2027 v2.docx` hazırlandı (eski sürüm duruyor).
+
+### 11–13 Aralık — Bakım Fiyat Politikası Belgesi (dahili doküman)
+- Word belgesi hazırlandı; güncel sürüm `…2027 v2.docx` (tutarlar belgede).
+- **Konum:** `Gerekli olan A-PRO Dökümanlar /Bakım Fiyat Politikası/Yangın Sistemleri Bakım Fiyat Politikası 2027.docx`
+- **Açık:** mevcut sözleşme tutarlarıyla karşılaştırma henüz yapılmadı.
+
+### 13 Aralık — Teklif Programı (canlı — `b7f2bfd`)
+- Gaz modülü güncellenince opsiyonel ürünler (limit switch, kontak çıkışlı manometre) son mahale toplanıyordu; artık kendi mahalinde kalır. Mevcut teklif yeniden kaydedildi; kullanıcı PDF'te doğruladı.
+- Kullanıcı kuralı: giriş gerektiren siteler Chrome'da açılır (genel `~/.claude/CLAUDE.md`).
+
 ### 10 Aralık — Özet (canlı — `2d19436` … `a431a79`)
 **Konu:** periyodik bakım teklifinin tekliften sözleşmeye uçtan uca kurulması.
 
@@ -206,6 +339,22 @@
 
 ## ⚠️ Açık / İzlenecek Maddeler
 
+**14 Aralık'tan açık kalanlar**
+- [ ] Teknik personel gün maliyeti muhasebeden doğrulanacak (gerçek maliyet daha yüksekse indirim tabanı zararı önlemez).
+- [ ] 11–14 Aralık arasında ekrandan eklenen/düzenlenen birim fiyatlı satırlarda işçilik fiyatı silinmiş olabilir; kontrol edilecek.
+- [ ] Canlıda kontrol: bakım formu (paket, süre uyarısı), personel hesabıyla sınır üstü indirim, bakım önizlemesi/PDF/Excel.
+- [ ] Yönetici indirim tabanının altına hâlâ inebiliyor (yalnız uyarı alır) — kalacaksa bilinçli karar.
+- [ ] İndirim sınırı satış (sistem/ürün) tekliflerine uygulanmadı — kullanıcı kararı.
+
+### Bakım / arıza fiyatlandırma (13 Aralık)
+- [x] Arıza çağrısı canlıda deneme modunda test edildi (13 Aralık): form, sözleşmeli/sözleşmesiz/Kapsamlı tarife, mesai dışı, tatil, ek gün, ek km, TRY ve EUR taslak teklif, yazdırma görünümü doğru.
+- [x] Arıza teklifinin PDF ve Excel çıktısı kontrol edildi (demo kurumu, diske indirilmeden): kalem, tutar, ticari şartlar doğru; Excel'de formül yok.
+- [ ] Dahil (Kapsamlı) çağrı mesai dışı / tatilde de 0 TL — tasarımda (9b) yazmıyor, kullanıcı kararı.
+- [x] **Elle açılan sözleşmede Kapsamlı paket:** bakım sözleşmesi penceresine "Bakım paketi" alanı eklendi (`020cd23`, canlı).
+- [ ] **E-posta hatırlatması yok:** iki programda da çalışan e-posta gönderimi bulunmuyor; gönderim servisi hesabı gerekir.
+- [ ] **Ayarlar → Bakım Fiyatları ekranı** (Teklif Programı): kullanıcı kararı bekliyor; veritabanı değişikliği gerektirir. O zamana kadar fiyat güncellemesi kodla yapılır.
+- [ ] Periyot notu ve arıza şartları avukata okutulacak.
+
 ### Acil / Veri Girişi Gerekli
 - [ ] Her aktif projede **hakediş günü** seçilmeli (zorunlu alan — seçilmeden aşama geçişi ve aylık görev kapalı)
 - [x] **Bakım tutarları** girildi (üç sözleşmede ₺ ve € karşılığı var — 10 Aralık)
@@ -216,7 +365,6 @@
 ### Teknik / Tasarım
 - [ ] **İlk gerçek bakım teklifinde kontrol:** "📝 Revize Et" ve KAZANILDI sonrası lokasyon başına sözleşme/tutar bölünmesi (yalnız test ortamında denendi; canlı deneme gerçek A-Pro-BT numarası harcar)
 - [ ] **Deneme modunda teklifi "Hazırla"ya almayın:** numara serisi demo ve gerçek hesapta ortak, gerçek seriden numara atlar
-- [ ] **Kârlılık KDV düzeltmesi** (Teklif Programı `078468a`): bir sonraki prim ödemesinden önce kârlılık ve hak edişler yeniden gözden geçirilmeli; kaç teklifin etkilendiği bakılmadı
 - [ ] Mahal / tüp bazında bakım raporu ve tartım tablosu (bugün tüm mahaller tek kontrol listesinde)
 - [ ] Ticari site (teklif.nextaura.tr) `main` yayınlarını almıyor; Vercel proje bağlantısı kontrol edilmeli (A-PRO etkilenmez)
 - [ ] "rr" deneme teklifi (gerçek hesapta, numarasız taslak) işi bitince silinebilir
@@ -313,3 +461,27 @@
 - **CRM teknik kurallar:** [`CLAUDE.md`](CLAUDE.md)
 - **Teklif Programı entegrasyon:** `A-PRO TEKLİF PROGRAMI/docs/crm-integration.md`
 - **Proje haritası:** `CLAUDE-HAZIRLANAN PROJE DATABASE/PROJE-HARITASI.md`
+
+## 14 Aralık 2026 — İcra planı v2, 1. adım (canlı — `2c6161f`)
+- Yeni başlayan projeler `planV:2`: 10 görev (`PLAN_ITEMS`), kontrol maddeleri, İB/MB ve sabit sorumlular (proje penceresi), `planSync()` sırası gelen görevi açar.
+- Aşama kilidi görev bazlı (`projBlockers` / `taskLockStage`), eski projelerde başlığa göre; yönetici gerekçeyle geçebilir. Hakediş/fatura görevleri aşama kilitlemez.
+- Test: `tests/proj-gate-test.js`. Tasarım: `docs/superpowers/specs/2026-12-14-proje-icra-gorev-modeli-design.md`.
+- Kalan: proje bazlı süre/vade planı.
+- 2. adım (canlı — `a807ecf`): proje penceresinde "Yeni plana geçir" (`planGecSuggest/Apply`, `buildPlanGecModal`, `planDone`, `planMoved` performans dışı).
+
+## 14 Aralık 2026 — Gün sonu özeti
+
+### CRM (canlı)
+- `a807ecf`, `cf36222`, `3975cf7`: "Yeni plana geçir" ekranı; yeni plandaki projede iş programı için aylık güncelleme tarihi; iş programında yönetici onayı.
+- `da00c19`: **İSG şartı** — "İSG ve saha mobilizasyonu" bitmeden teslim/montaj/test/kabul görevleri açılmaz ve kapatılamaz; geçmiş iş başı tarihinde onay sorulur. Revize edilen görevde tamamlanma tarihi yenilenir. Testler: `tests/proj-gate-test.js`, `tests/task-revise-test.js`; kullanım kılavuzu güncellendi.
+
+### Teklif Programı ve doküman
+- Bakım maliyet hesabı güncellendi (yemek eklendi, şehir dışı harcırah kaldırıldı; canlı — `9a48e78`). Tutarlar yalnız özel depoda ve fiyat politikası belgesinde.
+- "Bakım Fiyat Politikası 2027 v2.1" belgesi canlı hesaba göre yenilendi (v2 duruyor).
+
+### Açık
+- [ ] Eski açık montaj görevleri (İSG bitmemiş projelerde) açık kalır; gerekirse yönetici vadeyi uzatır.
+- [ ] Aynı gün geç kapatma algılanmıyor (tamamlanma yalnız tarih olarak tutuluyor).
+- [ ] `tasks` Firestore kuralı durum alanlarını kısıtlamıyor (atanan kişi kendi görevini onaylayabilir); kural değişikliği karar bekliyor.
+- [ ] Sistem listesi olmayan bakım kayıtlarında sonraki vade tamamlanma gününden hesaplanıyor (takvim kayar).
+- [ ] `tests/perf-prim-harness.js` ve `perf-prim-ui-harness.js` çalışmıyor (`state is not defined`; bugünkü değişikliklerden önce de böyleydi).
