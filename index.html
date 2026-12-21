@@ -4309,12 +4309,12 @@ function buildMaintModal(item) {
         h('div',{style:{fontSize:'11px',color:'#0369a1',marginTop:'4px'}},'Bu programın tüm bakımları tamamlandı. Sözleşme yenilendiyse yeni dönemi başlatın (geçmiş korunur).'))
     : h('span');
   const mtDue = item ? maintNextDue(item) : '';
-  const mtPremature = !!(mtDue && today() < mtDue);
+  const mtPremature = maintTooEarly(mtDue);
   const mtIsAdmin = !!(state.currentUser && state.currentUser.isAdmin);
   const mtOccNum = item ? maintNextOccurrenceNumber(item) : null;
   const mtBtnLabel = '✅ '+(mtOccNum ? (mtOccNum+'. ') : '')+'Servis Hizmetini Tamamla';
-  const mtCaption = mtPremature ? ('Vade: '+_toTR(mtDue)+(mtIsAdmin?' — admin onayıyla erken tamamlanabilir':' — henüz gelmedi')) : '';
-  const mtPrematureMsg = '⚠️ Bu ziyaretin vadesi henüz gelmedi ('+_toTR(mtDue)+'). Erken tamamlama için admin onayı gerekir.';
+  const mtCaption = mtPremature ? ('Vade: '+_toTR(mtDue)+(mtIsAdmin?' — admin onayıyla erken tamamlanabilir':' — en erken '+_toTR(_addDay(String(mtDue).slice(0,10),-MAINT_TASK_LEAD_DAYS)))) : '';
+  const mtPrematureMsg = mtPremature ? maintEarlyMsg(mtDue) : '';
   const mtBlocked = mtPremature && !mtIsAdmin;
   const mtBtnColor = mtBlocked?'#cbd5e1':(mtPremature?'linear-gradient(135deg,#d97706,#b45309)':'linear-gradient(135deg,#16a34a,#15803d)');
   const mtBtnFg = mtBlocked?'#475569':'#fff';
@@ -4706,9 +4706,9 @@ async function maintVisitDone(m){
   if(!maintHasSystems(m)){ showToast('⚠️ Önce sistem ve periyot ekleyin.','#d97706'); return; }
   const recordDue = mtRecordNextDue(m.mtSystems);
   if(!recordDue){ showToast('⚠️ Geçerli vade bulunamadı.','#d97706'); return; }
-  if(today() < recordDue){
+  if(maintTooEarly(recordDue)){
     const isAdmin = !!(state.currentUser && state.currentUser.isAdmin);
-    if(!isAdmin){ showToast('⚠️ Bu ziyaretin vadesi henüz gelmedi ('+_toTR(recordDue)+'). Erken tamamlama için admin onayı gerekir.','#d97706'); return; }
+    if(!isAdmin){ showToast(maintEarlyMsg(recordDue),'#d97706'); return; }
     if(!confirm('Bu ziyaretin vadesi '+_toTR(recordDue)+'. Erken tamamlanacak — admin onayıyla devam edilsin mi?')) return;
   }
   if(!clHasFreshCompleted('maintenance', m.id, m.mtLastDone||'')){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
@@ -12938,15 +12938,18 @@ function _addMonth(iso, n){ const dt=_toDate(iso); if(!dt) return ''; const d0=d
 function maintPeriod(m){ return (m && m.mtPeriod) || ''; }
 function maintPeriodDays(m){ return (m && Number(m.mtPeriodDays)) || 0; }
 function maintNextDue(m){ return (m && m.mtNextDue) || ''; }
+// Erken bakım penceresi: vadeye MAINT_TASK_LEAD_DAYS (30) gün kala herkes icrayı açıp tamamlayabilir; daha erkeni admin onayı ister.
+function maintTooEarly(due){ return !!due && _diffDays(String(due).slice(0,10)) > MAINT_TASK_LEAD_DAYS; }
+function maintEarlyMsg(due){ const d=String(due).slice(0,10); return '⚠️ Bu ziyaretin vadesi '+_toTR(d)+'. Bakım en erken '+_toTR(_addDay(d,-MAINT_TASK_LEAD_DAYS))+' tarihinde açılabilir; daha erkeni için admin onayı gerekir.'; }
 // PERİYODİK BAKIM İCRASI: ziyaret akışı Planlı → Randevulu → İcrada → Tamamlandı. "İcrada" = bu ziyaretin (güncel vadenin) icrası başlatıldı;
 // ziyaret tamamlanınca vade ilerler ve işaret kendiliğinden düşer (mtIcra.due artık güncel vadeye eşit olmaz).
 function maintIcraActive(m){ const d=maintNextDue(m); return !!(m && m.mtIcra && d && String(m.mtIcra.due).slice(0,10)===String(d).slice(0,10)); }
 async function maintStartIcra(m){
   if(!maintIsTracked(m)){ showToast('⚠️ Önce sistem/periyot ve ilk vade girin.','#d97706'); return; }
   const due=String(maintNextDue(m)).slice(0,10);
-  if(today() < due){
+  if(maintTooEarly(due)){
     const isAdmin = !!(state.currentUser && state.currentUser.isAdmin);
-    if(!isAdmin){ showToast('⚠️ Bu ziyaretin vadesi henüz gelmedi ('+_toTR(due)+'). Erken icra için admin onayı gerekir.','#d97706'); return; }
+    if(!isAdmin){ showToast(maintEarlyMsg(due),'#d97706'); return; }
     if(!confirm('Bu ziyaretin vadesi '+_toTR(due)+'. İcra erken başlatılacak — admin onayıyla devam edilsin mi?')) return;
   }
   const me=(state.currentUser && state.currentUser.displayName) || '';
@@ -13664,9 +13667,9 @@ function maintDaysLeft(m){ return maintIsTracked(m) ? _diffDays(maintNextDue(m))
 // durumu yeni döngü için "Henüz Verilmedi"ye geri al. Kayıt: saveMaint deseni.
 async function maintDone(m){
   if(!maintIsTracked(m)){ showToast('⚠️ Önce periyot ve ilk vade tarihi girin.','#d97706'); return; }
-  if(today() < maintNextDue(m)){
+  if(maintTooEarly(maintNextDue(m))){
     const isAdmin = !!(state.currentUser && state.currentUser.isAdmin);
-    if(!isAdmin){ showToast('⚠️ Bu ziyaretin vadesi henüz gelmedi ('+_toTR(maintNextDue(m))+'). Erken tamamlama için admin onayı gerekir.','#d97706'); return; }
+    if(!isAdmin){ showToast(maintEarlyMsg(maintNextDue(m)),'#d97706'); return; }
     if(!confirm('Bu ziyaretin vadesi '+_toTR(maintNextDue(m))+'. Erken tamamlanacak — admin onayıyla devam edilsin mi?')) return;
   }
   if(!clHasFreshCompleted('maintenance', m.id, m.mtLastDone||'')){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
@@ -13675,7 +13678,8 @@ async function maintDone(m){
   const me = (state.currentUser && state.currentUser.displayName) || '';
   const now = today();
   const hist = [...maintHistory(m), {at:now, dueAt:(m.mtNextDue||''), completedOn:now, by:me, note:note||''}];
-  const nextDue = computeNextDue(now, maintPeriod(m), maintPeriodDays(m));
+  const due = String(maintNextDue(m)).slice(0,10);
+  const nextDue = computeNextDue(now < due ? due : now, maintPeriod(m), maintPeriodDays(m));   // erken bakım takvimi öne çekmez
   const data = {...m, mtLastDone:now, mtHistory:hist, mtNextDue: nextDue || m.mtNextDue, mtIcra:null, status:'Hizmet Henüz Verilmedi', ...stamp()};
   setState({saving:true});
   await persistMaint(data, {visitDone:true});
