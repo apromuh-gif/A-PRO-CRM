@@ -58,8 +58,13 @@ function fn(name){
   // Reddedilirse bir daha sorulmaz
   ctx.state.opportunities=[{id:'o2',quotationId:'q2',title:'Benim adım'}]; ctx.state.proposals=[];
   answer=false; const m=new Map([['q2',{exists:true,projectName:'Teklif adı'}]]);
-  await ctx.syncQuoteNames(m,true); await ctx.syncQuoteNames(m,true);
-  assert.strictEqual(ctx.state.opportunities[0].title,'Benim adım'); assert.strictEqual(asked,2);
+  await ctx.syncQuoteNames(m,true); await ctx.syncQuoteNames(m,false);
+  assert.strictEqual(ctx.state.opportunities[0].title,'Benim adım'); assert.strictEqual(asked,2,'otomatik tur tekrar sormaz');
+  // Elle eşitleme reddedileni yeniden sorar (yanlış İptal geri alınabilir) ve rapor bırakır
+  answer=true; const rep=await ctx.syncQuoteNames(m,true);
+  assert.strictEqual(asked,3); assert.strictEqual(ctx.state.opportunities[0].title,'Teklif adı');
+  assert.deepStrictEqual([rep.named,rep.renamed],[1,1]);
+  ctx.state.opportunities=[{id:'o2',quotationId:'q2',title:'Benim adım'}];
   // Eski API (projectName yok) → dokunulmaz
   await ctx.syncQuoteNames(new Map([['q2',{exists:true}]]),true);
   assert.strictEqual(ctx.state.opportunities[0].title,'Benim adım');

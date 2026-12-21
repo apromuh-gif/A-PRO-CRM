@@ -17728,8 +17728,12 @@ function maybeSyncQuotationRefs(minGap) {
 async function syncQuotationRefsNow() {
   showToast('🔄 Teklifler eşitleniyor…', '#0369a1');
   try { if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(Date.now())); } catch(e) {}
+  window._qnameReport = null; window._qrefError = '';
   await syncQuotationRefs(true);
-  showToast('✅ Teklifler eşitlendi.');
+  const r = window._qnameReport;
+  if(!r) showToast('⚠ Eşitleme tamamlanamadı' + (window._qrefError ? ': '+window._qrefError : '.'), '#dc2626');
+  else if(!r.named) showToast('⚠ Teklif Programı proje adlarını göndermedi — ad kontrolü yapılamadı.', '#d97706');
+  else showToast('✅ Teklifler eşitlendi · '+r.named+' teklifin adı kontrol edildi, '+r.renamed+' kayıt yeniden adlandırıldı.');
 }
 
 
@@ -17759,14 +17763,17 @@ function getUserEmail(nameOrRole) {
 // Teklif Programı'nda proje adı değişince fırsat, teklif talebi ve bağlı görevlerin adı da değişir.
 // tpName = Teklif Programı'nda en son görülen ad. Yalnız o ad DEĞİŞİRSE otomatik uygulanır (CRM'de elle verilen ad ezilmez).
 // İlk karşılaşmada adlar farklıysa yalnız "Teklifleri şimdi eşitle" onay sorarak günceller.
-function _quoteNameDiffs(statuses){
+function _quoteNameDiffs(statuses, interactive){
   const out=[];
   [['opportunities',state.opportunities],['proposals',state.proposals]].forEach(function(pair){
     (pair[1]||[]).forEach(function(r){
       const d = r.quotationId && !r.quotationDeleted && statuses.get(r.quotationId);
       const name = d && d.exists===true && String(d.projectName||'').trim();
-      if(!name || name==="CRM'den Oluşturuldu" || name===r.tpName) return;
-      out.push({ col:pair[0], id:r.id, name:name, old:String(r.title||''), first:!r.tpName });
+      if(!name || name==="CRM'den Oluşturuldu") return;
+      // Elle eşitlemede daha önce İptal denen farklar yeniden sorulur
+      const same = name===r.tpName;
+      if(same && !(interactive && String(r.title||'')!==name)) return;
+      out.push({ col:pair[0], id:r.id, name:name, old:String(r.title||''), first:!r.tpName || same });
     });
   });
   return out;
@@ -17792,10 +17799,11 @@ async function applyQuoteName(x, rename){
   }
 }
 async function syncQuoteNames(statuses, interactive){
-  const diffs=_quoteNameDiffs(statuses), ask=[];
+  const diffs=_quoteNameDiffs(statuses, interactive), ask=[];
+  const report={ named:Array.from(statuses.values()).filter(function(d){ return d && d.exists===true && d.projectName; }).length, renamed:0 };
   for(const x of diffs){
     if(x.old===x.name) await applyQuoteName(x, false);
-    else if(!x.first) await applyQuoteName(x, true);
+    else if(!x.first){ await applyQuoteName(x, true); report.renamed++; }
     else if(interactive) ask.push(x);
   }
   // Her ad çifti ayrı sorulur: birini güncellemek diğerlerini de değiştirmeye zorlamaz
@@ -17803,9 +17811,11 @@ async function syncQuoteNames(statuses, interactive){
   for(const x of ask){
     const key=x.old+'\n'+x.name;
     if(!answers.has(key)) answers.set(key, confirm('Teklif Programı\'ndaki proje adı CRM\'dekinden farklı:\n\nCRM: '+x.old+'\nTeklif: '+x.name+
-      '\n\nTamam: CRM\'de fırsat, talep ve görev adları güncellenir.\nİptal: CRM adı korunur (bu kayıt için tekrar sorulmaz).'));
+      '\n\nTamam: CRM\'de fırsat, talep ve görev adları güncellenir.\nİptal: CRM adı korunur.'));
     await applyQuoteName(x, answers.get(key));
+    if(answers.get(key)) report.renamed++;
   }
+  return report;
 }
 // Otomatik teklif görevi hâlâ geçerli mi? Geçersizse iptal sebebi döner.
 function _obsoletePropTaskReason(t){
@@ -17832,6 +17842,8 @@ async function cancelObsoleteQuoteTasks(){
 // Atanan teklif numarası (number, örn. A-Pro-T-26-0036) REF.'e otomatik yazılır.
 // Yalnız DEĞİŞEN kayıtlar Firebase'e yazılır (gereksiz yazma yok).
 async function syncQuotationRefs(interactive) {
+  // Elle eşitleme, o sırada süren otomatik turu bekler (yoksa sessizce hiçbir şey yapmadan dönüyordu)
+  for(let i=0; interactive && window._qrefRunning && i<200; i++) await new Promise(function(r){ setTimeout(r,300); });
   if(window._qrefRunning) return;   // üst üste iki tur aynı fırsatı iki kez açmasın
   window._qrefRunning = true;
   try {
@@ -18049,7 +18061,8 @@ async function syncQuotationRefs(interactive) {
         [...document.querySelectorAll('.apro-no-sb')].forEach((el, i) => { if (_scrollSave[i]) el.scrollLeft = _scrollSave[i]; });
       });
     }
-    await syncQuoteNames(statuses, interactive);
+    const nameReport = await syncQuoteNames(statuses, interactive);
+    if(interactive) window._qnameReport = nameReport;
     await cancelObsoleteQuoteTasks();
     if (legacyFixed > 0) showToast('📨 ' + legacyFixed + ' eski teklif kaydının durumu Teklif Programı\'na göre güncellendi.', '#0284c7');
     // Otomatik "Gönderildi" olan talepler için fırsatı oluştur (yönetici olmayan oturumda da kuralla izinlidir: talep Gönderildi)
@@ -18062,7 +18075,7 @@ async function syncQuotationRefs(interactive) {
     if (clearedCount > 0) showToast('🧹 ' + clearedCount + ' teklif teklif programında silinmiş — buton "Teklif Oluştur"a döndü. Teklif geri alınırsa bağlantı kendiliğinden onarılır.');
     if (restoredCount > 0) showToast('↩️ ' + restoredCount + ' teklif geri alınmış — CRM bağlantısı otomatik onarıldı.');
     if (relinkedCount > 0) showToast('🔗 ' + relinkedCount + ' fırsat REF. numarasından mevcut teklifle yeniden eşleştirildi.');
-  } catch {}
+  } catch(e) { window._qrefError = String((e && e.message) || e); }
   finally { window._qrefRunning = false; }
 }
 
