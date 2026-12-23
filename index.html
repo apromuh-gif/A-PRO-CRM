@@ -19,9 +19,9 @@
 window._loadScript=function(url){window._scriptP=window._scriptP||{};if(!window._scriptP[url]){window._scriptP[url]=new Promise(function(res,rej){var s=document.createElement('script');s.src=url;s.onload=res;s.onerror=function(){delete window._scriptP[url];rej(new Error('Yüklenemedi: '+url));};document.head.appendChild(s);});}return window._scriptP[url];};
 window.XLSX_URL='https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js';
 </script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}
@@ -84,6 +84,78 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const auth = firebase.auth();
+
+// ═══ GÜVENLİ OKUMA + GİRİŞ KAYDI (23.12.2026) ═══
+// Sorun: Firebase 10.7.1'de oturum anahtarı yenilenirken (şifreyle giriş anı) Firestore okuma kanalı ara sıra kilitleniyordu:
+// okuma 15–80+ sn asılı kalıyor ya da ~10 sn sonra "unavailable" ile düşüyordu → giriş "Doğrulanıyor…"da takılıyor ya da
+// "Giriş başarısız" diyordu (canlıda ölçüldü: 10.7.1'de 10 denemede 2–3 bozuk; 10.14.1'de 30/30 temiz). SDK 10.14.1'e yükseltildi.
+// Bu katman ikinci savunmadır: her okuma zaman sınırlı; süre dolunca bağlantı yeniden kurulur (disable/enableNetwork — kilitli
+// kanalı anında açtığı canlıda doğrulandı) ve yeniden denenir. Okuma SUNUCUDAN yapılır ({source:'server'}): bağlantı yokken
+// boş önbellek "kayıt yok" gibi dönmez (boş listeyle açılan ekran/senkron canlıya yanlış görev yazabilirdi).
+const FS_READ_TIMEOUTS = [8000, 15000, 45000];   // deneme başına süre sınırı (ms); normal okuma 0,3–1,6 sn; son deneme zayıf mobil ağa pay bırakır
+let _fsKickP = null, _fsKickAt = 0;
+function _fsTimeout(p, ms, label){
+  let t;
+  return Promise.race([p, new Promise((_, rej)=>{ t = setTimeout(()=>{ const e = new Error('zaman aşımı: '+label); e.code = 'deadline-exceeded'; rej(e); }, ms); })])
+    .finally(()=>clearTimeout(t));
+}
+// Yetki/veri hatası yeniden denenmez (kural reddi beklemekle düzelmez); yalnız bağlantı kaynaklı hatalar denenir.
+function _fsRetryable(e){ const c = String((e && e.code) || ''); return !/permission-denied|unauthenticated|not-found|invalid-argument|failed-precondition|already-exists/.test(c); }
+// Kilitli kanalı aç: aynı anda düşen okumalar tek yeniden bağlanmayı paylaşır; 2 sn içinde tekrar bağlanılmaz.
+async function _fsKick(){
+  if(_fsKickP) return _fsKickP;
+  if(Date.now() - _fsKickAt < 2000) return;
+  _fsKickAt = Date.now();
+  _bootLog('bağlantı yeniden kuruluyor');
+  _fsKickP = (async()=>{ try{ await db.disableNetwork(); }catch(e){} try{ await db.enableNetwork(); }catch(e){} })()
+    .finally(()=>{ _fsKickP = null; });
+  return _fsKickP;
+}
+async function _fsGet(ref, label){
+  let last;
+  for(let i = 0; i < FS_READ_TIMEOUTS.length; i++){
+    try { return await _fsTimeout(ref.get({source:'server'}), FS_READ_TIMEOUTS[i], label); }
+    catch(e){
+      last = e;
+      if(!_fsRetryable(e)) throw e;
+      _bootLog(label+' — deneme '+(i+1)+' olmadı ('+((e && e.code) || (e && e.message) || e)+')', true);
+      if(i < FS_READ_TIMEOUTS.length - 1) await _fsKick();
+    }
+  }
+  throw last;
+}
+// Bağlantı kaynaklı (yeniden denenebilir) hata mı? Giriş ekranında "şifre yanlış" denmez, deneme hakkından düşülmez.
+function _isNetErr(e){
+  const c = String((e && e.code) || '');
+  return /deadline-exceeded|unavailable|network-request-failed|auth\/timeout|auth\/internal-error|aborted|cancelled/.test(c);
+}
+// Açılış ayar okumaları (kullanıcılar, hedefler, mali yıl, prim defteri, strateji, değerlendirme ayarı) hata verince eski
+// varsayılanlara düşer. Yetki reddi beklenen durumdur (yönetici olmayana kapalı ayarlar); başka hata (bağlantı) işaretlenir →
+// giriş bu ayarları yeniden okur, yine olmazsa girişi durdurur: varsayılan/boş hedef ya da prim defteriyle uygulama açılıp
+// sonraki bir kayıt gerçek veriyi EZMESİN.
+function _bootErr(e, label){
+  if(String((e && e.code) || '') === 'permission-denied') return;
+  (window._bootNetErr = window._bootNetErr || []).push(label);
+  _bootLog('açılış ayarı okunamadı: '+label+' ('+((e && e.code) || (e && e.message) || e)+')');
+}
+// Giriş adım kaydı: her adımın süresi konsola + localStorage 'apro_girisLog' (son 10 giriş). Takılma tekrarlarsa hangi adım olduğu görülür.
+// Okumak için konsolda: JSON.parse(localStorage.apro_girisLog)
+function _bootLog(msg, slow){
+  try{
+    const line = Math.round(performance.now())+'ms '+msg;
+    (window._bootLines = window._bootLines || []).push(line);
+    console.info('[giriş] '+line);
+    if(slow){ const el = document.getElementById('apro-load-msg'); if(el) el.textContent = 'Bağlantı yavaş — yeniden deneniyor…'; }
+  }catch(e){}
+}
+function _bootLogSave(ok, note){
+  try{
+    const L = JSON.parse(localStorage.getItem('apro_girisLog') || '[]');
+    L.push({ at: new Date().toISOString(), ok: !!ok, note: note || '', sdk: firebase.SDK_VERSION, lines: (window._bootLines || []).slice(-40) });
+    localStorage.setItem('apro_girisLog', JSON.stringify(L.slice(-10)));
+  }catch(e){}
+  window._bootLines = [];
+}
 
 // ═══════════════════════════════════════════════════════
 // SABİTLER
@@ -1651,8 +1723,8 @@ function showToast(msg, color="#10b981") {
 // ═══════════════════════════════════════════════════════
 async function loadUsers() {
   try {
-    const snap = await db.collection('users').get();
-    if(snap.empty) {
+    const snap = await _fsGet(db.collection('users'), 'users');
+    if(snap.empty && !snap.metadata.fromCache) {   // önbellekten gelen boş sonuçla varsayılan kullanıcılar YAZILMAZ
       // İlk kurulum - rol dokümanlarını oluştur (şifre Firestore'a YAZILMAZ; Firebase Auth tutar)
       for(const u of DEFAULT_USERS) {
         const {password, ...rest} = u;
@@ -1661,17 +1733,22 @@ async function loadUsers() {
       return DEFAULT_USERS.map(u=>{ const {password, ...r}=u; return {...r,active:true}; });
     }
     return snap.docs.map(d=>({...d.data(), email:d.id}));
-  } catch(e) { return DEFAULT_USERS.map(u=>{ const {password, ...r}=u; return {...r,active:true}; }); }
+  } catch(e) { _bootErr(e,'users'); return DEFAULT_USERS.map(u=>{ const {password, ...r}=u; return {...r,active:true}; }); }
 }
 
 async function loadCollection(name) {
   try {
     // orderBy('createdAt') Firestore'da createdAt alanı olmayan kayıtları sessizce dışlar.
     // Bu yüzden sırasız get() yapıp client'ta sıralıyoruz — hiçbir kayıt kaybolmaz.
-    const snap = await db.collection(name).get();
+    const s0 = performance.now();
+    const snap = await _fsGet(db.collection(name), name);
+    const ms = Math.round(performance.now() - s0); if(ms > 2000) _bootLog(name+' '+ms+' ms (yavaş)');
     const docs = snap.docs.map(d=>({...d.data(), id:d.id}));
     return docs.sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
   } catch(e) {
+    // 23.12.2026: yetki reddi DIŞINDAKİ her hata (bağlantı, sunucu, kota…; yeniden denemeler de olmadı) YUKARI fırlatılır:
+    // boş listeyle uygulama açılmaz, giriş "tekrar deneyin" der. Yalnız yetki reddi eski davranışta kalır (o koleksiyon bu kullanıcıya kapalıysa giriş bozulmasın).
+    if(String((e && e.code) || '') !== 'permission-denied') { console.error('[loadCollection] '+name+' okunamadı (bağlantı/sunucu):', e); throw e; }
     // O10: eskiden burada sessizce [] dönülüyordu. İzin/ağ hatası "veri yok" gibi görünüyor,
     // kullanıcı mükerrer kayıt oluşturabiliyordu. Artık görünür uyarı verilir.
     console.error('[loadCollection] '+name+' okunamadı:', e);
@@ -1692,14 +1769,14 @@ async function loadOwnEvaluations(){
   if(!nm) return [];
   const byId = {};
   try{
-    const snap = await db.collection('evaluations').where('personName','==',nm).get();
+    const snap = await _fsGet(db.collection('evaluations').where('personName','==',nm), 'evaluations');
     snap.docs.forEach(d=>{ byId[d.id] = {...d.data(), id:d.id}; });
   }catch(e){ console.warn('[loadOwnEvaluations] okunamadı (Firestore kuralı?):', e && e.message); }
   // 9 Ara 2026 — e-posta anahtarlı kayıtlar (ad değişse de çalışan kendi kaydını görür; kural personEmail'i de kabul eder).
   const em = (state.currentUser && state.currentUser.email) || '';
   if(em){
     try{
-      const snap2 = await db.collection('evaluations').where('personEmail','==',em).get();
+      const snap2 = await _fsGet(db.collection('evaluations').where('personEmail','==',em), 'evaluations');
       snap2.docs.forEach(d=>{ byId[d.id] = {...d.data(), id:d.id}; });
     }catch(e){ console.warn('[loadOwnEvaluations] e-posta sorgusu okunamadı (kural yayınlanmamış olabilir):', e && e.message); }
   }
@@ -1982,13 +2059,13 @@ async function cascadeDeleteTasksFor(linkType, linkId){
 async function loadActiveFiscalYear(){
   const calYear = new Date().getFullYear();
   try {
-    const snap = await db.collection('settings').doc('config').get();
+    const snap = await _fsGet(db.collection('settings').doc('config'), 'settings/config');
     const stored = snap.exists ? Number(snap.data().activeFiscalYear)||0 : 0;
     // Otomatik ilerleme: kayıtlı yıl takvim yılından küçükse yeni yıla geç ve kalıcılaştır.
     if(stored && stored>=calYear) return stored;
     if(stored && stored<calYear){ try{ await db.collection('settings').doc('config').set({activeFiscalYear:calYear},{merge:true}); }catch(e){} return calYear; }
     return calYear;
-  } catch(e){ return calYear; }
+  } catch(e){ _bootErr(e,'settings/config'); return calYear; }
 }
 // Aktif mali yılı GLOBAL değiştir (kalıcı). Admin: yıl geçişi / geçmiş yılı görüntüleme.
 async function saveActiveFiscalYear(year){
@@ -2004,7 +2081,7 @@ async function saveActiveFiscalYear(year){
 // YIL BAZLI hedefleri döndürür: { '2026': {...}, ... }. Eski DÜZ yapıyı otomatik içinde bulunulan yıla sarar.
 async function loadTargets() {
   try {
-    const snap = await db.collection('settings').doc('targets').get();
+    const snap = await _fsGet(db.collection('settings').doc('targets'), 'settings/targets');
     if(!snap.exists) return {};
     const data = snap.data() || {};
     const keys = Object.keys(data);
@@ -2012,15 +2089,15 @@ async function loadTargets() {
     if(looksYearly) return data;                                  // zaten yıl bazlı
     const legacyYear = String(new Date().getFullYear());           // eski düz yapı → bu yıla sar (geriye dönük uyum)
     return { [legacyYear]: { ..._emptyTargets(), ...data } };
-  } catch(e) { return {}; }
+  } catch(e) { _bootErr(e,'settings/targets'); return {}; }
 }
 // ── Prim defteri (ledger) — ödenen prim tutarları yıl+kişi+çeyrek bazında kalıcı tutulur ──
 async function loadPrimLedger(){
   try {
-    const snap = await db.collection('settings').doc('primLedger').get();
+    const snap = await _fsGet(db.collection('settings').doc('primLedger'), 'settings/primLedger');
     if(snap.exists && snap.data()) return snap.data();
     return {};
-  } catch(e){ return {}; }
+  } catch(e){ _bootErr(e,'settings/primLedger'); return {}; }
 }
 async function savePrimLedger(ledger){
   try {
@@ -2055,10 +2132,10 @@ function _paidBeforeQuarter(year, who, q){
 // Personel modülü (Faz 1) — strateji & eval config yükle/kaydet (settings altında, additive)
 async function loadStrategy() {
   try {
-    const snap = await db.collection('settings').doc('strategy').get();
+    const snap = await _fsGet(db.collection('settings').doc('strategy'), 'settings/strategy');
     if(snap.exists) return { ...DEFAULT_STRATEGY, ...snap.data() };
     return { ...DEFAULT_STRATEGY };
-  } catch(e) { return { ...DEFAULT_STRATEGY }; }
+  } catch(e) { _bootErr(e,'settings/strategy'); return { ...DEFAULT_STRATEGY }; }
 }
 async function saveStrategy(strategy) {
   try {
@@ -2077,7 +2154,7 @@ async function loadEvalConfig() {
   // Kayıttan yalnızca prim ayarları (taban/eşik/hızlandırıcı) alınır; böylece kod ağırlık değişiklikleri asla gizlenmez.
   const base = JSON.parse(JSON.stringify(DEFAULT_EVAL_CONFIG));
   try {
-    const snap = await db.collection('settings').doc('evalConfig').get();
+    const snap = await _fsGet(db.collection('settings').doc('evalConfig'), 'settings/evalConfig');
     if(snap.exists && snap.data()) {
       const saved = snap.data();
       Object.keys(base).forEach(dep=>{
@@ -2090,7 +2167,7 @@ async function loadEvalConfig() {
         }
       });
     }
-  } catch(e) { /* varsayılan kullanılır */ }
+  } catch(e) { _bootErr(e,'settings/evalConfig'); /* varsayılan kullanılır */ }
   return base;
 }
 async function saveEvalConfig(cfg) {
@@ -2252,9 +2329,9 @@ function _cumMarginPct(name, period){
 async function loadApiKey() {
   try {
     // Not: init giriş ekranından ÖNCE çalışır (currentUser henüz yok) — yetkiyi Firestore kuralı sağlar; yönetici değilse okuma reddedilir → ''.
-    const ai = await db.collection('settings').doc('ai').get();
+    const ai = await _fsGet(db.collection('settings').doc('ai'), 'settings/ai');
     if(ai.exists && ai.data().geminiKey) return ai.data().geminiKey;
-    const snap = await db.collection('settings').doc('config').get();
+    const snap = await _fsGet(db.collection('settings').doc('config'), 'settings/config');
     const legacy = snap.exists ? (snap.data().geminiKey||'') : '';
     if(legacy){
       try {
@@ -2485,10 +2562,12 @@ function renderLogin() {
     if(!email || !pw) { loginState.err='E-posta ve şifre gerekli.'; renderLoginForm(); return; }
     loginState.checking = true;
     renderLoginForm();
+    window._bootLines = []; _bootLog('giriş başladı');
     try {
       // 1) Firebase Auth ile kimlik doğrula (düz metin şifre karşılaştırması YOK)
       try {
-        await auth.signInWithEmailAndPassword(email, pw);
+        await _fsTimeout(auth.signInWithEmailAndPassword(email, pw), 20000, 'kimlik doğrulama');
+        _bootLog('kimlik doğrulandı');
       } catch(authErr) {
         // İlk kurulum: varsayılan admin Auth'ta henüz yoksa oluştur
         // Plaintext parola yok: yalnız tanımlı admin e-postası, ilk kurulumda yazdığı parolayla Auth hesabını oluşturur.
@@ -2500,7 +2579,8 @@ function renderLogin() {
       }
       // 2) Rol dokümanını oku (artık kimlik doğrulanmış — kilitli kurallar izin verir)
       let user;
-      const udoc = await db.collection('users').doc(email).get({source:'server'});
+      const udoc = await _fsGet(db.collection('users').doc(email), 'kullanıcı kaydı');
+      _bootLog('kullanıcı kaydı okundu');
       if(udoc.exists) {
         user = {...udoc.data(), email};
       } else {
@@ -2519,11 +2599,39 @@ function renderLogin() {
         await auth.signOut();
         loginState.checking=false; loginState.err='Bu hesap pasif. Yöneticiye başvurun.'; renderLoginForm(); return;
       }
+      // Sayfa açılışındaki ayar okumaları (kullanıcılar, hedefler, mali yıl…) bitmeden uygulamaya geçilmez.
+      // Okumalar kendi süre sınırıyla biter (hata → eski varsayılanlar); burada en fazla 60 sn beklenir.
+      let _bootOk = true;
+      try { await _fsTimeout(window._initP || Promise.resolve(), 150000, 'başlangıç ayarları'); } catch(e){ _bootOk = false; _bootLog('başlangıç ayarları beklenemedi'); }
+      if(_bootOk && (window._bootNetErr||[]).length){
+        _bootLog('açılış ayarları yeniden okunuyor: '+window._bootNetErr.join(', '));
+        try { await loadBootSettings(); } catch(e){ _bootOk = false; }
+      }
+      if(!_bootOk || (window._bootNetErr||[]).length){
+        // Hedef / prim defteri / kullanıcı listesi alınamadan uygulama AÇILMAZ (sonraki bir kayıt gerçek veriyi ezebilirdi).
+        _bootLogSave(false, 'ayar');
+        loginState.checking = false;
+        loginState.err = 'Ayarlar sunucudan alınamadı (bağlantı yavaş ya da kesik). Lütfen tekrar "Giriş Yap"a basın.';
+        renderLoginForm();
+        return;
+      }
       loginState.checking=false;
       state.users = state.users || [];
       setState({currentUser:user, view:'app', loading:true});
-      await loadAllData();
+      try {
+        await loadAllData();
+      } catch(loadErr) {
+        // Veriler alınamadı → boş listeyle uygulama AÇILMAZ (ekranlar/senkronlar yanlış görev yazabilir); giriş ekranına dönülür.
+        _bootLog('veriler yüklenemedi: '+((loadErr && loadErr.code) || (loadErr && loadErr.message) || loadErr));
+        _bootLogSave(false, 'veri');
+        state.currentUser = null; state.view = 'login'; state.loading = false;
+        loginState.checking = false;
+        loginState.err = 'Veriler sunucudan alınamadı (bağlantı yavaş ya da kesik). Lütfen tekrar "Giriş Yap"a basın.';
+        render();
+        return;
+      }
       setState({loading:false});
+      _bootLog('uygulama açıldı'); _bootLogSave(true);
       // personelAutoGenerateTasks(); // KALDIRILDI — şablon-tetiklemeli modele geçildi (spec §8)
       taskDueReminders(); // fire-and-forget, günde bir kez bildirir
       mtRatesReminder();  // bakım fiyat tablosu 90 günü geçtiyse yöneticiye görev
@@ -2531,8 +2639,17 @@ function renderLogin() {
       taskLiveStart();         // canlı senkron + karşı tarafa bildirim (yenilemeye gerek kalmaz)
     } catch(err) {
       loginState.checking=false;
-      loginState.attempts++;
       const code = err.code||'';
+      _bootLog('giriş hatası: '+code); _bootLogSave(false, code);
+      // Bağlantı kaynaklı hata şifre hatası değildir: deneme hakkından düşülmez, şifre silinmez, "bilgileri kontrol edin" denmez.
+      if(_isNetErr(err)) {
+        loginState.err = code==='auth/network-request-failed'
+          ? 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.'
+          : 'Sunucu yanıtı gecikti (bağlantı yavaş). Lütfen tekrar "Giriş Yap"a basın.';
+        renderLoginForm();
+        return;
+      }
+      loginState.attempts++;
       loginState.err =
         (code==='auth/wrong-password'||code==='auth/invalid-credential'||code==='auth/invalid-login-credentials') ? 'E-posta veya şifre hatalı.' :
         code==='auth/user-not-found' ? 'E-posta tanınmıyor.' :
@@ -2594,6 +2711,9 @@ function renderLogin() {
 async function loadAllData() {
   // Ö6: 'prim' koleksiyonu okumadan çıkarıldı — state.prim hiçbir yerde kullanılmıyordu
   // (gerçek prim defteri settings/primLedger'da tutulur).
+  // 23.12.2026: potansiyeller de aynı anda okunur (eskiden koleksiyonlardan SONRA ayrıca bekleniyordu).
+  state.leadsError = false;
+  const _leadsP = loadLeads();
   const [customers, opportunities, proposals, services, maintenances, suppliers, serviceOpps, visits, appointments, tasks, evaluations, checklists, serviceForms, fieldReports] = await Promise.all([
     loadCollection('customers'), loadCollection('opportunities'),
     loadCollection('proposals'), loadCollection('services'), loadCollection('maintenances'),
@@ -2608,7 +2728,7 @@ async function loadAllData() {
   setState({customers, opportunities: opportunities.filter(_live), proposals: proposals.filter(_live), services, maintenances, suppliers, serviceOpps, visits, appointments, tasks: tasks.filter(_live), evaluations, checklists, serviceForms, fieldReports,
     trash:{ opportunities: opportunities.filter(x=>!_live(x)), proposals: proposals.filter(x=>!_live(x)), tasks: tasks.filter(x=>!_live(x)) }});
   if(Array.isArray(state.tasks)) setState({ tasks: state.tasks.map(normTask) });
-  state.leadsError = false; setState({ leads: await loadLeads() });
+  setState({ leads: await _leadsP });
   syncAllCustomersToTeklif(); // fire-and-forget: tüm CRM firmaları Teklif Programı müşteri listesine
 }
 
@@ -3112,7 +3232,7 @@ const LEAD_ST = ['Takipte','Teklife dönüştü','Vazgeçildi'];
 const LEAD_ST_COLOR = { 'Takipte':'#0284c7', 'Teklife dönüştü':'#16a34a', 'Vazgeçildi':'#94a3b8' };
 const LEAD_STALE_DAYS = 90;
 async function loadLeads(){
-  try{ const snap = await db.collection('leads').get(); return snap.docs.map(d=>({ ...d.data(), id:d.id })); }
+  try{ const snap = await _fsGet(db.collection('leads'), 'leads'); return snap.docs.map(d=>({ ...d.data(), id:d.id })); }
   catch(e){ state.leadsError = true; return []; }   // kural yayınlanmadıysa girişi bozma; ekranda uyarı gösterilir
 }
 async function saveLead(form, isEdit){
@@ -11365,7 +11485,12 @@ async function sandboxExit(){
   if(state._sbxUser) state.currentUser = state._sbxUser; state._sbxUser = null;
   sandboxBar();
   showToast('⏳ Gerçek veriler yeniden yükleniyor…','#0369a1');
-  try{ await loadAllData(); }catch(e){ showToast('⚠ Veriler yüklenemedi: sayfayı yenileyin (F5).','#dc2626'); }
+  // 23.12.2026: yükleme sürerken bildirim/senkron turları durur (loading); yüklenemezse deneme kayıtları bellekte
+  // KALMASIN diye sayfa yenilenir (eskiden "geri yüklendi" deyip deneme verisiyle canlı moda geçiyordu).
+  state.loading = true;
+  try{ await loadAllData(); }
+  catch(e){ alert('Gerçek veriler sunucudan alınamadı (bağlantı). Sayfa yenilenecek; yeniden giriş yapın.'); location.reload(); return; }
+  state.loading = false;
   render(); showToast('✅ Deneme modu kapandı — gerçek veriler geri yüklendi.','#16a34a');
 }
 // ═══ TEST MODU — örnek verilerle performans/prim hesabını dener, DB'ye HİÇ yazmaz ═══
@@ -16744,7 +16869,7 @@ function _renderInner() {
   if(state.loading) {
     root.appendChild(h('div',{style:{minHeight:'100vh',background:'#d0e4f4',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:'16px'}},
       h('div',{style:{width:'44px',height:'44px',border:'3px solid #b8c8de',borderTop:'3px solid '+ACC,borderRadius:'50%',animation:'spin .8s linear infinite'}}),
-      h('div',{style:{color:'#4a6080',fontSize:'15px',fontWeight:'500'}},'Yükleniyor…')
+      h('div',{id:'apro-load-msg',style:{color:'#4a6080',fontSize:'15px',fontWeight:'500'}},'Yükleniyor…')
     ));
     return;
   }
@@ -17047,7 +17172,30 @@ function _renderInner() {
 // BAŞLATMA
 // ═══════════════════════════════════════════════════════
 (async function init() {
-  // Bağımsız Firestore okumaları PARALEL (eskiden 8 ardışık gidiş-dönüştü; mobil ağda her biri 200–500 ms).
+  // 23.12.2026: giriş ekranı HEMEN çizilir (eskiden aşağıdaki 7 ayar okuması bitene kadar "Yükleniyor..." kalıyordu;
+  // okuma kanalı takılınca giriş ekranı hiç gelmiyordu). Okumalar arkada sürer; giriş bunları window._initP ile bekler.
+  if(state.view==='login') { try { render(); } catch(e){} }
+  window._initP = loadBootSettings().catch(e=>{ _bootErr({code:'init'}, 'init: '+((e && e.message) || e)); });
+  await window._initP;
+  // Giriş ekranı zaten çizildi: yeniden çizmek yazılan şifrenin odağını e-postaya kaydırır. Yalnız uygulama açıksa çiz.
+  if(state.view!=='login') { state.loading = false; render(); }
+  else if(document.getElementById('loading-screen')) { render(); }   // ilk çizim olmadıysa (güvenlik ağı)
+  // Teklif Programı kâr verisi ARKA PLANDA: eskiden ilk ekranı bloke ediyordu — sunucu soğuk başlangıcı veya
+  // telefonun ağı Teklif Programı'na ulaşamayınca CRM açılışı donuyordu. Artık yalnız Performans/Prim ekranı bu veriyi bekler.
+  loadProfitActuals().then(function(pa){
+    state.profitActuals = pa || {};
+    try { if(state.currentUser && !state.loading && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){}
+  }).catch(function(){});
+  // Faz 3: Teklif Programı ölçüm verisi (aktif mali yıl ≥ 2027 ise) — prim/performans ekranları bunu bekler.
+  try { const _fyK=activeFiscalYear(); if(_fyK>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[_fyK]) loadPerfKpi(_fyK).then(function(){ try { if(state.currentUser && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){} }); } catch(e){}
+  setTimeout(checkMonthlyReport, 3000);
+  setTimeout(startNotificationTimer, 5000);
+})();
+
+// Açılış ayarları (init'te ve — bağlantı hatası olduysa — girişte yeniden). Okumalar PARALEL
+// (eskiden 8 ardışık gidiş-dönüştü; mobil ağda her biri 200–500 ms). Hata bayrağı: window._bootNetErr (_bootErr).
+async function loadBootSettings(){
+  window._bootNetErr = [];
   const [users, targetsByYear, activeFY, primLedger, strategy, evalConfig, geminiKey] = await Promise.all([
     loadUsers(), loadTargets(), loadActiveFiscalYear(), loadPrimLedger(), loadStrategy(), loadEvalConfig(), loadApiKey()
   ]);
@@ -17062,19 +17210,7 @@ function _renderInner() {
   state.evalConfig = evalConfig;
   state.geminiKey = geminiKey;
   state.profitActuals = state.profitActuals || {};
-  state.loading = false;
-  render();
-  // Teklif Programı kâr verisi ARKA PLANDA: eskiden ilk ekranı bloke ediyordu — sunucu soğuk başlangıcı veya
-  // telefonun ağı Teklif Programı'na ulaşamayınca CRM açılışı donuyordu. Artık yalnız Performans/Prim ekranı bu veriyi bekler.
-  loadProfitActuals().then(function(pa){
-    state.profitActuals = pa || {};
-    try { if(state.currentUser && !state.loading && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){}
-  }).catch(function(){});
-  // Faz 3: Teklif Programı ölçüm verisi (aktif mali yıl ≥ 2027 ise) — prim/performans ekranları bunu bekler.
-  try { const _fyK=activeFiscalYear(); if(_fyK>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[_fyK]) loadPerfKpi(_fyK).then(function(){ try { if(state.currentUser && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){} }); } catch(e){}
-  setTimeout(checkMonthlyReport, 3000);
-  setTimeout(startNotificationTimer, 5000);
-})();
+}
 
 
 // ═══════════════════════════════════════════════════════
@@ -17417,6 +17553,9 @@ function checkAllNotifications() {
   const todayStr = _todayISO();
   const tmrw  = _tomorrowISO();
   if(!state.currentUser) return;
+  // 23.12.2026: veriler yüklenirken (giriş / deneme modundan dönüş) tur ÇALIŞMAZ — boş görev listesiyle "görev yok"
+  // sanılıp canlıya mükerrer görev yazılabilirdi. Yükleme bitince bir sonraki dakikada çalışır.
+  if(state.loading || state.view!=='app') return;
   maintTaskSweep();
 
   // ── RANDEVULAR ─────────────────────────────────────
@@ -17890,7 +18029,7 @@ function taxCalendarSync(){
 
 
 // Sürüm kodu: "Oturum alınamadı" uyarısının sonunda görünür (destekte hangi sürümün açık olduğunu anlamak için).
-const CRM_BUILD = '25Kas-BAREM1';
+const CRM_BUILD = '23Ara-GIRIS1';
 
 
 
