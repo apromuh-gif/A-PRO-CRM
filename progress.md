@@ -33,6 +33,11 @@
 - **Henkel zaten yeni planda** (ekranda doğrulandı, 23 Aralık): İmalat/Montaj aşamasında; ilk program 18.12.2026'da onaylı. Kapanış engeli 6: İmalat ve montaj + 4 saha işi (Makina Asma Tavan 0 ve 2.75 Kotu, Likit Depo 0 Kotu Asma Tavan, Likit Depo 0 Kotu) + Test henüz açılmadı. Mehmet Eren saha raporlarında "% bitti" girdikçe ilerler.
 - Test: `tests/plan-ip-eski-test.js` (yeni); `proj-sirali-test.js` güncellendi. Tüm proje testleri geçiyor.
 
+**Canlı kontrol (23 Aralık, yönetici hesabı, salt okuma):** üç aktif projede (Henkel, Rivulis, Limak) açık eski iş programı görevi yok. Limak'taki görev 22.12'de program onayıyla normal yoldan kapanmış (ilk program onaylı).
+- **Henkel:** İmalat/Montaj, uyarı yok. Saha: Makina Asma Tavan 0 Kotu %90, 2.75 Kotu %98, Likit Depo 0 Kotu Asma Tavan %97, Likit Depo 0 Kotu %20; diğer 12 satır sırası gelince görev olur.
+- **Rivulis:** İmalat/Montaj. KESME %100, KEPÇE KAZMA %15. ⚠️ 22.12'den beri 3 iş günü saha raporu yok (Servet).
+- **Limak Ergani:** Satın Alma; sonraki aşamaya tek engel İSG ve saha mobilizasyonu.
+
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
 
 ---
