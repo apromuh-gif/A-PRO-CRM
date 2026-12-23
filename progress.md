@@ -1,6 +1,26 @@
 # A-PRO Mühendislik CRM — Aktif Durum
-> Son güncelleme: 21 Aralık 2026 — CRM `46c2682` · Teklif Programı `0fe00fd` (ikisi de canlıda)
+> Son güncelleme: 23 Aralık 2026 — CRM `3fc8b14` · Teklif Programı `7a8b32b` (ikisi de canlıda; Firestore kuralı 23.12 17:54 yayında)
 > Geliştirme geçmişi (Mayıs–Kasım 2026): `progress-arsiv-2026.md`
+
+---
+
+## 📅 23 Aralık 2026 — Günün ilerleyişi (özet; hepsi canlıda)
+
+| İş | Ne değişti | Commit |
+|---|---|---|
+| Eski iş programı görevleri | Yeni plandaki projede eski 15 günlük "İş programı hazırla" görevleri kendiliğinden kapanır (performansa sayılmaz) | `d92fd58` |
+| Montaj / test / İSG vadeleri | Saha işleri %100 olmadan kapanmış montaj yeniden açılır; test vadesi montajı izler; geçiş varsayılanında kalan İSG/saha teslimi plana taşınır; hafta sonuna düşen montaj bitişi iş gününe kayar | `d23e238` · `df7d465` |
+| Saha raporu görevi | 3 iş günü rapor yoksa saha sorumlusuna görev; rapor girilince kendiliğinden kapanır; elle kapanmaz; Görev disiplinine sayılmaz | `a9ba7d6` |
+| Performansım | Kişiye atanmış her açık görev "Puanını yükselten işler"de, etkilediği kriter ve nasıl kapanacağıyla | `a0d85ed` |
+| Sevk talebi görevi | Depo görevi Teklif Programı'ndaki talep durumuyla kendiliğinden eşitlenir (hazırlandı → tamamlandı, iptal → iptal, sevk iptali → yeniden açılır) | `836b53f` |
+| **Talep görevi + yönetici onayı** | Personel başkasına görev açabilir/devredebilir → "talep" (performansa sayılmaz); kişi kendi görevini onaylayamaz → yönetici; Firestore kuralı aynısını zorlar | `e821d87` + kural (Console 17:54) |
+| Platin Tower | Silinmiş fırsat aynı kimlikle KAZANILDI · Ürün-Malzeme olarak geri açıldı (görev oluşturulmadan) | Firestore (elle, onaylı) |
+| Stok süreci | Canlı salt okuma + yerelde uçtan uca deneme 38/38; birim testleri (TP `703f8e4`); demo "her gece sıfırlanır" yanıltıcı notu düzeltildi (TP `7a8b32b`); süreç raporu PDF `TP docs/stok-sureci/` (yerelde) | — |
+
+**Açık / kullanıcı işi**
+- **Rivulis teklifi** Teklif Programı'na girilecek (ayrıca yapılacak). Girilene kadar sevk talebi açılamaz, bütçe/karlılık izlenemez.
+- **Stoku başlatma:** Emrah TOPTAŞ (tek Depo yetkili) kartları ve açılış sayımını girer, Ayça UĞUR (Muhasebe) onaylar. A-PRO'da aktif stok kartı yok; Henkel/Limak rezervleri sayımdan sonra oluşur.
+- **Talep görevi canlı denemesi:** bir personel hesabıyla başkasına görev açılıp sarı "Talep" notu ve hatasız kayıt görülmeli (kural emülatörde denenemedi — Java yok).
 
 ---
 
@@ -52,7 +72,7 @@
 
 **Platin Tower fırsatı geri açıldı (23 Aralık, kullanıcı onayıyla):** CRM'de silinmiş fırsat `munsgr8pjtrh` aynı kimlikle KAZANILDI · Ürün-Malzeme Satışı olarak yeniden yazıldı (kazanma 10.11.2026 = TP'deki CRM onay kaydı; teklif A-Pro-T-26-0065 onaylı, malzeme sevk edildi, fatura kesildi). Arayüzden değil doğrudan yazıldı → sipariş/sevk/fatura görevleri yeniden açılmadı (0 görev). Stok kapsamına bilerek alınmadı (sevk stok modülü öncesi).
 
-**Stok süreci uçtan uca kontrol (23 Aralık):** Canlı A-PRO stoku yalnız okunarak tarandı; süreç yerel sunucu + yerel veritabanında izole kurumla baştan sona denendi (38/38: yetkiler, kart, sayım + onay, KAZANILDI → rezerv/FIFO/eksik, eksik Excel, mal kabul → eksik dolar, CRM sevk talebi, hazırlama → talep karşılandı, irsaliyeli onay → stok düşer, dört göz, mükerrer irsaliye, iptal kuralları, KAZANILDI'dan çıkış, perf-kpi). Teklif Programı stok entegrasyon testleri 26/26. **Düzeltilen:** depo "📦 Sevk talebi" görevi yalnız biri proje ekranını açınca kapanıyordu → `shipReqTaskSync` (planSync zincirinde, 5 dk'da bir) talep durumuyla eşitler: hazırlandı → tamamlandı (tamamlanma günü = hazırlandığı gün), iptal → iptal, sevk iptaliyle talep yeniden açılırsa görev yeniden açılır. Test: `tests/shipreq-gorev-test.js`. **Canlıda görülen (kullanıcı işi):** A-PRO'da aktif stok kartı yok (modül fiilen kullanılmıyor; Henkel/Limak'ta rezerv yok); Rivulis'in Teklif Programı'nda teklifi yok → Servet sevk talebi açamaz, proje bütçesi izlenemez; Platin Tower teklifi TP'de onaylı ama CRM'den KAZANILDI gelmediği için stok Projeler listesinde yok. Demo kurumunun "her gece sıfırlanır" notu kodda var ama zamanlanmış görev yok.
+**Stok süreci uçtan uca kontrol (23 Aralık):** Canlı A-PRO stoku yalnız okunarak tarandı; süreç yerel sunucu + yerel veritabanında izole kurumla baştan sona denendi (38/38: yetkiler, kart, sayım + onay, KAZANILDI → rezerv/FIFO/eksik, eksik Excel, mal kabul → eksik dolar, CRM sevk talebi, hazırlama → talep karşılandı, irsaliyeli onay → stok düşer, dört göz, mükerrer irsaliye, iptal kuralları, KAZANILDI'dan çıkış, perf-kpi). Teklif Programı stok entegrasyon testleri 26/26. **Düzeltilen:** depo "📦 Sevk talebi" görevi yalnız biri proje ekranını açınca kapanıyordu → `shipReqTaskSync` (planSync zincirinde, 5 dk'da bir) talep durumuyla eşitler: hazırlandı → tamamlandı (tamamlanma günü = hazırlandığı gün), iptal → iptal, sevk iptaliyle talep yeniden açılırsa görev yeniden açılır. Test: `tests/shipreq-gorev-test.js`. **Canlıda görülen (kullanıcı işi):** A-PRO'da aktif stok kartı yok (modül fiilen kullanılmıyor; Henkel/Limak'ta rezerv yok); Rivulis'in Teklif Programı'nda teklifi yok → Servet sevk talebi açamaz, proje bütçesi izlenemez; Platin Tower teklifi TP'de onaylı ama stok Projeler listesinde yok → doğru: CRM fırsatı silinmişti (geri açıldı, yukarıda) ve malzeme stok modülü öncesi sevk edilmişti. Demo kurumunun "her gece sıfırlanır" notu yanlıştı (zamanlanmış görev yok) → not düzeltildi; otomatik sıfırlama kararla eklenmedi (deneme modunu yalnız yönetici kullanıyor, gerçek veriye karışmıyor).
 
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
 
