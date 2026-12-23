@@ -16230,6 +16230,36 @@ function _perfMeAllowed(){
   const cu = state.currentUser;
   return !!(cu && !cu.isAdmin && _perfMeSelf());
 }
+// ---- Performansım: açık görevler (23.12.2026) ----
+// Kişiye atanmış, kapanmamış her görev (onay bekleyen hariç): görev türü sonradan eklense de kendiliğinden listelenir.
+// Silinen, iptal edilen ve yeni plana taşınan görevler gelmez.
+function perfMeOpenTasks(me, fy){
+  return (state.tasks||[]).map(normTask).filter(t=>t && t.assignedTo===me.displayName && recFY(t)===fy && !t.deletedAt && !t.planMoved &&
+    t.status!=='iptal' && t.status!=='tamamlandi' && !taskIsClosed(t));
+}
+// Görev hangi kritere yansır (etiket).
+function perfTaskEtki(t, me){
+  const k=String(t.dedupeKey||''), ti=String(t.title||''), dept=me&&me.department;
+  if(k.indexOf(SAHA_RAPOR_KEY)===0) return 'Saha raporu';
+  if(t.ipRowId) return 'Termin uyumu';
+  if(dept==='muhasebe'){
+    if(/Tahsilat/i.test(ti)) return 'Tahsilat';
+    if(/Fatura/i.test(ti)) return 'Faturalama';
+    if(/Sipari/i.test(ti)) return 'Sipariş takibi';
+    if(k.indexOf('tax_')===0 || k.indexOf('rapor_')===0) return 'Yasal takvim';
+  }
+  if(dept==='stok' && k.indexOf('sevk_talebi_')===0) return 'Sevk süresi';
+  if(dept==='satis' && k.indexOf('teklif_takip_')===0) return 'Teklif takip';
+  if(dept==='proje' && t.context==='proje') return 'Kilometre taşı';
+  return 'Görev disiplini';
+}
+// Görev nasıl kapanır / ne kazandırır (kısa yönerge).
+function perfTaskNasil(t, me, late){
+  if(String(t.dedupeKey||'').indexOf(SAHA_RAPOR_KEY)===0) return 'Saha raporunu (sahada iş yoksa "çalışma yok") gir; görev kendiliğinden kapanır, Saha raporu puanın korunur.';
+  if(t.ipRowId) return 'Saha raporunda bu işin "% bitti" değerini gir; %100 olunca görev kendiliğinden kapanır.';
+  if(t.status==='revizyon') return 'Revizyon isteniyor: düzeltip yeniden teslim et.';
+  return late ? 'bugün kapatırsan puanın toparlanır.' : 'vadesinde kapat, puanın korunsun.';
+}
 function renderPerfMe(){
   const me = _perfMeSelf();
   const mob = window.innerWidth<=768;
@@ -16262,10 +16292,15 @@ function renderPerfMe(){
   const covAfter = Math.min(1,(sc.coverage||0)+covGain);
   // Görevler
   const myTasks = _perfTasks().map(normTask).filter(t=>t.assignedTo===me.displayName && recFY(t)===fy);
-  const openT = myTasks.filter(t=>!taskIsClosed(t) && t.status!=='tamamlandi' && t.dueDate);
-  const overdue = openT.filter(t=>String(t.dueDate).slice(0,10)<tdy).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
+  // 23.12.2026 kararı: kişiye atanmış HER açık görev "Puanını yükselten işler"de önerilir (sonradan eklenen görev türleri de kendiliğinden gelir).
+  // Görev disiplinine sayılmayan ama başka kriteri etkileyen görevler de (ör. 📋 Saha raporu gir → Saha raporu kriteri) listelenir; myTasks (başarılar) değişmez.
+  const openT = perfMeOpenTasks(me, fy);
+  const _due = t=>String(t.dueDate||'').slice(0,10);
+  const _byDue = (a,b)=>(_due(a)||'9999').localeCompare(_due(b)||'9999') || (b.priority==='yuksek')-(a.priority==='yuksek');
+  const overdue = openT.filter(t=>_due(t) && _due(t)<tdy).sort(_byDue);
   const in7 = (()=>{ const d=_toDate(tdy); d.setDate(d.getDate()+7); return _toISOd(d); })();
-  const soon = openT.filter(t=>{ const d=String(t.dueDate).slice(0,10); return d>=tdy && d<=in7; }).sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
+  const soon = openT.filter(t=>_due(t)>=tdy && _due(t)<=in7).sort(_byDue);
+  const later = openT.filter(t=>!_due(t) || _due(t)>in7).sort(_byDue);
   // Açık İSG uygunsuzlukları (saha sorumlusu olduğu projeler)
   const isgOpen = [];
   siteOwnedProjects(me.displayName, true, period).forEach(o=>{
@@ -16331,7 +16366,7 @@ function renderPerfMe(){
     tag ? h('span',{style:{fontSize:'11px',fontWeight:'800',padding:'3px 8px',borderRadius:'999px',background:tagCol+'1a',color:tagCol,whiteSpace:'nowrap'}},tag) : h('span'),
     onGo ? btn('Hemen yap →',onGo,'linear-gradient(135deg,#2563eb,#7c3aed)','#fff','6px 12px',{fontSize:'11.5px',fontWeight:'700'}) : h('span'));
   const acts = [];
-  overdue.slice(0,5).forEach(t=>acts.push(act('⏰','Vadesi geçti: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — bugün kapatırsan görev disiplinin korunur.', 'Gecikmiş', '#dc2626', ()=>openTaskModal(t.id))));
+  overdue.forEach(t=>acts.push(act('⏰','Vadesi geçti: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — '+perfTaskNasil(t,me,true), 'Gecikmiş · '+perfTaskEtki(t,me), '#dc2626', ()=>openTaskModal(t.id))));
   isgOpen.sort((a,b)=>a.left-b.left).slice(0,5).forEach(x=>acts.push(act('🦺','İSG uygunsuzluğunu kapat: '+String(x.inc.desc||x.inc.text||'uygunsuzluk').slice(0,60), x.o.title+' · rapor '+_toTR(x.f.reportDate)+(x.left>=0?' — '+x.left+' gün içinde kapatırsan İSG disiplinine tam puan.':' — 7 gün doldu, yine de kapat.'), x.left>=0?(x.left+' gün kaldı'):'Süre doldu', x.left>=0?'#d97706':'#dc2626', ()=>gapGo({go:'projeler'}, me))));
   // Depo: açık sevk talepleri (istenen güne göre) — Sevk hazırlama süresi
   if(me.department==='stok'){
@@ -16342,7 +16377,8 @@ function renderPerfMe(){
     });
   }
   mine.forEach(g=>acts.push(act('🎯', g.label+' — veriyi aç', g.yap, '+%'+Math.round(g.weight*100)+' ağırlık', '#2563eb', g.go&&g.go!=='eval'&&g.go!=='targets'?()=>gapGo(g, me):null, g.projects)));
-  soon.slice(0,5).forEach(t=>acts.push(act('📅','Bu hafta: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — vadesinde kapat, puanın korunsun.', 'Bu hafta', '#d97706', ()=>openTaskModal(t.id))));
+  soon.forEach(t=>acts.push(act(_due(t)===tdy?'❗':'📅',(_due(t)===tdy?'Bugün: ':'Bu hafta: ')+t.title, (t.linkLabel?t.linkLabel+' · ':'')+'Vade '+_toTR(t.dueDate)+' — '+perfTaskNasil(t,me,false), (_due(t)===tdy?'Bugün':'Bu hafta')+' · '+perfTaskEtki(t,me), '#d97706', ()=>openTaskModal(t.id))));
+  later.forEach(t=>acts.push(act('🗓','Sıradaki: '+t.title, (t.linkLabel?t.linkLabel+' · ':'')+(_due(t)?'Vade '+_toTR(t.dueDate):'Vadesiz')+' — '+perfTaskNasil(t,me,false), (_due(t)?'Sırada':'Vadesiz')+' · '+perfTaskEtki(t,me), '#64748b', ()=>openTaskModal(t.id))));
   const actsCard = h('div',{style:{marginBottom:'12px'}},
     h('div',{style:{display:'flex',alignItems:'center',gap:'12px',flexWrap:'wrap',margin:'4px 0 10px',padding:'14px 18px',borderRadius:'14px',
         background:acts.length?'linear-gradient(135deg,#f97316,#ec4899 55%,#8b5cf6)':'linear-gradient(135deg,#16a34a,#0d9488)',color:'#fff',boxShadow:'0 6px 18px rgba(236,72,153,.25)'}},
