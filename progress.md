@@ -509,4 +509,4 @@
 - [ ] Aynı gün geç kapatma algılanmıyor (tamamlanma yalnız tarih olarak tutuluyor).
 - [ ] `tasks` Firestore kuralı durum alanlarını kısıtlamıyor (atanan kişi kendi görevini onaylayabilir); kural değişikliği karar bekliyor.
 - [ ] Sistem listesi olmayan bakım kayıtlarında sonraki vade tamamlanma gününden hesaplanıyor (takvim kayar).
-- [ ] `tests/perf-prim-harness.js` ve `perf-prim-ui-harness.js` çalışmıyor (`state is not defined`; bugünkü değişikliklerden önce de böyleydi).
+- [x] `tests/perf-prim-harness.js` ve `perf-prim-ui-harness.js` bozuk değildi: Node değil **tarayıcı** düzeneği (canlı CRM'de yönetici olarak, konsolda ya da `fetch('tests/…').then(r=>r.text()).then(eval)`). Dosya başına not + Node uyarısı eklendi. 23.12 canlı sonuç: hesap **306/306** (saha raporu görevi `perfDisi` ve `planMoved` Görev disiplinine girmiyor senaryosu dahil), ekran/bordro **2334/2334**, `restoreOk` true.
