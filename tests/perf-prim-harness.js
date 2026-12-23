@@ -1,4 +1,8 @@
+// TARAYICI DÜZENEĞİ: Node ile çalışmaz. Canlı CRM'de yönetici olarak giriş yapıp bu dosyanın tamamını geliştirici konsoluna yapıştırın
+// (ya da Claude Chrome'da javascript ile çalıştırır). Veritabanına yazmaz: db.collection engellenir, state ve saat her senaryodan sonra geri yüklenir.
+// Sonuç JSON: pass / fail / restoreOk (canlı veri değişmedi mi) / failures.
 (function(){
+if(typeof state==='undefined' || typeof db==='undefined'){ console.log('Bu düzenek canlı CRM sayfasında (tarayıcı konsolu) çalışır; Node ile çalışmaz. Dosyanın başındaki nota bakın.'); return 'TARAYICI_GEREKLI'; }
 const RD=Date;
 const KEYS=['users','tasks','opportunities','proposals','services','maintenances','visits','appointments','fieldReports','evaluations','targetsByYear','profitByRep','revenueByRep','profitStatus','perfKpi','perfKpiStatus','primLedger','strategy','evalConfig','testMode','sandbox'];
 const before={opp:(state.opportunities||[]).length,tasks:(state.tasks||[]).length,ev:(state.evaluations||[]).length,users:(state.users||[]).length};
@@ -159,6 +163,15 @@ const EXP={2026:E27,2027:E27};
     let ratio=0; pr.rows.forEach(r=>{ const v=e[r.kod]; if(v==null) return; ratio+= r.kod==='servis_hedef' ? r.weight*.75 : r.weight*Math.min(v,1)*.5; });
     chk(per+' T1 prim kapısı',(x.eg>=.5&&x.ec>=.7)?1:0,pr.pass?1:0);
     chk(per+' T1 hak ediş',2000*ratio,pr.earnedToDate);
+  });
+  // 23.12.2026: "📋 Saha raporu gir" görevi (perfDisi) ve yeni plana taşınan görev (planMoved) Görev disiplinine girmez
+  run(Y,12,31,()=>{
+    const per=Y+'-12', extra=(x)=>Object.assign({fiscalYear:Y,createdAt:Y+'-01-01',assignedTo:N.H1,title:'Saha raporu gir',dueDate:Y+'-12-01',completedAt:null,status:'yapilacak',context:'proje',lockStage:'yok'},x);
+    state.tasks=state.tasks.concat([extra({id:'zt-sr1',dedupeKey:'saha_rapor_zt-ph_'+Y+'-11-28',perfDisi:true}), extra({id:'zt-sr2',dedupeKey:'saha_rapor_zt-ph_'+Y+'-11-20',perfDisi:true,status:'tamamlandi',completedAt:Y+'-12-20',dueDate:Y+'-11-21'}), extra({id:'zt-pm',planMoved:true,status:'onaylandi',completedAt:Y+'-12-10',dueDate:Y+'-11-01'})]);
+    chk(per+' H1 görev disiplini: saha raporu görevi sayılmaz',GD,personelScore(Uf('H1'),per).rows.find(r=>r.kod==='gorev_disiplin').oran);
+    state.tasks=state.tasks.map(t=>t.id==='zt-sr1'?Object.assign({},t,{perfDisi:false}):t);
+    const g=personelScore(Uf('H1'),per).rows.find(r=>r.kod==='gorev_disiplin').oran;
+    if(g!=null && g<GD-1e-4) pass++; else { fail++; res.push(per+' H1 kontrol: perfDisi olmayan geciken görev disiplini düşürmeli ('+g+')'); }
   });
   // Teklif Programı verisi yüklenemedi → prim kaydı kapalı
   run(Y,12,31,()=>{

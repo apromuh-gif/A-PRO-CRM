@@ -1,4 +1,8 @@
+// TARAYICI DÜZENEĞİ: Node ile çalışmaz. Canlı CRM'de yönetici olarak giriş yapıp bu dosyanın tamamını geliştirici konsoluna yapıştırın
+// (ya da Claude Chrome'da javascript ile çalıştırır). Veritabanına yazmaz: db.collection engellenir, state ve saat her senaryodan sonra geri yüklenir.
+// Sonuç JSON: pass / fail / restoreOk (canlı veri değişmedi mi) / failures.
 (function(){
+if(typeof state==='undefined' || typeof db==='undefined'){ console.log('Bu düzenek canlı CRM sayfasında (tarayıcı konsolu) çalışır; Node ile çalışmaz. Dosyanın başındaki nota bakın.'); return 'TARAYICI_GEREKLI'; }
 const RD=Date;
 const KEYS=['activeFiscalYear','personelTab','personelPeriod','tab','users','tasks','opportunities','proposals','services','maintenances','visits','appointments','fieldReports','evaluations','targetsByYear','profitByRep','revenueByRep','profitStatus','perfKpi','perfKpiStatus','primLedger','strategy','evalConfig','testMode','sandbox'];
 const before={opp:(state.opportunities||[]).length,tasks:(state.tasks||[]).length,ev:(state.evaluations||[]).length,users:(state.users||[]).length};
