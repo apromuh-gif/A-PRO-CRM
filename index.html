@@ -8954,7 +8954,8 @@ async function shipReqLoad(oppId){
   // Hazırlanan talebin depo görevi kendiliğinden tamamlanır (sevk Teklif Programı'nda hazırlandı).
   ((state.shipReqs[oppId]||{}).rows||[]).filter(function(r){ return r.status==='FULFILLED'; }).forEach(function(r){
     const t=(state.tasks||[]).map(normTask).find(function(x){ return x.dedupeKey==='sevk_talebi_'+r.id && !taskIsClosed(x); });
-    if(t) personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:today(), ...stamp() })).catch(function(){});
+    if(t) personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, shipReqAuto:true,
+      completedAt: r.fulfilledAt ? _ymd(new Date(r.fulfilledAt)) : today(), ...stamp() })).catch(function(){});
   });
   if(!state.modal) render();
 }
@@ -9074,6 +9075,53 @@ async function shipReqSave(it){
     setState({modal:null});
     showToast('✅ Sevk talebi gönderildi; depoya görev açıldı.');
   }catch(e){ it._busy=false; showToast('❌ Sevk talebi açılamadı: '+((e&&e.message)||e),'#dc2626'); }
+}
+// Sevk talebi görevlerini Teklif Programı'ndaki talep durumuyla eşitler (23.12.2026).
+// Eskiden depo görevi yalnız biri o projenin ekranını açınca kapanıyordu: sevk zamanında hazırlansa da görev açık/gecikmiş kalıyordu.
+//  • Talep FULFILLED (depo sevki hazırladı) → görev "tamamlandı", tamamlanma günü = hazırlandığı gün.
+//  • Talep CANCELLED (CRM dışından iptal) → görev "iptal".
+//  • Sistemin kapattığı görevin talebi yeniden OPEN olursa (depo sevki iptal etti) görev yeniden açılır.
+// Bağlantı hatasında hiçbir göreve dokunulmaz. En sık 5 dakikada bir çalışır (planSync zincirinden).
+let _shipReqSyncAt = 0;
+async function shipReqTaskSync(force){
+  if(state.sandbox || state.testMode || typeof TEKLIF_APP_URL==='undefined') return;
+  const nowMs = Date.now();
+  if(!force && nowMs - _shipReqSyncAt < 5*60*1000) return;
+  _shipReqSyncAt = nowMs;
+  const PFX = 'sevk_talebi_', limit = _addDays(today(), -30);
+  const tasks = (state.tasks||[]).map(normTask).filter(function(t){
+    return t && String(t.dedupeKey||'').indexOf(PFX)===0 && !t.deletedAt && t.linkId &&
+      (!taskIsClosed(t) || (t.shipReqAuto===true && t.status!=='iptal' && String(t.completedAt||'')>=limit));
+  });
+  if(!tasks.length) return;
+  const opps = [...new Set(tasks.map(function(t){ return t.linkId; }))];
+  const rows = [];
+  for(let i=0; i<opps.length; i+=100){
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/shipment-request?opp=${encodeURIComponent(opps.slice(i, i+100).join(','))}`);
+    const body = await res.json().catch(function(){ return null; });
+    if(!res.ok || !body || !Array.isArray(body.data)) return;
+    rows.push(...body.data);
+  }
+  const byId = new Map(rows.map(function(r){ return [r.id, r]; }));
+  const now = today();
+  for(const t of tasks){
+    const r = byId.get(String(t.dedupeKey).slice(PFX.length));
+    if(!r) continue;
+    const open = !taskIsClosed(t);
+    try{
+      if(open && r.status==='FULFILLED'){
+        const day = r.fulfilledAt ? _ymd(new Date(r.fulfilledAt)) : now;
+        await personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:day, shipReqAuto:true,
+          comments:(t.comments||[]).concat([{ by:'sistem', text:'✓ Sevk '+_toTR(day)+' tarihinde Teklif Programı\'nda hazırlandı; görev kendiliğinden kapandı.', at:now }]), ...stamp() }));
+      } else if(open && r.status==='CANCELLED'){
+        await personelSaveDoc('tasks', Object.assign({}, t, { status:'iptal', shipReqAuto:true,
+          comments:(t.comments||[]).concat([{ by:'sistem', text:'Sevk talebi iptal edildi; görev iptal edildi.', at:now }]), ...stamp() }));
+      } else if(!open && t.shipReqAuto===true && r.status==='OPEN'){
+        await personelSaveDoc('tasks', Object.assign({}, t, { status:'yapilacak', completedAt:null, shipReqAuto:false,
+          comments:(t.comments||[]).concat([{ by:'sistem', text:'↺ Hazırlanan sevk iptal edildi; talep yeniden açık, görev yeniden açıldı.', at:now }]), ...stamp() }));
+      }
+    }catch(e){ console.warn('[shipReqTaskSync]', t.id, e); }
+  }
 }
 async function shipReqCancel(oppId, id){
   if(!confirm('Sevk talebi iptal edilsin mi?')) return;
@@ -12224,6 +12272,7 @@ function planSync(){
       catch(e){ console.warn('planSync '+o.id, e); }   // bir projedeki hata diğerlerini durdurmasın
     }
     try{ await projRaporGorevSync(); }catch(e){ console.warn('projRaporGorevSync', e); }   // eski plandaki projeler dahil
+    try{ await shipReqTaskSync(); }catch(e){ console.warn('shipReqTaskSync', e); }         // hazırlanan sevkin depo görevi kapansın
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
