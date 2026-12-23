@@ -9,7 +9,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
   between('function ipRevSt','async function _ipSetRev'),
-  ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipWeekIndex','ipRemindApproval','ipLabel','ipList','hkDay','_retiredStageTask','autoCreateTask','_toDate','normTask','_taskCtx','taskIsClosed','_isWorkDay'].map(fn),
+  ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipWeekIndex','ipRemindApproval','ipLabel','ipList','_ipTasks','hkDay','_retiredStageTask','autoCreateTask','_toDate','normTask','_taskCtx','taskIsClosed','_isWorkDay'].map(fn),
   one(/^function _ymd\(.*$/m), one(/^function _addDays\(.*$/m), fn('_toISO'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
 

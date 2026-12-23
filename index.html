@@ -12219,13 +12219,24 @@ function planSync(){
   if(!state.currentUser) return Promise.resolve();
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
     for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)){
-      try{ await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
+      try{ await planOldIpClose(o.id); await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
       catch(e){ console.warn('planSync '+o.id, e); }   // bir projedeki hata diğerlerini durdurmasın
     }
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
   return window._planChain;
+}
+// Yeni planda 15 günlük "İş programı hazırla / revizyonu" döngüsü yoktur (ilk program Saha planı görevine, güncellemeler hakediş gününe bağlı).
+// Eski döngüden açık kalan görevler "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Onay bekleyen (tamamlanmış) görev ve revizyondaki görev olduğu gibi kalır.
+async function planOldIpClose(oppId){
+  const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o || o.planV!==2) return 0;
+  const who=(state.currentUser&&state.currentUser.displayName)||'', now=today();
+  const olds=_ipTasks(oppId, Infinity).filter(t=>!t.deletedAt && !t.planMoved && !taskIsClosed(t) && t.status!=='tamamlandi' && t.status!=='revizyon');
+  for(const t of olds)
+    await personelSaveDoc('tasks', Object.assign({}, t, { status:'onaylandi', planMoved:true, completedAt:now, approvedAt:now, approvedBy:who,
+      comments:(t.comments||[]).concat([{ by:who, text:'🔁 Yeni planda iş programı Saha planı görevi ve aylık güncellemeyle izlenir; eski döngü görevi kapandı (performansa sayılmaz).', at:now }]), ...stamp() }));
+  return olds.length;
 }
 // İSG ve saha mobilizasyonu bitmeden iş başlamış sayılmaz: bu işler kapatılamaz, geçişte "yapıldı" seçilemez.
 const ISG_ONCE = ['teslim','montaj','test','kabul'];
@@ -12451,7 +12462,9 @@ function buildPlanGecModal(oppId){
       x.olds.length?h('div',{style:{fontSize:'11px',color:'#9a3412',marginTop:'4px'}},'Açık eski görev: '+x.olds.map(t=>t.title.split(' — ')[0]+' ('+(t.assignedTo||'—')+')').join(', ')):h('span'),
       detail);
   });
-  const stays=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===oppId && !taskIsClosed(t) && !t.planKey && !planOldKey(t));
+  const _isIp=t=>/^is_programi_/.test(t.dedupeKey||'');
+  const stays=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===oppId && !taskIsClosed(t) && !t.planKey && !planOldKey(t) && !_isIp(t));
+  const ipOld=_ipTasks(oppId, Infinity).filter(t=>!taskIsClosed(t) && t.status!=='tamamlandi' && t.status!=='revizyon');
   const content=h('div',{},
     h('div',{style:{fontSize:'12px',color:'#4a6080',marginBottom:'10px'}},'Her görev için projenin bugünkü gerçek durumunu seçin. Açık eski görevler silinmez; "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Aşama, hakediş kayıtları ve iş programı dosyası değişmez; 15 günlük revizyon görevi yerine aylık "hakediş ve iş programı güncellemesi" görevi açılır. "Sırası gelince" görevleri tarihi geldiğinde açılır; tarih geçmişse hemen açılır.'),
     row(field('İş başı tarihi', inp('', d.ib, v=>{d.ib=v;}, 'date'), true), field('Montaj başlangıcı', inp('', d.mb, v=>{d.mb=v;}, 'date'), true)),
@@ -12459,6 +12472,7 @@ function buildPlanGecModal(oppId){
       field(PLAN_ROLES[r], sel(people, d.owners[r]!==undefined?d.owners[r]:planOwner(o,r), v=>{ d.owners[r]=v; planGecSetRole(d,r,v); PLAN_ITEMS.forEach(it=>{ if(it.role===r) ownerSels[it.k].value=d.items[it.k].owner; }); }, small))))),
     ...rows,
     stays.length?h('div',{style:{fontSize:'12px',color:'#4a6080',margin:'8px 0'}},'Olduğu gibi kalacak görevler: '+stays.map(t=>t.title.split(' — ')[0]).join(', ')):h('span'),
+    ipOld.length?h('div',{style:{fontSize:'12px',color:'#4a6080',margin:'8px 0'}},'Kapanacak eski iş programı görevleri (performansa sayılmaz; yeni planda program Saha planı görevi ve aylık güncellemeyle izlenir): '+ipOld.map(t=>t.title.split(' — ')[0]+' ('+(t.assignedTo||'—')+')').join(', ')):h('span'),
     h('div',{style:{display:'flex',gap:'8px',justifyContent:'flex-end',marginTop:'10px'}},
       btn('Vazgeç', back, '#f1f5f9','#334155','9px 16px'),
       btn('🔁 Geçişi uygula', async()=>{

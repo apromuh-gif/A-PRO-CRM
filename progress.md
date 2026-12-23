@@ -25,6 +25,17 @@
 
 ---
 
+## 📅 23 Aralık 2026 — Eski iş programı görevleri
+
+- **Sorun:** "Yeni plana geçir" eski 15 günlük "📆 İş programı hazırla / revizyonu" görevlerini tanımıyordu; yeni planda bu döngü durduğu için görev açık ve gecikmiş kalıyordu (Limak, 25.11'den beri). Görev elle de kapatılamıyordu (iş programı kapısı).
+- **Düzeltme:** `planOldIpClose` — yeni plandaki projede açık eski döngü görevi `planSync` turunda "yeni plana taşındı" olarak kapanır, performansa sayılmaz. Onay bekleyen ve revizyondaki görev kalır. Geçiş penceresi kapanacak görevleri ayrıca listeler.
+- Limak'taki görev CRM bir kez açılınca kendiliğinden kapanır; elle silme gerekmez. Henkel geçişinde de açık iş programı görevi kalmaz.
+- Test: `tests/plan-ip-eski-test.js` (yeni); `proj-sirali-test.js` güncellendi. Tüm proje testleri geçiyor.
+
+**Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
+
+---
+
 ## 📍 Proje icra sistemi — ilerleyiş (17 Aralık 2026)
 
 **Amaç:** Görevler projenin gerçek sırasına göre açılsın; aşama, ilgili görev bitmeden geçilmesin.
