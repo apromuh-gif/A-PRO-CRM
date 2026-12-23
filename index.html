@@ -12219,13 +12219,30 @@ function planSync(){
   if(!state.currentUser) return Promise.resolve();
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
     for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)){
-      try{ await planOldIpClose(o.id); await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
+      try{ await planOldIpClose(o.id); await planGecDueFix(o.id); await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
       catch(e){ console.warn('planSync '+o.id, e); }   // bir projedeki hata diğerlerini durdurmasın
     }
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
   return window._planChain;
+}
+// İş başına bağlı plan görevinin (İSG: İB−2, saha teslimi: İB+1 iş günü) plandaki vadesi; bağlı değilse ''.
+function _planIbDue(it, ib){ return (it && it.open==='ib' && _isSaneISODate(ib)) ? bizAdd(ib, it.dueOff) : ''; }
+// 23.12.2026: 14.12 geçişlerinde iş başına bağlı görevler geçiş ekranının varsayılan vadesini (geçiş günü + 5 iş günü) almıştı
+// (Limak İSG: 21.12, iş başı 15.01.2027). Vade hâlâ o varsayılansa ve plandaki vadeden erkense plandaki vadeye taşınır.
+async function planGecDueFix(oppId){
+  const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o || o.planV!==2 || !o.planMovedAt || !o.planIB) return 0;
+  const def=bizAdd(String(o.planMovedAt).slice(0,10),5), now=today(); let n=0;
+  for(const it of PLAN_ITEMS.filter(x=>x.open==='ib')){
+    const t=planTask(o,it.k); if(!t || taskIsClosed(t) || t.status==='revizyon' || t.planDue) continue;
+    const cur=String(t.dueDate||'').slice(0,10), pd=_planIbDue(it,o.planIB);
+    if(cur!==def || !pd || pd<=cur) continue;
+    await personelSaveDoc('tasks', Object.assign({}, t, { dueDate:pd, planDue:pd,
+      comments:(t.comments||[]).concat([{ by:'sistem', text:'📆 Vade plana göre düzeltildi: '+_toTR(cur)+' → '+_toTR(pd)+' (iş başı '+_toTR(o.planIB)+'; geçiş ekranının varsayılan vadesi kalmıştı).', at:now }]), ...stamp() }));
+    n++;
+  }
+  return n;
 }
 // Yeni planda 15 günlük "İş programı hazırla / revizyonu" döngüsü yoktur (ilk program Saha planı görevine, güncellemeler hakediş gününe bağlı).
 // Eski döngüden açık kalan görevler "yeni plana taşındı" olarak kapanır ve performansa sayılmaz. Onay bekleyen (tamamlanmış) görev ve revizyondaki görev olduğu gibi kalır.
@@ -12417,6 +12434,7 @@ async function planGecApply(oppId, d){
     if(x.status==='done') done[it.k]=true;
     else if(x.status==='na') na[it.k]=true;
     else if(x.status==='ongoing' && !planTask(o,it.k)){
+      if(!x.dueSet){ const pd=_planIbDue(it, d.ib); if(pd && pd>x.due) x.due=pd; }   // iş başına bağlı görev (İSG, saha teslimi) elle vade girilmediyse plandaki vadesini alır
       const carried=x.olds.map(t=>({ id:'old_'+t.id, t:'Eski görev: '+t.title, due:'', done:false, na:false, by:'', at:'' }));
       await _planCreate(n, it, x.due, x.owner, '', it.cl.map((c,i)=>({ id:it.k+i, t:c[0], due:'', done:false, na:false, by:'', at:'' })).concat(carried));
     }
@@ -12454,7 +12472,7 @@ function buildPlanGecModal(oppId){
     const ownerSel=ownerSels[it.k]=sel(people, x.owner, v=>{ x.owner=v; x.ownerSet=true; }, small);
     const detail=h('div',{style:{display:x.status==='ongoing'?'flex':'none',gap:'8px',flexWrap:'wrap',marginTop:'6px'}},
       h('div',{style:{flex:'1',minWidth:'160px'}}, field('Sorumlu', ownerSel)),
-      h('div',{style:{flex:'1',minWidth:'140px'}}, field('Vade', inp('', x.due, v=>{x.due=v;}, 'date', small))));
+      h('div',{style:{flex:'1',minWidth:'140px'}}, field('Vade', inp('', x.due, v=>{x.due=v; x.dueSet=true;}, 'date', small))));
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'10px 12px',marginBottom:'8px'}},
       h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}},
         h('div',{style:{flex:'1',minWidth:'180px',fontSize:'13px',fontWeight:'700'}},(i+1)+'. '+it.t),
@@ -12684,6 +12702,7 @@ async function ipRowSync(oppId){
   for(const t of tasks().filter(k=>k.ipRowId && k.linkId===o.id && !taskIsClosed(k) && !live.has(k.ipRowId)))
     await personelSaveDoc('tasks', Object.assign({}, t, { status:'onaylandi', planMoved:true, completedAt:now, approvedAt:now, approvedBy:who,
       comments:(t.comments||[]).concat([{ by:who, text:'İş programından çıkarıldı (performansa sayılmaz).', at:now }]), ...stamp() }));
+  await planMontajTutarla(o);
   // Montaj: vade programın saha bitişine bağlı; tüm saha işleri %100 olunca kendiliğinden kapanır (test bu turda açılır).
   const m=planTask(o,'montaj');
   if(m && !taskIsClosed(m) && m.status!=='revizyon' && rows.length){
@@ -12698,6 +12717,31 @@ async function ipRowSync(oppId){
       }
     }
   }
+}
+// 23.12.2026: Montaj, iş programındaki saha işleri %100 olmadan kapanmış görünüyorsa (17.12 kuralından önce elle kapatılan Rivulis/Limak)
+// montaj yeniden açılır; test sırası gelmeden açılmış test görevinin sistem vadesi montaj bitişi + 5 iş gününe taşınır.
+// Yalnız onaylanmamış ("tamamlandı") montaj açılır; yöneticinin onayladığı montaja ve kapanmış teste dokunulmaz. Elle değiştirilmiş vade korunur.
+const PLAN_TEST_GUN = 5;
+async function planMontajTutarla(o){
+  if(!(o && o.planV===2 && ipZorunlu(o))) return;
+  const kalan=ipSahaKalan(o); if(!kalan.length) return;
+  const now=today(), who='sistem', end=ipMontajEnd(o);
+  const floor=bizAdd(now,2);
+  let m=planTask(o,'montaj');
+  if(m && m.status==='tamamlandi' && taskIsClosed(m)){
+    const due=end && end>=floor ? end : floor;
+    m=Object.assign({}, m, { status: kalan.some(x=>x.pct>0) ? 'devam' : 'yapilacak', completedAt:'', dueDate:due, planDue:end||due,
+      comments:(m.comments||[]).concat([{ by:who, text:'↺ Montaj yeniden açıldı: iş programında '+kalan.length+' saha işi %100 değil ('+kalan.slice(0,3).map(x=>x.row.name+' %'+x.pct).join(', ')+(kalan.length>3?' …':'')+'). Saha raporuyla %100 olunca kendiliğinden kapanır.', at:now }]), ...stamp() });
+    await personelSaveDoc('tasks', m);
+  }
+  if(!m || taskIsClosed(m)) return;
+  const t=planTask(o,'test');
+  if(!t || taskIsClosed(t) || t.status==='revizyon') return;
+  const base=end || String(m.dueDate||'').slice(0,10); if(!base) return;
+  const tDue=bizAdd(base, PLAN_TEST_GUN);
+  if(t.planDue && String(t.dueDate||'').slice(0,10)===String(t.planDue) && String(t.dueDate).slice(0,10)<tDue)
+    await personelSaveDoc('tasks', Object.assign({}, t, { dueDate:tDue, planDue:tDue,
+      comments:(t.comments||[]).concat([{ by:who, text:'📆 Test, montaj bitmeden açılmıştı: vade '+_toTR(t.dueDate)+' → '+_toTR(tDue)+' (montaj bitişi + '+PLAN_TEST_GUN+' iş günü).', at:now }]), ...stamp() }));
 }
 // Tamamlanan saha raporundaki iş programı kalemlerinin "% bitti" değeri programın gerçekleşen %'sine yazılır.
 // Daha eski tarihli bir rapor, yeni tarihli raporun girdiği değeri ezmez. Her değişiklik ipPctLog'a kaydedilir.

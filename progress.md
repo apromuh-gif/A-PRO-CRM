@@ -38,6 +38,11 @@
 - **Rivulis:** İmalat/Montaj. KESME %100, KEPÇE KAZMA %15. ⚠️ 22.12'den beri 3 iş günü saha raporu yok (Servet).
 - **Limak Ergani:** Satın Alma; sonraki aşamaya tek engel İSG ve saha mobilizasyonu.
 
+**Erken açılan test görevleri (23 Aralık):** Rivulis ve Limak'ta "İmalat ve montaj" 14.12'de elle "tamamlandı" yapılmış (saha işleri %100 kuralı 17.12'de geldi) → test görevi kurala uygun açılıp 21.12 vadesiyle Servet'e gecikiyordu. Limak İSG (Ayça) da geçiş ekranının varsayılan vadesi 21.12'de kalmıştı (plana göre İB−2 = 13.01.2027).
+- `planMontajTutarla` (ipRowSync içinde): saha işleri %100 değilken onaylanmamış "tamamlandı" montaj yeniden açılır (vade = program saha bitişi); açık testin sistem vadesi montaj bitişi + 5 iş günü. Yönetici onaylı montaja, kapanmış teste ve elle değiştirilmiş vadeye dokunulmaz.
+- `planGecDueFix` (planSync): geçiş varsayılan vadesinde kalan İSG / saha teslimi plandaki vadeye taşınır. Geçiş ekranında elle vade girilmezse bu görevler artık doğrudan plandaki vadeyi alır (`_planIbDue`).
+- Her değişiklik görev yorumuna "sistem" olarak yazılır. Test: `tests/plan-montaj-tutarli-test.js`.
+
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
 
 ---

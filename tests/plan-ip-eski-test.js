@@ -33,7 +33,7 @@ function fn(name){
   assert.strictEqual(ctx.state.tasks.find(t=>t.id==='g').status,'bekliyor');
 
   // planSync zinciri yardımcıyı çağırıyor; geçiş penceresi kapanacak görevleri ayrı gösteriyor
-  assert(/await planOldIpClose\(o\.id\); await ipRowSync/.test(fn('planSync')));
+  assert(/await planOldIpClose\(o\.id\);/.test(fn('planSync')));
   assert(/Kapanacak eski iş programı görevleri/.test(fn('buildPlanGecModal')));
   assert(/!_isIp\(t\)/.test(fn('buildPlanGecModal')));
   console.log('✅ eski iş programı görevi testleri geçti');
