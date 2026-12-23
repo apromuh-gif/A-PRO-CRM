@@ -12653,7 +12653,9 @@ function ipSahaRows(o){
   }).filter(Boolean);
 }
 function ipSahaKalan(o){ return ipSahaRows(o).filter(x=>x.pct<100); }
-function ipMontajEnd(o){ const rs=ipSahaRows(o); return rs.length ? rs.map(x=>x.end).sort().pop() : ''; }
+// Montaj bitişi = programdaki son saha işinin bitişi; hafta sonu ya da tatile düşerse sonraki iş günü (23.12.2026: Limak vadesi pazara düşüyordu).
+// Eski (tatil günü) planDue ile farklı olduğu için açık montajın sistem vadesi ipRowSync'te kendiliğinden yenilenir.
+function ipMontajEnd(o){ const rs=ipSahaRows(o); return rs.length ? bizAdd(rs.map(x=>x.end).sort().pop(), 0) : ''; }
 // Ofis / tedarik / test / kabul satırları ilgili plan görevi kapanınca (ya da geçişte "yapıldı" sayılınca) %100 olur.
 const IP_FAZ_GOREV = { A:'tasarim', B:'sevkiyat', D:'test', E:'kabul' };
 async function ipFazSync(o){

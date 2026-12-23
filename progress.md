@@ -42,6 +42,7 @@
 - `planMontajTutarla` (ipRowSync içinde): saha işleri %100 değilken onaylanmamış "tamamlandı" montaj yeniden açılır (vade = program saha bitişi); açık testin sistem vadesi montaj bitişi + 5 iş günü. Yönetici onaylı montaja, kapanmış teste ve elle değiştirilmiş vadeye dokunulmaz.
 - `planGecDueFix` (planSync): geçiş varsayılan vadesinde kalan İSG / saha teslimi plandaki vadeye taşınır. Geçiş ekranında elle vade girilmezse bu görevler artık doğrudan plandaki vadeyi alır (`_planIbDue`).
 - Her değişiklik görev yorumuna "sistem" olarak yazılır. Test: `tests/plan-montaj-tutarli-test.js`.
+- Montaj bitişi (`ipMontajEnd`) hafta sonu/tatile düşerse sonraki iş günü olur (Limak 17.01.2027 pazar → 18.01; açık montajın vadesi ve testin vadesi kendiliğinden yenilenir).
 
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
 

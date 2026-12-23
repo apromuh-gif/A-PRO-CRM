@@ -71,5 +71,11 @@ const T=(k,st,extra)=>Object.assign({ id:'p2_p_'+k, dedupeKey:'p2_p_'+k, planKey
   assert(/x\.dueSet=true/.test(fn('buildPlanGecModal')));
   assert(/await planGecDueFix\(o\.id\); await ipRowSync/.test(fn('planSync')));
   assert(/await planMontajTutarla\(o\);/.test(fn('ipRowSync')));
+  // montaj bitişi hafta sonu / tatile düşerse sonraki iş günü
+  { const x=vm.createContext({}); vm.runInContext([fn('ipMontajEnd'),fn('bizAdd'),fn('_isWorkDay'),fn('_toDate'),fn('_toISO'),one(/^function _ymd\(.*$/m),one(/^const TR_SABIT_TATIL.*$/m),(()=>{ const i=html.indexOf('const TR_DINI_TATIL = {'); return html.slice(i, html.indexOf('\n};\n',i)+4); })()].join('\n'), x);
+    x.ipSahaRows=()=>[{end:'2027-01-10'},{end:'2027-01-17'}]; assert.strictEqual(x.ipMontajEnd({}),'2027-01-18','pazar → pazartesi');
+    x.ipSahaRows=()=>[{end:'2026-12-31'},{end:'2027-01-01'}]; assert.strictEqual(x.ipMontajEnd({}),'2027-01-04','yılbaşı + hafta sonu → pazartesi');
+    x.ipSahaRows=()=>[{end:'2027-02-10'}]; assert.strictEqual(x.ipMontajEnd({}),'2027-02-10','iş günü aynı kalır');
+    x.ipSahaRows=()=>[]; assert.strictEqual(x.ipMontajEnd({}),''); }
   console.log('✅ montaj / test / İSG vade tutarlılık testleri geçti');
 })().catch(e=>{ console.error(e); process.exit(1); });
