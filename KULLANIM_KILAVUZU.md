@@ -699,6 +699,7 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 
 ### Eksik kayıt uyarıları (engellemez, görev açmaz)
 - Proje penceresindeki sarı kutu: onaysız ya da 15 günden eski iş programı, boş gerçekleşen %, geçmiş proje bitişi, gönderilmemiş hakediş, 3 iş günü boyunca saha raporu girilmemesi (17.12.2026'dan itibaren; saha sorumlusuna bildirim de gider).
+- **Saha raporu görevi (23.12.2026):** 3 iş günü rapor girilmezse saha sorumlusuna "📋 Saha raporu gir" görevi açılır (projede en fazla bir tane). Rapor ya da "çalışma yok" kaydı girilince kendiliğinden kapanır; elle kapatılamaz; performansa ayrıca sayılmaz; aşamayı kilitlemez.
 - Aylık hakediş ve montaj görevi kapatılırken ve **Projeyi kapat** denince eksikler sorulur; eksikle kapatılan projede liste kayıtta kalır.
 - O ay hakediş yoksa: Hakediş sekmesi → **Bu ay hakediş yok** (neden zorunlu). Sahada iş yoksa saha raporunda "çalışma yok" kaydedin.
 - Kesin hakediş görevi, proje Kapanış aşamasına geçince 30 gün vadeyle açılır.

@@ -44,6 +44,8 @@
 - Her değişiklik görev yorumuna "sistem" olarak yazılır. Test: `tests/plan-montaj-tutarli-test.js`.
 - Montaj bitişi (`ipMontajEnd`) hafta sonu/tatile düşerse sonraki iş günü olur (Limak 17.01.2027 pazar → 18.01; açık montajın vadesi ve testin vadesi kendiliğinden yenilenir).
 
+**Saha raporu görevi (23 Aralık, kullanıcı kararı — 17.12'deki "yalnız uyarı" kararını değiştirir):** `projRaporGorevSync` (planSync + saha raporu kaydı). Projede 3 iş günü rapor yoksa saha sorumlusuna "📋 Saha raporu gir" görevi (`saha_rapor_<proje>_<gün>`, vade bugün, yüksek öncelik, `perfDisi`, `lockStage:'yok'`). O gün veya sonrası tarihli tamamlanmış rapor / "çalışma yok" kaydı girilince kendiliğinden kapanır; elle kapatılamaz (`_taskFormGate`); proje saha raporu dönemi dışına çıkınca iptal. Projede en fazla bir açık görev. `_perfTasks` `perfDisi` görevleri saymaz. Eski plandaki projeleri de kapsar. Test: `tests/saha-rapor-gorev-test.js`.
+
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
 
 ---

@@ -8561,6 +8561,7 @@ async function frSave(fr){
   fr.status='tamam'; fr.completedAt=today();
   await _frPersist(fr,'Saha raporu kaydedildi');
   try{ await projRaporIlerleme(fr); }catch(e){ showToast('⚠ İş programı ilerlemesi güncellenemedi: '+((e&&e.message)||e),'#d97706'); }
+  try{ await projRaporGorevSync(); }catch(e){ console.warn('projRaporGorevSync', e); }   // açık "Saha raporu gir" görevi hemen kapansın
 }
 async function frSaveDraft(fr){
   fr.status='taslak';
@@ -9945,7 +9946,7 @@ function taskPeople(){
 function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts)||[]), (u&&u.depo)?'stok':''].filter(Boolean))]; }
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
 // Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
-function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal'); }   // iptal edilen görev performansa ne olumlu ne olumsuz yansır (devir/performans sinyali dahil)   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
+function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.perfDisi && !t.revOf && t.status!=='iptal'); }   // perfDisi: saha raporu görevi (eksik rapor "Saha raporu" kriterinde ölçülür)   // iptal edilen görev performansa ne olumlu ne olumsuz yansır (devir/performans sinyali dahil)   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
@@ -12222,6 +12223,7 @@ function planSync(){
       try{ await planOldIpClose(o.id); await planGecDueFix(o.id); await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }
       catch(e){ console.warn('planSync '+o.id, e); }   // bir projedeki hata diğerlerini durdurmasın
     }
+    try{ await projRaporGorevSync(); }catch(e){ console.warn('projRaporGorevSync', e); }   // eski plandaki projeler dahil
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
@@ -12624,6 +12626,42 @@ function projUyariHatirlat(){
     const r=_projRaporMetni(o);
     if(r) showNotification('proj_rapor_'+o.id+'_'+today(), '📋 Saha raporu eksik', (o.title||'Proje')+' · '+r, 'warning', o.execSiteLead);
   });
+}
+// ---- Saha raporu görevi (23.12.2026 kararı) ----
+// Projede PROJ_RAPOR_ARALIK iş günü saha raporu (ya da "çalışma yok" kaydı) gelmezse saha sorumlusuna "📋 Saha raporu gir" görevi açılır.
+// O günden sonra tarihli rapor girilince kendiliğinden kapanır; elle kapatılamaz. Projede en fazla bir açık görev olur.
+// Performansa sayılmaz (perfDisi): eksik rapor "Saha raporu" kriterinde ölçülür, iki kez cezalandırılmaz. Aşama geçişini kilitlemez.
+const SAHA_RAPOR_KEY = 'saha_rapor_';
+function _projRaporGorevleri(o){ return (state.tasks||[]).map(normTask).filter(t=>t.linkId===o.id && String(t.dedupeKey||'').indexOf(SAHA_RAPOR_KEY)===0); }
+function projRaporVar(o, gun){ return !!gun && _projRaporlar(o).some(r=>String(r.reportDate||'').slice(0,10)>=gun); }
+async function projRaporGorevSync(){
+  if(!state.currentUser) return 0;
+  const now=today(); let n=0;
+  for(const o of (state.opportunities||[])){
+    for(const t of _projRaporGorevleri(o).filter(x=>!taskIsClosed(x))){
+      if(projRaporVar(o, t.raporGun)){
+        const r=_projRaporlar(o).map(x=>String(x.reportDate||'').slice(0,10)).filter(d=>d>=t.raporGun).sort()[0];
+        await personelSaveDoc('tasks', Object.assign({}, t, { status:'tamamlandi', needsApproval:false, completedAt:now,
+          comments:(t.comments||[]).concat([{ by:'sistem', text:'✓ '+_toTR(r)+' tarihli saha raporu girildi; görev kendiliğinden kapandı.', at:now }]), ...stamp() }));
+      } else if(!_projRaporPencere(o)){
+        await personelSaveDoc('tasks', Object.assign({}, t, { status:'iptal',
+          comments:(t.comments||[]).concat([{ by:'sistem', text:'Proje saha raporu dönemi dışında (test bitti ya da icra kapandı); görev iptal edildi.', at:now }]), ...stamp() }));
+      }
+    }
+    if(!_projKapsamda(o)) continue;
+    const eks=projRaporEksik(o); if(!eks.length) continue;
+    const gun=eks[eks.length-1];
+    if(projRaporVar(o, gun) || _projRaporGorevleri(o).some(x=>!taskIsClosed(x))) continue;
+    const lead=o.execSiteLead || (o.planV===2 ? planOwner(o,'saha') : '');
+    const id=SAHA_RAPOR_KEY+o.id+'_'+gun;
+    const t=await autoCreateTask({ id:id, dedupeKey:id, title:'\u{1F4CB} Saha raporu gir — '+(o.title||'Proje'),
+      desc:PROJ_RAPOR_ARALIK+' iş günüdür saha raporu girilmedi (son: '+_toTR(gun)+'). Projeler → proje → Formlar → Saha Raporu ile bugünün raporunu girin; sahada çalışılmadıysa "çalışma yok" işaretleyin. Rapor kaydedilince bu görev kendiliğinden kapanır.',
+      dept:'saha', assignedTo:lead||undefined, context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje',
+      execStage:o.execStage||'', dueDate:bizAdd(now,0), priority:'yuksek',
+      extra:{ raporGun:gun, perfDisi:true, needsApproval:false, lockStage:'yok' } });
+    if(t) n++;
+  }
+  return n;
 }
 // Kesin hakediş görevi Kapanış aşamasına geçince açılır (eskiden proje kapandıktan sonra açılıyordu). Aynı anahtar: ikinci görev doğmaz.
 async function projKesinHakedisGorevi(o, gun){
@@ -14062,6 +14100,10 @@ function _taskParentClosed(t){
 // Sistem satışı görevleri imzalı formlara bağlıdır: Check list görevi → imzalı Checklist, Devreye alma görevi → imzalı Devreye Alma Servis Formu (personel + müşteri imzası).
 function _taskFormGate(t){
   const k=(t&&t.dedupeKey)||'';
+  if(k.indexOf(SAHA_RAPOR_KEY)===0){
+    const _o=(state.opportunities||[]).find(x=>x.id===t.linkId);
+    if(_o && !projRaporVar(_o, t.raporGun)) return 'Saha raporu görevi elle kapatılamaz: Projeler → proje → Formlar → Saha Raporu ile '+_toTR(t.raporGun)+' veya sonrası tarihli rapor (ya da "çalışma yok" kaydı) girin; görev kendiliğinden kapanır.';
+  }
   // Periyodik bakım görevi yalnız bakım kaydından ("Servis Hizmetini Tamamla": imzalı Periyodik Bakım Raporu) kapanır; elle kapatma bakımı tamamlamaz.
   if(t && t.linkType==='maintenance' && /^auto_maint_/.test(String(t.id||''))){
     const _m=(state.maintenances||[]).find(x=>x.id===t.linkId);
