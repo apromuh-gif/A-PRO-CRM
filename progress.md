@@ -29,7 +29,8 @@
 
 - **Sorun:** "Yeni plana geçir" eski 15 günlük "📆 İş programı hazırla / revizyonu" görevlerini tanımıyordu; yeni planda bu döngü durduğu için görev açık ve gecikmiş kalıyordu (Limak, 25.11'den beri). Görev elle de kapatılamıyordu (iş programı kapısı).
 - **Düzeltme:** `planOldIpClose` — yeni plandaki projede açık eski döngü görevi `planSync` turunda "yeni plana taşındı" olarak kapanır, performansa sayılmaz. Onay bekleyen ve revizyondaki görev kalır. Geçiş penceresi kapanacak görevleri ayrıca listeler.
-- Limak'taki görev CRM bir kez açılınca kendiliğinden kapanır; elle silme gerekmez. Henkel geçişinde de açık iş programı görevi kalmaz.
+- Limak'taki görev CRM bir kez açılınca kendiliğinden kapanır; elle silme gerekmez.
+- **Henkel zaten yeni planda** (ekranda doğrulandı, 23 Aralık): İmalat/Montaj aşamasında; ilk program 18.12.2026'da onaylı. Kapanış engeli 6: İmalat ve montaj + 4 saha işi (Makina Asma Tavan 0 ve 2.75 Kotu, Likit Depo 0 Kotu Asma Tavan, Likit Depo 0 Kotu) + Test henüz açılmadı. Mehmet Eren saha raporlarında "% bitti" girdikçe ilerler.
 - Test: `tests/plan-ip-eski-test.js` (yeni); `proj-sirali-test.js` güncellendi. Tüm proje testleri geçiyor.
 
 **Değerlendirme (23 Aralık):** uyarıları engele çevirme kararı bir hakediş döngüsünden sonra (Ocak ortası); proje bazlı süre/vade planı yeni anahtar teslim proje kazanılana kadar ertelendi.
@@ -68,13 +69,13 @@
 **Canlı projeler (17 Aralık)**
 - **Rivulis:** yeni planda, İmalat/Montaj. KESME ve KEPÇE KAZMA görevleri Servet'e açıldı (saha raporuyla % girilecek); HDPE (31.12 haftası) ve POMPA ODASI (Şubat) sırası gelince açılır. Test, saha işleri %100 olmadan kapanmaz. Programın sıradaki güncellemesi 29.12.
 - **Limak:** yeni plana geçmiş (Satın Alma aşaması); eski "İş programı hazırla" görevi 25.11'den beri açık — elle kapatılmalı/silinmeli.
-- **Henkel:** eski planda; yeni plana geçirilmesi önerildi.
+- **Henkel:** yeni planda (23 Aralık'ta doğrulandı); İmalat/Montaj, 4 saha işi Mehmet Eren'de.
 
 **Kullanıcı ayarı:** Satın alma için Ahsen TEKE'ye "Satın Alma (Proje Grubu)" ek departmanı işaretlendi (17 Aralık).
 
 **Kod / test:** bloklar `İCRA PLANI v2`, `PROJE UYARILARI`, `SIRALI İCRA`, `PROJE SORUMLULARI` (index.html). Testler: `tests/proj-gate-test.js`, `proj-uyari-test.js`, `proj-sirali-test.js`, `task-revise-test.js` (hepsi geçiyor).
 
-**Sıradaki:** Limak'taki eski iş programı görevini temizle → Henkel'i yeni plana geçir → Rivulis'te saha raporlarıyla ilerleme girilmesini takip et → uyarıların engele çevrilmesine karar ver → proje bazlı süre/vade planı.
+**Sıradaki (23 Aralık):** Limak'taki eski iş programı görevinin kendiliğinden kapandığını kontrol et → Rivulis ve Henkel'de saha raporlarıyla ilerleme girilmesini takip et → uyarıların engele çevrilmesine karar ver → proje bazlı süre/vade planı.
 
 ---
 
