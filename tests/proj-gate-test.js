@@ -4,6 +4,8 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const between=(a,b)=>{ const i=html.indexOf(a), j=html.indexOf(b,i); assert(i>=0&&j>i,a); return html.slice(i,j); };
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
 const one=re=>{ const m=html.match(re); assert(m,String(re)); return m[0]+'\n'; };
+// 23.12.2026: onay yetkisi (taskCanApprove) taskApprove/taskRevise içinde kullanılır.
+const _onayDeps=(h=>{ const L=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n',i)+1); }; const F=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n}\n',i)+3); }; return L('_normName')+L('_sameName')+L('_taskGiver')+F('taskCanApprove'); })(html);
 const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_META','const PROJECT_STAGE_TEMPLATES'), between('const TR_DINI_TATIL','const IP_MAX_HAFTA'),
   between('// AŞAMA KAPISI','const PROJECT_STAGES'), between('// ================= İCRA PLANI v2','// ================= /İCRA PLANI v2'),
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
@@ -11,7 +13,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// ================= PROJE SORUMLULARI','// ================= /PROJE SORUMLULARI'),
   between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','ipZorunlu','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
   between('const TASK_STATUS_META','const TASK_KANBAN_COLUMNS'),
-].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;';
+].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;'+'\n'+_onayDeps;
 
 function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, promptAns=''}={}){
   const log={alerts:[], prompts:[], saved:[]};

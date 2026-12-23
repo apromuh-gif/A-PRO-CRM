@@ -3,7 +3,9 @@
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
-const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n');
+// 23.12.2026: onay yetkisi (taskCanApprove) taskApprove/taskRevise içinde kullanılır.
+const _onayDeps=(h=>{ const L=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n',i)+1); }; const F=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n}\n',i)+3); }; return L('_normName')+L('_sameName')+L('_taskGiver')+F('taskCanApprove'); })(html);
+const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n')+'\n'+_onayDeps;
 
 (async()=>{
   let now='2026-12-09', answers=[];
