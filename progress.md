@@ -1,5 +1,5 @@
 # A-PRO Mühendislik CRM — Aktif Durum
-> Son güncelleme: 23 Aralık 2026 — CRM `3fc8b14` · Teklif Programı `7a8b32b` (ikisi de canlıda; Firestore kuralı 23.12 17:54 yayında)
+> Son güncelleme: 23 Aralık 2026 — CRM `bbc4b82` · Teklif Programı `7a8b32b` (ikisi de canlıda; Firestore kuralı 23.12 17:54 yayında)
 > Geliştirme geçmişi (Mayıs–Kasım 2026): `progress-arsiv-2026.md`
 
 ---
@@ -17,7 +17,7 @@
 | Platin Tower | Silinmiş fırsat aynı kimlikle KAZANILDI · Ürün-Malzeme olarak geri açıldı (görev oluşturulmadan) | Firestore (elle, onaylı) |
 | Stok süreci | Canlı salt okuma + yerelde uçtan uca deneme 38/38; birim testleri (TP `703f8e4`); demo "her gece sıfırlanır" yanıltıcı notu düzeltildi (TP `7a8b32b`); süreç raporu PDF `TP docs/stok-sureci/` (yerelde) | — |
 
-**Giriş takılması (23 Aralık akşam) — kök neden bulundu, düzeltme YERELDE (yayın onayı bekliyor):**
+**Giriş takılması (23 Aralık akşam) — kök neden bulundu, düzeltme CANLIDA (`bbc4b82`, 20:34; canlıda build `23Ara-GIRIS1`, giriş ekranı hemen çiziliyor, açılış ayarları hatasız, konsol temiz):**
 - **Belirti:** şifre girince geç açılıyor / "Doğrulanıyor…"da kalıyor; bazen "Giriş başarısız. Bilgileri kontrol edin." (şifre doğruyken).
 - **Kök neden (canlıda ölçüldü):** Firebase **10.7.1**'de oturum anahtarı yenilenirken (şifreyle giriş anı) Firestore okuma kanalı ara sıra kilitleniyor: okumalar 15–80+ sn asılı kalıyor ya da ~10 sn sonra `unavailable` ile düşüyor (10 denemede 2–3). Kodda zaman sınırı yoktu → sonsuz bekleme; `unavailable` → "Giriş başarısız" + deneme hakkından düşüyordu. Kilitli kanal `disableNetwork/enableNetwork` ile anında açılıyor. Aynı test **10.14.1**'de 30/30, 11.10.0'da 10/10 temiz. Ayrıca giriş ekranı, açılıştaki 7 ayar okuması bitmeden hiç çizilmiyordu. Veri boyutu (~600 KB) ve ekran çizimi sorun değil (çizim < 20 ms, okuma 0,3–1,6 sn).
 - **Düzeltme (`index.html`):** SDK 10.7.1 → 10.14.1 · `_fsGet` (sunucudan okuma, 8/15/45 sn sınır, süre dolunca tek ortak yeniden bağlanma `_fsKick`, yetki hatası denenmez) — giriş, 15 koleksiyon, potansiyeller ve açılış ayarlarında · `signIn` 20 sn sınırlı · bağlantı hatası şifre hatası sayılmaz (deneme hakkı düşmez, şifre silinmez, açık mesaj) · veriler alınamazsa uygulama boş listeyle AÇILMAZ, giriş ekranına dönülür · giriş ekranı hemen çizilir (`window._initP`) · potansiyeller paralel · `loadUsers` önbellekten boş sonuçla varsayılan kullanıcı yazmaz · bekleme ekranında "Bağlantı yavaş — yeniden deneniyor…" · açılış ayarları `loadBootSettings` (init + bağlantı hatası olduysa girişte yeniden; yine olmazsa giriş durur — boş hedef/prim defteriyle açılıp gerçek veri ezilmesin, `_bootErr`) · `loadCollection` yetki reddi dışındaki her hatada fırlatır · `checkAllNotifications` yükleme sürerken çalışmaz (boş görev listesiyle mükerrer görev yazılmasın) · deneme modundan çıkışta veri gelmezse sayfa yenilenir · adım kaydı `localStorage.apro_girisLog` (son 10 giriş; konsolda `JSON.parse(localStorage.apro_girisLog)`) · `CRM_BUILD='23Ara-GIRIS1'`.
