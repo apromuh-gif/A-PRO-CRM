@@ -221,8 +221,8 @@ function _maintWonEntries(m){
   return (Array.isArray(m.mtTerms)?m.mtTerms:[]).concat([_maintCurTerm(m)], r?[{amount:r.amount, assignedTo:r.assignedTo, year:r.year, date:r.wonAt}]:[]).filter(function(t){ return Number(t.amount)>0; });
 }
 function _maintCountsForYear(m){ const y=activeFiscalYear(); return _maintWonEntries(m).some(function(t){ return Number(t.year)===y; }); }
-function _svcExtraWon(repName){
-  const y=activeFiscalYear(); let a=0;
+function _svcExtraWon(repName, year){
+  const y=year||activeFiscalYear(); let a=0;
   (state.maintenances||[]).forEach(function(m){ _maintWonEntries(m).forEach(function(t){ if(Number(t.year)===y && (!repName || t.assignedTo===repName)) a+=Number(t.amount)||0; }); });
   return a;
 }
@@ -5398,15 +5398,24 @@ function getQuarterName(year, q) {
   return names[q]+" "+year;
 }
 
-// Rapor için veri hazırla
+// Raporun anlattığı tarih: 1–15 Ocak'ta üretilen rapor biten yılı (31 Aralık) anlatır; geçmiş yıl incelenirken o yıl.
+function reportRefDate() {
+  var d=new Date();
+  if(isPastView()) return new Date(activeFiscalYear(),11,31);
+  if(d.getMonth()===0 && d.getDate()<=15) return new Date(d.getFullYear()-1,11,31);
+  return d;
+}
+
+// Rapor için veri hazırla (yalnız raporun yılı: o yılın kayıtları, kazanımları ve hedefi)
 function prepareReportData() {
-  var O=state.opportunities.filter(_isSalesOpp), P=state.proposals, S=state.services, C=state.customers;
+  var ref=reportRefDate(), year=ref.getFullYear(), T=targetsForYear(year);
+  var O=filterFY(state.opportunities,year).filter(_isSalesOpp), P=filterFY(state.proposals,year), S=filterFY(state.services,year), C=state.customers;
   var LOST=["KAÇTI","NO GO","FIRSAT ÖLDÜ"];
   var now=new Date();
   var totalWon=O.filter(function(o){return o.stage==="KAZANILDI";}).reduce(function(a,o){return a+(Number(o.value)||0);},0);
   var totalPipe=O.filter(function(o){return !LOST.includes(o.stage)&&o.stage!=="KAZANILDI";}).reduce(function(a,o){return a+(Number(o.value)||0);},0);
   var totalLost=O.filter(function(o){return LOST.includes(o.stage);}).reduce(function(a,o){return a+(Number(o.value)||0);},0);
-  var compTarget=(state.targets&&state.targets.company)||0;
+  var compTarget=(T&&T.company)||0;
   var targetPct=compTarget>0?Math.round(totalWon/compTarget*100):0;
   var propWon=P.filter(function(p){return p.status==="Onaylandı";}).reduce(function(a,p){return a+(Number(p.amount)||0);},0);
   var propPending=P.filter(function(p){return p.status==="Gönderildi"||p.status==="Hazırlanıyor";}).reduce(function(a,p){return a+(Number(p.amount)||0);},0);
@@ -5419,7 +5428,7 @@ function prepareReportData() {
     var wonVal=won.reduce(function(a,o){return a+(Number(o.value)||0);},0);
     var hitDenom=won.length+lost.length;
     var hitRate=hitDenom>0?Math.round(won.length/hitDenom*100):0;
-    var target=(state.targets&&state.targets.reps&&state.targets.reps[u.displayName])||0;
+    var target=(T&&T.reps&&T.reps[u.displayName])||0;
     var targetP=target>0?Math.round(wonVal/target*100):0;
     return {name:u.displayName,total:repO.length,wonCount:won.length,lostCount:lost.length,wonVal:wonVal,hitRate:hitRate,target:target,targetP:targetP};
   });
@@ -5449,7 +5458,7 @@ function prepareReportData() {
   // Servis analizi
   var svcTotal=S.reduce(function(a,s){return a+(Number(s.amount)||0);},0);
   var svcApproved=S.filter(function(s){return _svcIsWon(s);}).reduce(function(a,s){return a+(Number(s.amount)||0);},0);
-  return {O,P,S,C,LOST,now,totalWon,totalPipe,totalLost,compTarget,targetPct,propWon,propPending,needFollow,repData,topSectors,stageText,repLines,projSize,custSegment,lostSectors,stalePipe,staleVal,svcTotal,svcApproved,avgDeal,small,mid,large};
+  return {O,P,S,C,LOST,now,ref,year,totalWon,totalPipe,totalLost,compTarget,targetPct,propWon,propPending,needFollow,repData,topSectors,stageText,repLines,projSize,custSegment,lostSectors,stalePipe,staleVal,svcTotal,svcApproved,avgDeal,small,mid,large};
 }
 
 // Rapor overlay olarak göster
@@ -5558,7 +5567,7 @@ async function callGeminiReport(systemText, userText, temperature){
 // ── AYLIK RAPOR (sadece PDF, kaydedilmez) ──────────────
 async function generateMonthlyReport() {
   var d=prepareReportData();
-  var monthName=d.now.toLocaleString("tr-TR",{month:"long",year:"numeric"});
+  var monthName=d.ref.toLocaleString("tr-TR",{month:"long",year:"numeric"});
   // Sektörel bağlam - Türkiye yangın güvenlik sektörü
   var sectorContext = "TURKIYE YANGIN GUVENLIK SEKTORU BAĞLAMI (2024-2025):\n"+
     "- Pazar buyuklugu: yaklasik 2.5-3 milyar TL yillik\n"+
@@ -5624,8 +5633,8 @@ async function generateMonthlyReport() {
 // ── 3 AYLIK RAPOR (Firebase'e kaydedilir) ──────────────
 async function generateQuarterlyReport() {
   var d=prepareReportData();
-  var year=d.now.getFullYear();
-  var q=getQuarter(d.now);
+  var year=d.ref.getFullYear();
+  var q=getQuarter(d.ref);
   var qName=getQuarterName(year,q);
   var qKey=year+"_Q"+(q+1);
 
@@ -5964,9 +5973,9 @@ function buildTargetsModal() {
       const repTarget = Number(targets.reps[u.displayName]) || 0;
       const svcTarget = Number(targets.serviceReps[u.displayName]) || 0;
       const LOST = ["KAÇTI","NO GO","FIRSAT ÖLDÜ"];
-      const repO = state.opportunities.filter(o=>o.assignedTo===u.displayName && _isSalesOpp(o));
+      const repO = filterFY(state.opportunities, recordYear()).filter(o=>o.assignedTo===u.displayName && _isSalesOpp(o));   // yalnız hedefin yılı
       const wonVal = repO.filter(o=>o.stage==='KAZANILDI').reduce((a,o)=>a+(Number(o.value)||0),0);
-      const svcVal = state.services.filter(s=>s.assignedTo===u.displayName&&_svcIsWon(s)).reduce((a,s)=>a+(Number(s.amount)||0),0)+_svcExtraWon(u.displayName);
+      const svcVal = filterFY(state.services, recordYear()).filter(s=>s.assignedTo===u.displayName&&_svcIsWon(s)).reduce((a,s)=>a+(Number(s.amount)||0),0)+_svcExtraWon(u.displayName, recordYear());
       const pct = repTarget > 0 ? Math.min(100, Math.round(wonVal/repTarget*100)) : 0;
       const svcPct = svcTarget > 0 ? Math.min(100, Math.round(svcVal/svcTarget*100)) : 0;
 
@@ -7073,7 +7082,7 @@ function renderDashboardSales() {
             if(!v) continue;
             if(k===u.displayName||k.toLowerCase()===u.displayName.toLowerCase()||k.replace(/\s+/g,'')===u.displayName.replace(/\s+/g,'')) { t=v; break; }
           }
-          const w2 = state.services.filter(s=>s.assignedTo===u.displayName&&_svcIsWon(s)).reduce((a,s)=>a+(Number(s.amount)||0),0)+_svcExtraWon(u.displayName);
+          const w2 = filterFY(state.services, activeFiscalYear()).filter(s=>s.assignedTo===u.displayName&&_svcIsWon(s)).reduce((a,s)=>a+(Number(s.amount)||0),0)+_svcExtraWon(u.displayName);
           const p3 = t>0?Math.min(100,Math.round(w2/t*100)):0;
           svcDiv.appendChild(h('div',{style:{marginBottom:'14px'}},
             h('div',{style:{display:'flex',justifyContent:'space-between',marginBottom:'5px'}},
@@ -7171,9 +7180,9 @@ function renderDashboardMarketing() {
     {l:'Toplam Firma',v:String(totalFirms),s:newFirms+' yeni (son 30 gün)',c:'#2563eb',i:'🏢'},
     {l:'Aktif Pipeline',v:eur(activePipeline),s:O.filter(o=>!LOST.includes(o.stage)&&o.stage!=='KAZANILDI').length+' fırsat',c:'#7c3aed',i:'🎯'},
     {l:'Kayıp Oranı',v:lostRate+'%',s:lostCount+' kaybedilen / '+totalCount+' toplam',c:'#dc2626',i:'📉'},
-    {l:'Toplam Fırsat',v:String(totalCount),s:'Tüm zamanlar',c:'#16a34a',i:'📊'},
+    {l:'Toplam Fırsat',v:String(totalCount),s:activeFiscalYear()+' mali yılı',c:'#16a34a',i:'📊'},
     {l:'Sektör Çeşitliliği',v:String(new Set(O.map(o=>o.sector)).size),s:'Farklı sektör',c:'#0891b2',i:'🌐'},
-    {l:'Teknik Servis Kayıt',v:String(state.services.length),s:'Toplam servis kaydı',c:'#ea580c',i:'🔧'},
+    {l:'Teknik Servis Kayıt',v:String(servicesForFY(activeFiscalYear()).length),s:activeFiscalYear()+' mali yılı',c:'#ea580c',i:'🔧'},
   ].forEach(k=>kpiGrid.appendChild(kpiCard(k.l,k.v,k.s,k.c,k.i)));
 
   // Sektör bazlı dağılım
@@ -7793,7 +7802,7 @@ function renderOpportunities() {
   const isMobO = window.innerWidth <= 768;
   return h('div',{style:{animation:'fu .3s ease'}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'10px'}},
-      h('h2',{style:{fontSize:isMobO?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},'🎯 Satış Fırsatları ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+fo.length+'/'+state.opportunities.length+')')),
+      h('h2',{style:{fontSize:isMobO?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},'🎯 Satış Fırsatları ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+fo.length+'/'+_fyOpps.length+')')),
       !(state.currentUser&&state.currentUser.isAdmin) ? h('div',{style:{fontSize:'12px',color:T3,background:'#fffbeb',border:'1px solid #fde68a',borderRadius:'8px',padding:'8px 12px',maxWidth:'360px'}},'ℹ️ Yeni fırsat, Teklif Talebi “Gönderildi” olunca otomatik açılır.') : btn('+ Yeni Fırsat',()=>setState({modal:{type:'opportunity',item:null}}),'linear-gradient(135deg,#ea580c,#d97706)','#fff',isMobO?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(234,88,12,.3)'})
     ),
     h('div',{style:{display:'flex',alignItems:'flex-start',flexWrap:'wrap'}}, trashLink(), dupReportBtn()),
@@ -8184,7 +8193,7 @@ function renderServices() {
     : h('div',{style:{fontSize:'11px',color:T4,marginBottom:'10px'}},
         h('div',{},'ℹ️ Tüm servis ve periyodik bakım teklifleri burada hazırlanır. Kazanılan bakım teklifi Servis ▾ → Bakım Sözleşmeleri\'ne geçer. Kazanılan servis otomatik icraya alınır ("🚀 İcrayı başlat"); Checklist/Servis Formu için satırdaki "🚀 İcraya git" ya da Servis ▾ → Servis İcra.')); }
   const headerRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
-    h('h2',{style:{fontSize:isMobSvc?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},_icra?'🚀 Servis İcra ':'🔧 Servis Talepleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},_icra?('('+(awaitingS.length+activeS.length+closedS.length)+')'):('('+(svcFiltered.length+mtFiltered.length)+'/'+(state.services.length+_mtAll.length)+')'))),
+    h('h2',{style:{fontSize:isMobSvc?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},_icra?'🚀 Servis İcra ':'🔧 Servis Talepleri ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},_icra?('('+(awaitingS.length+activeS.length+closedS.length)+')'):('('+(svcFiltered.length+mtFiltered.length)+'/'+(_fySvc.length+_mtAll.length)+')'))),
     _icra ? h('span') : h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap'}}, btn('+ Yeni Teknik Servis',()=>setState({modal:{type:'service',item:null}}),'linear-gradient(135deg,#0891b2,#0284c7)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(8,145,178,.3)'}),
       btn('+ Yeni Bakım Teklifi',()=>newMaintQuote(),'linear-gradient(135deg,#d97706,#b45309)','#fff',isMobSvc?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(180,83,9,.3)'}))
   );
@@ -9613,7 +9622,7 @@ function renderAppointments() {
   const list=h('div',{style:{display:'flex',flexDirection:'column',gap:'10px'}});
   if(!filtered.length){
     list.appendChild(h('div',{style:{padding:'44px',textAlign:'center',color:T4,background:G2,borderRadius:'12px',border:`1px solid ${G3}`}},
-      (state.appointments||[]).length?'Filtre sonucu bulunamadı.':'Henüz randevu kaydı yok.'
+      appts.length?'Filtre sonucu bulunamadı.':'Henüz randevu kaydı yok.'
     ));
   }
   filtered.forEach(a=>{
@@ -9650,7 +9659,7 @@ function renderAppointments() {
 
   return h('div',{style:{animation:'fu .3s ease'}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px'}},
-      h('h2',{style:{fontSize:'20px',fontWeight:'800',color:'#0f1f35'}},'📅 Randevular ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+filtered.length+'/'+(state.appointments||[]).length+')')),
+      h('h2',{style:{fontSize:'20px',fontWeight:'800',color:'#0f1f35'}},'📅 Randevular ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+filtered.length+'/'+appts.length+')')),
       btn('+ Yeni Randevu',()=>setState({modal:{type:'appointment',item:null}}),'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(124,58,237,.3)'})
     ),
     fyEmptyBanner('appointments','randevu'),
@@ -9752,7 +9761,7 @@ function renderVisits() {
   const list = h('div',{style:{display:'flex',flexDirection:'column',gap:'12px'}});
   if(!filtered.length){
     list.appendChild(h('div',{style:{padding:'44px',textAlign:'center',color:T4,background:G2,borderRadius:'12px',border:`1px solid ${G3}`}},
-      (state.visits||[]).length?'Filtre sonucu bulunamadı.':'Henüz ziyaret kaydı yok.'
+      visits.length?'Filtre sonucu bulunamadı.':'Henüz ziyaret kaydı yok.'
     ));
   }
   filtered.forEach(v=>{
@@ -9787,7 +9796,7 @@ h('span')
 
   return h('div',{style:{animation:'fu .3s ease'}},
     h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px'}},
-      h('h2',{style:{fontSize:'20px',fontWeight:'800',color:'#0f1f35'}},'📝 Müşteri Ziyaretleri ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+filtered.length+'/'+(state.visits||[]).length+')')),
+      h('h2',{style:{fontSize:'20px',fontWeight:'800',color:'#0f1f35'}},'📝 Müşteri Ziyaretleri ',h('span',{style:{fontSize:'13px',color:T3,fontWeight:'400'}},'('+filtered.length+'/'+visits.length+')')),
       btn('+ Yeni Ziyaret',()=>setState({modal:{type:'visit',item:null}}),'linear-gradient(135deg,#2563eb,#1d4ed8)','#fff','10px 20px',{fontSize:'14px',borderRadius:'10px',boxShadow:'0 3px 8px rgba(37,99,235,.3)'})
     ),
     fyEmptyBanner('visits','ziyaret'),
@@ -17107,7 +17116,7 @@ function _renderInner() {
       h('div',{style:{maxWidth:'1400px',margin:'0 auto',display:'flex',alignItems:'center',gap:'9px'}},
         fyBadge,
         h('span',{},'🌐'),h('span',{style:{fontSize:'12px',color:'#0f2040',fontWeight:'700'}},'Firebase Veritabanı'),h('span',{style:{fontSize:'12px',color:'#2a5080'}},'— Gerçek zamanlı senkronizasyon'),
-        h('span',{style:{marginLeft:'auto',fontSize:'12px',color:'#2a5080',fontWeight:'500'}},state.customers.length+' firma · '+state.opportunities.length+' fırsat · '+state.proposals.length+' teklif · '+state.services.length+' servis · '+state.maintenances.length+' bakım'),
+        h('span',{style:{marginLeft:'auto',fontSize:'12px',color:'#2a5080',fontWeight:'500'}},state.customers.length+' firma · '+oppsForFY(activeFiscalYear()).length+' fırsat · '+proposalsForFY(activeFiscalYear()).length+' teklif · '+servicesForFY(activeFiscalYear()).length+' servis · '+state.maintenances.length+' bakım'),
         h('a',{href:'KULLANIM_KILAVUZU.html',target:'_blank',style:{marginLeft:'12px',background:'#1e3a6e',color:'#fff',padding:'4px 12px',borderRadius:'20px',fontSize:'11px',fontWeight:'700',textDecoration:'none',whiteSpace:'nowrap',letterSpacing:'.03em'}},'❓ Yardım')
       )
     );
