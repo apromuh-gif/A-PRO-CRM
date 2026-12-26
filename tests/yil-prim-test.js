@@ -14,7 +14,7 @@ vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
   'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',
   'function taskIsClosed(t){return t.status==="onaylandi"||t.status==="tamamlandi";}',
   ...['_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
-      'taskPerfYear','taskVisibleInFY','_perfTasks','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','oppsForFY'].map(fn)].join('\n'), ctx);
+      'taskPerfYear','taskVisibleInFY','_perfTasks','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
 let pass=0, fail=0;
 const eq=(ad,b,v)=>{ if(JSON.stringify(b)===JSON.stringify(v)) pass++; else { fail++; console.log('✗',ad,'beklenen',JSON.stringify(b),'bulunan',JSON.stringify(v)); } };
 const N='ZT', S=ctx.state;
@@ -54,5 +54,11 @@ eq('sınır verilmezse eskisi gibi birikimli', true, ctx.projSiteWorkdays(pr)>64
 // 5) Açık fırsatlar
 S.opportunities=[{id:'acik',stage:'SICAK-1',fiscalYear:2026},{id:'ert',stage:'ERTELENDİ',fiscalYear:2026},{id:'eskiKaz',stage:'KAZANILDI',fiscalYear:2026,wonAt:'2026-05-01'},
   {id:'eskiKayip',stage:'KAÇTI',fiscalYear:2026,closedAt:'2026-05-01'},{id:'yeniKayip',stage:'KAÇTI',fiscalYear:2026,closedAt:'2027-02-01'},{id:'yeniKaz',stage:'KAZANILDI',fiscalYear:2026,wonAt:'2027-02-01'}];
-eq('2027 fırsat listesi', ['acik','ert','yeniKayip','yeniKaz'], ctx.oppsForFY(2027).map(o=>o.id));
+eq('2027 fırsat listesi (ertelenen gelmez)', ['acik','yeniKayip','yeniKaz'], ctx.oppsForFY(2027).map(o=>o.id));
+S.opportunities[1].stageAt='2027-03-01T10:00:00Z';
+eq('2027de ertelenen 2027 listesinde kalır', true, ctx.oppsForFY(2027).some(o=>o.id==='ert'));
+S.opportunities[1].stageAt='2026-03-01T10:00:00Z';
+eq('2026da ertelenen gelmez', false, ctx.oppsForFY(2027).some(o=>o.id==='ert'));
+S.opportunities[1].fiscalYear=2027;
+eq('elle taşınan ertelenen 2027de görünür', true, ctx.oppsForFY(2027).some(o=>o.id==='ert'));
 console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);

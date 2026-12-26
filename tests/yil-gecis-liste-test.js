@@ -8,7 +8,7 @@ const line=n=>html.match(new RegExp('^const '+n+' *=.*$','m'))[0];
 const ctx={state:{}}; vm.createContext(ctx);
 vm.runInContext([line('_LOST_STAGES'),'function activeFiscalYear(){return 2027;}',
   ...['_toISO','winYear','recFY','filterFY','projIsActive','projIsAwaiting','projIsClosed','_svcIsWon','servIsActive','servIsAwaiting','servIsClosed',
-      'quoteIsOpen','proposalsForFY','servicesForFY','projectsForFY','datedForFY','listForFY'].map(fn)].join('\n'), ctx);
+      '_postponedIn','quoteIsOpen','proposalsForFY','servicesForFY','projectsForFY','datedForFY','listForFY'].map(fn)].join('\n'), ctx);
 let fail=0, pass=0;
 const eq=(ad,beklenen,bulunan)=>{ const a=JSON.stringify(beklenen), b=JSON.stringify(bulunan); if(a===b) pass++; else { fail++; console.log('✗',ad,'beklenen',a,'bulunan',b); } };
 const ids=l=>l.map(x=>x.id);
@@ -48,4 +48,12 @@ eq('randevu 2027',['r-ocak'],ids(ctx.listForFY('appointments',2027)));
 // Hesap merceği değişmedi: ciro/prim süzgeci yalnız yılın kendi kayıtlarını görür.
 eq('filterFY değişmedi (teklif)',['p27'],ids(ctx.filterFY(ctx.state.proposals,2027)));
 eq('filterFY değişmedi (fırsat)',['yeni'],ids(ctx.filterFY(ctx.state.opportunities,2027)));
+ctx.state.opportunities=[{id:'zErt',stage:'ERTELENDİ',fiscalYear:2026}];
+const _t={status:'Gönderildi',opportunityId:'zErt',fiscalYear:2026};
+if(ctx.quoteIsOpen(_t,2027)!==false) throw new Error('ertelenen fırsatın teklifi 2027ye gelmemeli');
+ctx.state.opportunities[0].stageAt='2027-02-01';
+if(ctx.quoteIsOpen(_t,2027)!==true) throw new Error('2027de ertelenenin teklifi 2027de görünmeli');
+delete ctx.state.opportunities[0].stageAt;
+ctx.state.opportunities[0].fiscalYear=2027;
+if(ctx.quoteIsOpen(_t,2027)!==true) throw new Error('elle taşınan ertelenenin teklifi görünmeli');
 console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);

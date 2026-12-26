@@ -1857,7 +1857,28 @@ async function targetsEmailBackfill(rawByYear){
 
 // ════════ MALİ YIL ALTYAPISI (global aktif yıl + yıl merceği) ════════
 // GLOBAL aktif mali yıl: tüm yıla-ait ekranlar bu yıla göre süzülür; yeni kayıtlar bu yıla damgalanır.
-function activeFiscalYear(){ return Number(state.activeFiscalYear) || new Date().getFullYear(); }
+// İKİ AYRI YIL (26 Aralık 2026): recordYear = şirketin KAYIT yılı (settings; yeni kayıtlar buna damgalanır).
+// activeFiscalYear = GÖRÜNTÜLENEN yıl (mercek). state.viewYear kişiseldir: veritabanına yazılmaz, yenilemede/çıkışta sıfırlanır.
+function recordYear(){ return Number(state.activeFiscalYear) || new Date().getFullYear(); }
+function activeFiscalYear(){ return Number(state.viewYear) || recordYear(); }
+function isPastView(){ return activeFiscalYear() < recordYear(); }
+// Damga: kayıtta varsa o; ESKİ kayıt düzenleniyorsa kendi yılı (düzeltme yılı değiştirmez); yeni kayıtta kayıt yılı.
+function stampFY(form, isEdit){ return (form&&form.fiscalYear) || (isEdit ? recFY(form) : 0) || recordYear(); }
+function setViewYear(y){
+  y = Number(y)||0;
+  state.viewYear = (!y || y===recordYear()) ? null : y;
+  const fy = activeFiscalYear();
+  state.fiscalYear = fy; state.targets = targetsForYear(fy);
+  if(fy>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[fy]) loadPerfKpi(fy).then(function(){ if(state.currentUser && !state.modal && state.view==='app') render(); }).catch(function(){});
+  render();
+}
+// Çıkışta kişisel seçim bir sonraki kullanıcıya kalmaz.
+function clearViewYear(){
+  if(!state.viewYear) return;
+  state.viewYear = null; state.fiscalYear = recordYear(); state.targets = targetsForYear(state.fiscalYear);
+}
+// Geçmiş yıl görünümü salt incelemedir: bu yeni kayıt düğmeleri kapalıdır.
+const _PAST_LOCKED_BTN = /^\+ (Yeni (Fırsat|Potansiyel|Teklif Talebi|Teknik Servis|Bakım Teklifi|Randevu|Ziyaret)|Görev Ekle)$/;
 // Yıla-ait koleksiyonlar (mercek uygulanır). Müşteri/Tedarikçi/Periyodik Bakım ORTAK → burada YOK.
 const FY_SCOPED_COLLECTIONS = ['opportunities','proposals','services','serviceOpps','visits','appointments','tasks','evaluations'];
 // Bir kaydın MERCEK yılı (hangi mali yıl bölümünde görünür): sabit damga varsa o, yoksa doğuş (createdAt) yılı.
@@ -1885,14 +1906,15 @@ function filterFY(list, year){
 // Yalnız LİSTE görünürlüğü: seçili yılın kayıtları + önceki yıllardan açık kalanlar.
 // Performans/prim/ciro hesapları filterFY ve recFY ile yapılır, bu kuraldan ETKİLENMEZ.
 // Teklif açıktır: durum Hazırlanıyor/Gönderildi/Revize VE Teklif Programı'nda onaylanmamış/reddedilmemiş VE bağlı fırsat kazanılmamış/kaybedilmemiş.
-function quoteIsOpen(rec){
+function quoteIsOpen(rec, y){
   if(!rec || ['Hazırlanıyor','Gönderildi','Revize'].indexOf(rec.status||'Hazırlanıyor')<0) return false;
   if(rec.quotationStatus==='APPROVED' || rec.quotationStatus==='REJECTED') return false;
   const o = rec.opportunityId ? (state.opportunities||[]).find(x=>x.id===rec.opportunityId) : null;
-  return !(o && (o.stage==='KAZANILDI' || _LOST_STAGES.indexOf(o.stage)>=0));
+  // Ertelenen fırsatın teklifi yeni yıla kendiliğinden gelmez (fırsat elle taşınırsa o yılda görünür).
+  return !(o && (o.stage==='KAZANILDI' || _LOST_STAGES.indexOf(o.stage)>=0 || (o.stage==='ERTELENDİ' && recFY(o)<y && !_postponedIn(o,y))));
 }
 function proposalsForFY(y){
-  return (state.proposals||[]).filter(p=>{ const r=recFY(p); return r===y || (r<y && quoteIsOpen(p)); });
+  return (state.proposals||[]).filter(p=>{ const r=recFY(p); return r===y || (r<y && quoteIsOpen(p, y)); });
 }
 // Servis: süren ya da icra bekleyen arıza, açık servis teklifi; o yıl içinde kapanan eski kayıt o yılın "kapanan"larında görünür.
 function servicesForFY(y){
@@ -1901,7 +1923,7 @@ function servicesForFY(y){
     if(r===y) return true;
     if(r>y) return false;
     if(s.execClosedAt) return Number(String(s.execClosedAt).slice(0,4))===y;
-    return servIsActive(s) || servIsAwaiting(s) || (s.source!=='serviceOpp' && quoteIsOpen(s));
+    return servIsActive(s) || servIsAwaiting(s) || (s.source!=='serviceOpp' && quoteIsOpen(s, y));
   });
 }
 // Proje: süren ya da icra bekleyen proje; o yıl içinde kapanan eski proje.
@@ -1918,13 +1940,15 @@ function projectsForFY(y){
 function datedForFY(list, dateKey, y){
   return (list||[]).filter(x=>{ const r=recFY(x); return r===y || (r<y && Number(String(_toISO(x[dateKey])||'').slice(0,4))===y); });
 }
-// Fırsat: yılın kayıtları + önceki yıllardan AÇIK olanlar + o yıl kaybedilen eski fırsat.
+// Fırsat: yılın kayıtları + önceki yıllardan AÇIK olanlar (ERTELENDİ hariç; o ancak elle taşınır) + o yıl kaybedilen eski fırsat.
+// O yıl ertelenen fırsat o yılın listesinde kalır; yalnız ÖNCEKİ yıllarda ertelenmiş olan gelmez.
+function _postponedIn(o, y){ return Number(String(o.stageAt||'').slice(0,4))===y; }
 function oppsForFY(y){
   return (state.opportunities||[]).filter(o=>{
     const r=recFY(o);
     if(r===y) return true;
     if(r>y) return false;
-    return _CARRY_OPEN_STAGES.indexOf(o.stage)>=0 || (_LOST_STAGES.indexOf(o.stage)>=0 && Number(String(o.closedAt||'').slice(0,4))===y);
+    return (o.stage==='ERTELENDİ' ? _postponedIn(o,y) : _CARRY_OPEN_STAGES.indexOf(o.stage)>=0) || (_LOST_STAGES.indexOf(o.stage)>=0 && Number(String(o.closedAt||'').slice(0,4))===y);
   });
 }
 function listForFY(coll, y){
@@ -1938,6 +1962,7 @@ function listForFY(coll, y){
 function fyEmptyBanner(coll, label){
   const y = activeFiscalYear();
   if(listForFY(coll, y).length>0) return h('span');
+  if(isPastView()) return h('div',{style:{background:'#eef2ff',border:'1px solid #c7d2fe',borderRadius:'11px',padding:'12px 15px',marginBottom:'12px',fontSize:'12px',color:'#3730a3'}},'📅 '+y+' yılında '+label+' kaydı yok.');
   return h('div',{style:{background:'#eef2ff',border:'1px solid #c7d2fe',borderRadius:'11px',padding:'12px 15px',marginBottom:'12px',fontSize:'12px',color:'#3730a3',lineHeight:'1.6'}},
     '📅 '+y+' mali yılında henüz '+label+' kaydı yok — bu yıl temiz bir bölüm olarak başladı. Yeni kayıt ekleyebilir ya da Araçlar → Mali Yıl ekranından önceki yıldan devir yapabilirsiniz.');
 }
@@ -2138,6 +2163,7 @@ async function saveActiveFiscalYear(year){
   try {
     await db.collection('settings').doc('config').set({activeFiscalYear:y},{merge:true});
     state.activeFiscalYear = y;
+    state.viewYear = null;
     state.fiscalYear = y;                                  // eski okuyucularla uyum
     state.targets = targetsForYear(y);
     return true;
@@ -2426,15 +2452,13 @@ async function saveTargets(targets) {
     Object.keys(targets.serviceReps||{}).forEach(k=>{ clean.serviceReps[k] = Number(targets.serviceReps[k])||0; });
     Object.keys(targets.profitReps||{}).forEach(k=>{ clean.profitReps[k] = Number(targets.profitReps[k])||0; });
     // Yıl bazlı sakla: yalnızca AKTİF mali yılın hedefini güncelle, diğer yıllara dokunma.
-    const fy = String(_currentFY());
-    // Dashboard state.targets'ı içinde bulunulan TAKVİM yılı için okur; yalnızca o yıl düzenleniyorsa güncelle.
-    const isCurrentCalendarYear = fy === String(new Date().getFullYear());
+    const fy = String(recordYear());
     const byYear = JSON.parse(JSON.stringify(state.targetsByYear||{}));
     byYear[fy] = clean;
-    if(state.testMode){ state.targetsByYear = byYear; if(isCurrentCalendarYear) state.targets = clean; showToast('🧪 Test modu — hedefler kaydedilmedi'); return; }
+    if(state.testMode){ state.targetsByYear = byYear; state.targets = targetsForYear(activeFiscalYear()); showToast('🧪 Test modu — hedefler kaydedilmedi'); return; }
     await db.collection('settings').doc('targets').set(_tgtToStore(byYear, state.users));   // depoya E-POSTA anahtarlı
     state.targetsByYear = byYear;
-    if(isCurrentCalendarYear) state.targets = clean;
+    state.targets = targetsForYear(activeFiscalYear());   // ekran görüntülenen yılın hedefini okur
     showToast('✅ '+fy+' hedefleri kaydedildi!');
   } catch(e) { showToast('❌ Hedef kaydedilemedi!','#dc2626'); }
 }
@@ -2539,6 +2563,10 @@ function stockIcon(color, size) {
   return el;
 }
 function btn(text, onClick, bg, fg='#fff', p='10px 18px', extra={}) {
+  if(typeof text==='string' && _PAST_LOCKED_BTN.test(text) && isPastView()){
+    onClick = ()=>showToast('📅 '+activeFiscalYear()+' yılını inceliyorsunuz. Yeni kayıt için '+recordYear()+' yılına dönün.','#d97706');
+    extra = {...extra, opacity:'0.45', cursor:'not-allowed'};
+  }
   const el = h('button',{onClick,style:{background:bg,border:'none',borderRadius:'9px',padding:p,color:fg,fontWeight:'600',fontSize:'14px',cursor:'pointer',fontFamily:"'Inter',sans-serif",transition:'filter .15s',...extra}},text);
   el.addEventListener('mouseenter',()=>el.style.filter='brightness(1.1)');
   el.addEventListener('mouseleave',()=>el.style.filter='none');
@@ -2651,11 +2679,13 @@ function renderLogin() {
           await db.collection('users').doc(email).set({...rest, active:true, createdAt:today()});
           user = {...rest, email, active:true};
         } else {
+          state.viewYear = null;
           await auth.signOut();
           loginState.checking=false; loginState.err='Hesap tanımlı değil. Yöneticiye başvurun.'; renderLoginForm(); return;
         }
       }
       if(user.active===false) {
+        state.viewYear = null;
         await auth.signOut();
         loginState.checking=false; loginState.err='Bu hesap pasif. Yöneticiye başvurun.'; renderLoginForm(); return;
       }
@@ -2684,7 +2714,7 @@ function renderLogin() {
         // Veriler alınamadı → boş listeyle uygulama AÇILMAZ (ekranlar/senkronlar yanlış görev yazabilir); giriş ekranına dönülür.
         _bootLog('veriler yüklenemedi: '+((loadErr && loadErr.code) || (loadErr && loadErr.message) || loadErr));
         _bootLogSave(false, 'veri');
-        state.currentUser = null; state.view = 'login'; state.loading = false;
+        clearViewYear(); state.currentUser = null; state.view = 'login'; state.loading = false;
         loginState.checking = false;
         loginState.err = 'Veriler sunucudan alınamadı (bağlantı yavaş ya da kesik). Lütfen tekrar "Giriş Yap"a basın.';
         render();
@@ -2810,7 +2840,7 @@ async function saveFirm(form, isEdit) {
 async function saveAppointment(form, isEdit) {
   setState({saving:true});
   const id = isEdit ? form.id : genId();
-  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear()};
+  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit)};
   await saveDoc('appointments', id, data);
   const list = isEdit ? (state.appointments||[]).map(a=>a.id===id?data:a) : [...(state.appointments||[]), data];
   setState({appointments:list, modal:null, saving:false});
@@ -2849,7 +2879,7 @@ function buildAppointmentModal(item) {
 async function saveVisit(form, isEdit) {
   setState({saving:true});
   const id = isEdit ? form.id : genId();
-  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear()};
+  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit)};
   await saveDoc('visits', id, data);
   const list = isEdit ? state.visits.map(v=>v.id===id?data:v) : [...state.visits, data];
   setState({visits:list, modal:null, saving:false});
@@ -2859,7 +2889,7 @@ async function saveVisit(form, isEdit) {
 async function saveServiceOpp(form, isEdit) {
   setState({saving:true});
   const id = isEdit ? form.id : genId();
-  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear()};
+  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit)};
   await saveDoc('serviceOpps', id, data);
   const list = isEdit ? state.serviceOpps.map(s=>s.id===id?data:s) : [...state.serviceOpps, data];
   setState({serviceOpps:list, modal:null, saving:false});
@@ -2984,7 +3014,7 @@ async function saveOpp(form, isEdit) {
   // K2: kazanma/kayıp tarihini AŞAMANIN DEĞİŞTİĞİ AN damgala. Prim ve yıllık hedef atfı
   // (_pOppDate) artık "Ön Gör. Sipariş Tarihi"ne değil gerçek kapanış tarihine bakıyor.
   const prevOpp = isEdit ? (state.opportunities||[]).find(o=>o.id===id) : null;
-  const data = {...form, id, ...stamp(), ..._oppCloseStamp(form, prevOpp), ...((!prevOpp || prevOpp.stage!==form.stage) ? {stageAt:new Date().toISOString()} : {}), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && !form.source) ? {source:'manual'} : {})};
+  const data = {...form, id, ...stamp(), ..._oppCloseStamp(form, prevOpp), ...((!prevOpp || prevOpp.stage!==form.stage) ? {stageAt:new Date().toISOString()} : {}), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit), ...((!isEdit && !form.source) ? {source:'manual'} : {})};
   const _leadChanged = (Number(data.leadTimeDays)||0) > 0 && (Number(data.leadTimeDays)||0) !== (Number(prevOpp&&prevOpp.leadTimeDays)||0);
   if(_leadChanged) Object.assign(data, { leadTimeDays:Number(data.leadTimeDays), leadTimeSetAt:today(), leadTimeSetBy:((state.currentUser&&state.currentUser.displayName)||''), expectedDelivery:_addDays(today(), Number(data.leadTimeDays)) });
   await saveDoc('opportunities', id, data);
@@ -3062,7 +3092,7 @@ async function createServiceFromOpp(o){
   const owner=leastBusyInDept('teknik');
   const rec={ id:id, jobName:o.title||'Servis', customerId:o.customerId||'', preparedBy:o.assignedTo||'', serviceContact:owner, assignedTo:o.assignedTo||'',
     amount:Number(o.value)||0, status:'Kazanıldı', wonAt:o.wonAt||today(), createdAt:today(), validUntil:'', appointmentDate:'', notes:'Kazanılan fırsattan otomatik açıldı.',
-    tenderRef:o.tenderRef||'', opportunityId:o.id, source:'opportunity', fiscalYear:activeFiscalYear(), ...stamp() };
+    tenderRef:o.tenderRef||'', opportunityId:o.id, source:'opportunity', fiscalYear:recordYear(), ...stamp() };
   const created=await _createIfAbsent('services', id, rec);
   if(!(state.services||[]).some(function(x){ return x.id===id; })) setState({ services:[...(state.services||[]), rec] });
   if(created){ await servStart(rec); showToast('\u{1F527} Servis kaydı açıldı ve servis icrası başlatıldı.','#0891b2'); }
@@ -3238,7 +3268,7 @@ async function proposalToOpportunity(prop){
       id:oid, title:prop.title||'Fırsat', customerId:prop.customerId||'', contractorId:prop.contractorId||'', adminId:'',
       value:Number(prop.amount)||0, stage:'TEKLİF', jobStatus:JOB_ST[0], sector:SEC_O[0], assignedTo:prop.salesRep||'',
       dueDate:'', tenderRef:'', probability:50, notes:prop.notes||'',
-      createdAt:today(), fiscalYear:Number(sent.slice(0,4))||activeFiscalYear(),     // mali yıl: teklifin GÖNDERİLDİĞİ yıl
+      createdAt:today(), fiscalYear:Number(sent.slice(0,4))||recordYear(),     // mali yıl: teklifin GÖNDERİLDİĞİ yıl
       source:'proposal', proposalId:prop.id, proposalSentDate:sent, salesType:prop.salesType||'', ...(prop.maintenanceId?{maintenanceId:prop.maintenanceId}:{}),
       ...(prop.quotationId ? { quotationId:prop.quotationId, quotationUrl:prop.quotationUrl||'', quotationStatus:prop.quotationStatus||'', ...(prop.quotationFormat?{quotationFormat:prop.quotationFormat}:{}) } : {}),
       ...stamp()
@@ -3298,7 +3328,7 @@ async function loadLeads(){
 async function saveLead(form, isEdit){
   const cu = state.currentUser;
   const id = isEdit ? form.id : genId();
-  const data = { ...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear||activeFiscalYear(),
+  const data = { ...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit),
     createdBy: form.createdBy || (cu&&cu.displayName) || '', lastActivityAt: today() };
   await saveDoc('leads', id, data);
   setState({ leads: isEdit ? (state.leads||[]).map(l=>l.id===id?data:l) : [...(state.leads||[]), data], modal:null });
@@ -3518,7 +3548,7 @@ async function saveProp(form, isEdit) {
   const _autoQuote = !!(form && form.autoQuote); if(form){ if(form.salesType==='bakim') form.mtScope=mtScopeClean(form.mtScope); else { delete form.mtScope; delete form.mtPricing; } delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
   setState({saving:true});
   const id = isEdit ? form.id : genId();
-  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear(), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
+  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
 
   // Hazırlayan değişti mi veya yeni kayıt mı? → Anlık sesli bildirim
   const cu = state.currentUser;
@@ -3577,7 +3607,7 @@ async function saveProp(form, isEdit) {
 async function saveServ(form, isEdit) {
   setState({saving:true});
   const id = isEdit ? form.id : genId();
-  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: form.fiscalYear || activeFiscalYear()};
+  const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit)};
   // Kazanım tarihi yalnız kazanıldığı ANDA damgalanır (ciro o yıla yazılır). Tarihsiz eski kazanımlara dokunulmaz.
   const _prevSv = isEdit ? (state.services||[]).find(s=>s.id===id) : null;
   if(!_svcIsWon(data)) data.wonAt = null;
@@ -4836,7 +4866,7 @@ async function maintSyncTask(m, opts){
     const person = personelPeople().find(u=>u.displayName===m.serviceContact);
     const dept = person ? person.department : '';
     const cust = (state.customers||[]).find(c=>c.id===m.customerId);
-    const wantFY = Number(dueISO.slice(0,4)) || activeFiscalYear();
+    const wantFY = Number(dueISO.slice(0,4)) || recordYear();
     const occ = maintOccurrenceLabel(m);
     const title = '🔁 Periyodik Bakım'+(occ?(' ('+occ+')'):'')+': '+((cust&&cust.firmName)||'Müşteri')+' — '+(m.jobName||'Bakım');
     const existing = liveOpen.slice().sort((a,b)=>String(b.dueDate||'').localeCompare(String(a.dueDate||'')))[0];
@@ -5780,7 +5810,7 @@ async function openTargetsModal() {
 
 function buildTargetsModal() {
   // Düzenlenen yıl = aktif mali yıl. state.targets yerine targetsForYear() kullanılır (dashboard drift önlenir).
-  const targets = JSON.parse(JSON.stringify(targetsForYear(_currentFY()) || {company:0, serviceCompany:0, reps:{}, serviceReps:{}}));
+  const targets = JSON.parse(JSON.stringify(targetsForYear(recordYear()) || {company:0, serviceCompany:0, reps:{}, serviceReps:{}}));
   if(!targets.serviceReps) targets.serviceReps = {};
   if(!targets.serviceCompany) targets.serviceCompany = 0;
   if(!targets.profitReps) targets.profitReps = {};
@@ -5978,7 +6008,7 @@ function buildTargetsModal() {
   }
 
   rerender();
-  return modal('🎯 '+_currentFY()+' Yılı Hedef Yönetimi', container, ()=>setState({modal:null}), '620px');
+  return modal('🎯 '+recordYear()+' Yılı Hedef Yönetimi', container, ()=>setState({modal:null}), '620px');
 }
 
 function buildAdminModal() {
@@ -7961,7 +7991,7 @@ async function soRunMigration(){
         const rec={ id:id, jobName:o.title||'Servis', customerId:o.customerId||'', preparedBy:o.assignedTo||by, serviceContact:'', assignedTo:o.assignedTo||'',
           amount:Number(o.value)||0, status:SO_STAGE_TO_SERV[o.stage]||'Gönderildi', salesType:'servis', createdAt:o.createdAt||at, validUntil:'', appointmentDate:'',
           notes:[(o.notes||''),'(T. Servis Teklif Takip\'ten taşındı — eski aşama: '+(o.stage||'—')+')'].filter(Boolean).join('\n'),
-          tenderRef:o.tenderRef||'', source:'serviceOpp', serviceOppId:o.id, execActive:false, fiscalYear:o.fiscalYear||activeFiscalYear(), ...stamp() };
+          tenderRef:o.tenderRef||'', source:'serviceOpp', serviceOppId:o.id, execActive:false, fiscalYear:o.fiscalYear||recordYear(), ...stamp() };
         const created=await _createIfAbsent('services', id, rec);
         if(created) newSvcs.push(rec);
         await db.collection('serviceOpps').doc(String(o.id)).set({ migratedTo:id, migratedAt:at, migratedBy:by }, { merge:true });
@@ -11401,7 +11431,7 @@ function personelTestModeToggle(period){
 function personelTestModeExit(){
   const b = state._testBackup;
   if(b){ state.evaluations=b.evaluations; state.targetsByYear=b.targetsByYear; state.profitByRep=b.profitByRep; state.revenueByRep=b.revenueByRep;
-    state.targets = targetsForYear(_currentFY()); }
+    state.targets = targetsForYear(activeFiscalYear()); }
   state._testBackup = null;
   state.testMode = false;
   showToast('✅ Test modu kapatıldı — gerçek veriler geri yüklendi');
@@ -11724,7 +11754,7 @@ async function autoCreateTask(opts){
     needsApproval: defaultNeedsApproval(opts.context||'sirket', opts.priority||'orta', opts.dept),
     revisionCount:0, assignmentHistory:[], comments:[],
     autoGenerated:true, ctxV:2, createdBy:'sistem', createdAt:today(),
-    fiscalYear: activeFiscalYear(), dedupeKey: opts.dedupeKey||'',
+    fiscalYear: recordYear(), dedupeKey: opts.dedupeKey||'',
   });
   if(opts.extra) Object.assign(t, opts.extra);   // plan görevleri: kilit aşaması, kontrol listesi, onay kuralı
   // Sabit id'li görev (ör. vergi takvimi): yalnız yoksa oluştur — aynı anda birden çok kullanıcı açıksa çift görev doğmaz.
@@ -12014,7 +12044,7 @@ async function suggestStageTasks(o, stage, opts){
     dueDate:_bizOffsetDay(x.dueOffset), dueTime:'', startDate:'',
     status:'yapilacak', completedAt:null, priority:x.priority,
     needsApproval:defaultNeedsApproval('proje',x.priority), revisionCount:0, assignmentHistory:[], comments:[],
-    autoGenerated:true, createdBy:'şablon', createdAt:today(), fiscalYear:activeFiscalYear()
+    autoGenerated:true, createdBy:'şablon', createdAt:today(), fiscalYear:recordYear()
   }));
   if(!toAdd.length){ if(manual) showToast('Bu aşamanın önerilen görevleri zaten ekli.', '#0891b2'); return; }
   if(!silent && !confirm(PROJECT_STAGE_META[stage].l+' aşaması için '+toAdd.length+' görev oluşturulsun mu?\n\n- '+toAdd.map(t=>t.title).join('\n- '))) return;
@@ -12999,7 +13029,7 @@ async function suggestServStageTasks(s, stage, opts){
     dueDate:_bizOffsetDay(x.dueOffset), dueTime:'', startDate:'',
     status:'yapilacak', completedAt:null, priority:x.priority,
     needsApproval:defaultNeedsApproval('servis',x.priority), revisionCount:0, assignmentHistory:[], comments:[],
-    autoGenerated:true, createdBy:'şablon', createdAt:today(), fiscalYear:activeFiscalYear()
+    autoGenerated:true, createdBy:'şablon', createdAt:today(), fiscalYear:recordYear()
   }));
   if(!toAdd.length){ if(manual) showToast('Bu aşamanın önerilen görevleri zaten ekli.', '#0891b2'); return; }
   if(!silent && !confirm(SERVICE_STAGE_META[stage].l+' aşaması için '+toAdd.length+' görev oluşturulsun mu?\n\n- '+toAdd.map(t=>t.title).join('\n- '))) return;
@@ -13889,7 +13919,7 @@ async function mtRatesReminder(){
       desc:'Bakım ve arıza fiyat tablosu '+_toTR(asOf)+' tarihli ('+days+' gün oldu). Claude\'dan güncel fiyat araştırması ve güncelleme isteyin.',
       assignedTo:admin.displayName, department:admin.department||'teknik', assignedBy:'sistem', context:'genel', linkType:'none', linkId:'', linkLabel:'',
       dueDate:today(), dueTime:'', startDate:'', status:'yapilacak', completedAt:null, priority:'yuksek',
-      needsApproval:false, revisionCount:0, assignmentHistory:[], comments:[], autoGenerated:true, createdBy:'sistem', createdAt:today(), fiscalYear:activeFiscalYear() });
+      needsApproval:false, revisionCount:0, assignmentHistory:[], comments:[], autoGenerated:true, createdBy:'sistem', createdAt:today(), fiscalYear:recordYear() });
     if(await _saveTaskIfAbsent(t)){
       setState({ tasks:(state.tasks||[]).concat([t]) });
       showNotification(t.id, t.title, t.desc, 'warning', admin.displayName);
@@ -13917,12 +13947,12 @@ function taskDueReminders(){
 // Hiçbir fırsat otomatik taşınmaz. Yönetici, devam eden AÇIK fırsatlardan bir sonraki mali yıla
 // sayılmasını istediklerini elle işaretler → o.fiscalYear = sonrakiYıl. İşaret kaldırılırsa kapanış yılına döner.
 const _CARRY_OPEN_STAGES = ['TEKLİF','SICAK-1','SICAK-2','ERTELENDİ'];
-function openCarryoverModal(fromYear, toYear){ setState({modal:{type:'carryover', fromYear:Number(fromYear)||activeFiscalYear(), toYear:Number(toYear)||((Number(fromYear)||activeFiscalYear())+1)}}); }
+function openCarryoverModal(fromYear, toYear){ setState({modal:{type:'carryover', fromYear:Number(fromYear)||recordYear(), toYear:Number(toYear)||((Number(fromYear)||recordYear())+1)}}); }
 // Fırsatları mali yıla taşı: Araçlar → "Fırsatları Mali Yıla Taşı". Kaynak/hedef yıl seçilir, fırsat adı veya müşteriyle aranır,
 // işaretlenenler hedef yıla taşınır (hedef yılın 1. ayından itibaren sayılır). İşareti kaldırılan, daha önce taşınmışsa kapanış yılına döner.
 // Yalnız AÇIK aşamadaki fırsatlar (TEKLİF, SICAK-1, SICAK-2, ERTELENDİ) taşınabilir; kazanılan/kaybedilen kendi tarihine göre sayılır.
 function buildCarryoverModal(fromYear, toYear){
-  fromYear = Number(fromYear)||activeFiscalYear(); toYear = Number(toYear)||(fromYear+1);
+  fromYear = Number(fromYear)||recordYear(); toYear = Number(toYear)||(fromYear+1);
   const years = [...new Set([..._allFiscalYears(), activeFiscalYear()+2, fromYear, toYear])].sort((a,b)=>b-a);
   const yrSel = (val, onCh)=> sel(years.map(y=>({v:String(y),l:'Mali Yıl '+y})), String(val), onCh, {maxWidth:'170px',padding:'7px 10px',fontSize:'13px'});
   const cands = (state.opportunities||[])
@@ -13937,7 +13967,7 @@ function buildCarryoverModal(fromYear, toYear){
     h('span',{style:{fontSize:'13px',fontWeight:'700',color:'#0f1f35'}},'Hedef:'), yrSel(toYear, v=>setState({modal:{type:'carryover',fromYear,toYear:Number(v)}}))));
   container.appendChild(h('div',{style:{fontSize:'12px',color:'#92400e',lineHeight:'1.6',marginBottom:'10px',background:'#fffbeb',border:'1px solid #fcd34d',borderRadius:'10px',padding:'10px 12px'}},
     fromYear===toYear ? '⚠ Kaynak ve hedef yıl aynı — farklı bir hedef yıl seçin.'
-    : 'Açık fırsatlar yeni yılda zaten görünür; taşımak gerekmez. Prim ve hedef, fırsatın KAZANILDIĞI yıla yazılır — taşıma bunu değiştirmez.'));
+    : 'Açık fırsatlar yeni yılda zaten görünür; taşımak gerekmez. ERTELENDİ fırsatlar kendiliğinden gelmez, gerekirse buradan taşınır. Prim ve hedef, fırsatın KAZANILDIĞI yıla yazılır — taşıma bunu değiştirmez.'));
   const search = h('input',{type:'text',placeholder:'🔍 Fırsat adı veya müşteri ara…',style:{width:'100%',padding:'8px 11px',border:'1px solid '+G4,borderRadius:'8px',fontSize:'13px',boxSizing:'border-box',marginBottom:'8px',outline:'none'}});
   const listDiv = h('div',{style:{maxHeight:'46vh',overflowY:'auto',border:'1px solid #e2e8f0',borderRadius:'10px',background:'#fff'}});
   const countEl = h('div',{style:{fontSize:'11px',color:T4,margin:'6px 2px 0'}});
@@ -13994,17 +14024,17 @@ function _allFiscalYears(){
   return [...set].filter(y=>y>=2000&&y<=2100).sort((a,b)=>b-a);
 }
 function buildFiscalYearModal(){
-  const cur = activeFiscalYear();
+  const cur = recordYear();
   const prev = cur-1, next = cur+1;
   const calYear = new Date().getFullYear();
   const container = h('div',{});
 
   // Bilgi kutusu
   container.appendChild(h('div',{style:{fontSize:'12px',color:'#3730a3',lineHeight:'1.6',marginBottom:'14px',background:'#eef2ff',border:'1px solid #c7d2fe',borderRadius:'10px',padding:'11px 13px'}},
-    '📅 Aktif mali yıl GLOBAL\'dir — tüm ekranlar (dashboard, fırsatlar, teklifler, servis, ziyaret, randevu, görevler, hedef ve primler) bu yıla göre süzülür. '+
+    '📅 Şirket kayıt yılı herkes için ortaktır: yeni kayıtlar bu yıla yazılır. Yalnız incelemek için üstteki 📅 yıl seçicisini kullanın. Tüm ekranlar (dashboard, fırsatlar, teklifler, servis, ziyaret, randevu, görevler, hedef ve primler) bu yıla göre süzülür. '+
     'Müşteriler, tedarikçiler ve periyodik bakımlar her yılda ORTAK görünür. Her 1 Ocak\'ta aktif yıl otomatik ilerler.'));
 
-  // Görüntülenen mali yıl seçici (geçmiş yıla dönüp geç girişte bulunabilirsiniz)
+  // Görüntülenen mali yıl seçici (yalnız yönetici; geçmiş yıla geç giriş için)
   const years = _allFiscalYears();
   const yearSel = sel(years.map(y=>({v:String(y),l:'Mali Yıl '+y+(y===calYear?' (takvim yılı)':'')})), String(cur), async v=>{
     const y=Number(v)||calYear;
@@ -14014,7 +14044,7 @@ function buildFiscalYearModal(){
     setState({}); // modal açık kalır, yeniden çizilir
   }, {maxWidth:'260px',fontSize:'14px'});
   container.appendChild(h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginBottom:'8px'}},
-    h('span',{style:{fontSize:'13px',fontWeight:'700',color:'#0f1f35'}},'Görüntülenen Mali Yıl:'),
+    h('span',{style:{fontSize:'13px',fontWeight:'700',color:'#0f1f35'}},'Şirket Kayıt Yılı:'),
     yearSel,
     h('span',{style:{fontSize:'22px',fontWeight:'800',color:'#1d4ed8',background:'#dbeafe',padding:'4px 14px',borderRadius:'10px'}},String(cur))
   ));
@@ -14087,7 +14117,7 @@ function renderPersonel(){
   const fy = activeFiscalYear();
   // Yönetici geçmiş yılın dönemini de seçebilir (ör. Ocak'ta 2026 4. çeyrek); mali yıl değişmez.
   const _py = _periodYear(state.personelPeriod);
-  const period = (_py>=EVAL_NEW_FROM_YEAR && _py<=fy) ? state.personelPeriod : (fy+'-'+today().slice(5,7));
+  const period = (_py>=EVAL_NEW_FROM_YEAR && _py<=fy) ? state.personelPeriod : (fy+'-'+(isPastView()?'12':today().slice(5,7)));
   const subTabs=[{id:'performans',l:'📊 Performans'},{id:'prim',l:'💰 Prim'},{id:'veri',l:'📋 Veri Kontrol'}];
   let active = state.personelTab || 'performans';
   if(active==='gorevler') active='performans'; // eski varsayılan; Görevler artık ana menüde bağımsız sekme
@@ -14117,7 +14147,7 @@ function renderPersonel(){
   const settings = (isAdmin && PMOD.settingsOpen) ? renderPersonelSettings() : h('span');
 
   const pastBanner = _periodYear(period)<fy ? h('div',{style:{background:'#fef3c7',border:'1px solid #fcd34d',borderRadius:'10px',padding:'10px 13px',marginBottom:'12px',fontSize:'12px',color:'#92400e',fontWeight:'700'}},
-    '📅 Geçmiş yıl görüntüleniyor: '+_periodYear(period)+'. Mali yıl '+fy+' olarak kalır; buradaki yönetici puanı ve prim kaydı '+_periodYear(period)+' yılına yazılır.') : h('span');
+    '📅 Geçmiş yıl görüntüleniyor: '+_periodYear(period)+'. Mali yıl '+recordYear()+' olarak kalır; buradaki yönetici puanı ve prim kaydı '+_periodYear(period)+' yılına yazılır.') : h('span');
   return h('div',{}, headRow, pastBanner, tabBar, settings, body);
 }
 
@@ -14235,7 +14265,7 @@ async function taskRevise(t){
     assignedTo:orig.assignedTo, department:orig.department, assignedBy:who, context:orig.context,
     linkType:orig.linkType, linkId:orig.linkId, linkLabel:orig.linkLabel, execStage:orig.execStage||'',
     dueDate:_bizOffsetDay(gun), dueTime:'', startDate:'', status:'yapilacak', completedAt:null, priority:'yuksek', needsApproval:true,
-    revisionCount:0, assignmentHistory:[], comments:[], createdBy:who, createdAt:today(), fiscalYear:orig.fiscalYear||activeFiscalYear(),
+    revisionCount:0, assignmentHistory:[], comments:[], createdBy:who, createdAt:today(), fiscalYear:orig.fiscalYear||recordYear(),
     revOf:orig.id, revNo:n, lockStage:'yok', ctxV:2, ...(orig.talep===true ? { talep:true, perfDisi:true } : {}) }));
   playBeep('warning');
   showToast('↩ Revizyon '+n+' görevi açıldı: '+(orig.assignedTo||'')+' · vade '+_toTR(_bizOffsetDay(gun)));
@@ -14738,7 +14768,7 @@ function renderTaskAddPanel(isAdmin, myName){
           dueDate:d.dueDate||'', dueTime:d.dueTime||'', startDate:'',
           status:'yapilacak', completedAt:null, priority:d.priority||'orta',
           needsApproval:na, revisionCount:0, assignmentHistory:[], comments:[],
-          autoGenerated:false, ctxV:2, createdBy:(state.currentUser&&state.currentUser.displayName)||'', createdAt:today(), fiscalYear: activeFiscalYear(),
+          autoGenerated:false, ctxV:2, createdBy:(state.currentUser&&state.currentUser.displayName)||'', createdAt:today(), fiscalYear: recordYear(),
           ..._taskTalepFields(d.assignedTo, myName, isAdmin)
         });
         await personelSaveDoc('tasks', rec);   // atanan kişiye bildirim canlı dinleyiciden (kendi ekranında) gelir
@@ -16284,7 +16314,7 @@ function renderPerfMe(){
   const me = _perfMeSelf();
   const mob = window.innerWidth<=768;
   const fy = activeFiscalYear();
-  const period = _periodYear(state.personelPeriod)===fy ? state.personelPeriod : (fy+'-'+today().slice(5,7));
+  const period = _periodYear(state.personelPeriod)===fy ? state.personelPeriod : (fy+'-'+(isPastView()?'12':today().slice(5,7)));
   const head = h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px',flexWrap:'wrap',marginBottom:'12px'}},
     h('h2',{style:{fontSize:mob?'17px':'20px',fontWeight:'800',color:'#0f1f35',margin:'0'}},'📊 Performansım'),
     h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
@@ -16736,7 +16766,7 @@ function _renderInner() {
               ...(window.innerWidth<=768&&cu?.isAdmin?[{icon:'🎯',label:'Hedefler',color:'#0f1f35',action:()=>{menu.remove();openTargetsModal();}},{icon:'👥',label:'Kullanıcılar',color:'#0f1f35',action:()=>{menu.remove();setState({modal:{type:'admin',item:null}});}},{sep:true}]:[]),
               // ── Yıl ──
               {icon:'📅', label:'Mali Yıl (Yıl Geçişi)', color:'#b45309', action:()=>{ menu.remove(); openFiscalYearModal(); }},
-              {icon:'🔄', label:'Fırsatları Mali Yıla Taşı', color:'#b45309', action:()=>{ menu.remove(); openCarryoverModal(activeFiscalYear()); }},
+              {icon:'🔄', label:'Fırsatları Mali Yıla Taşı', color:'#b45309', action:()=>{ menu.remove(); openCarryoverModal(recordYear()); }},
               {sep:true},
               // ── Raporlar ──
               {icon:'📅', label:'Aylık Rapor',     color:'#2563eb', action:()=>{ menu.remove(); generateMonthlyReport(); }},
@@ -16779,7 +16809,7 @@ function _renderInner() {
           },'rgba(255,255,255,.3)','#0f1f35','7px 14px',{fontSize:'13px',border:'1px solid rgba(15,31,53,.25)',borderRadius:'8px',fontWeight:'700'});
           return menuBtn;
         })() : h('span'),
-        btn(window.innerWidth<=768?'✕':'Çıkış',()=>{taskLiveStop();state.currentUser=null;state.view='login';loginState={email:'',pw:'',err:'',attempts:0,locked:false};render();},'#dc2626','#ffffff',window.innerWidth<=768?'8px 12px':'7px 14px',{fontSize:window.innerWidth<=768?'16px':'13px',border:'none',borderRadius:'8px',fontWeight:'700'})
+        btn(window.innerWidth<=768?'✕':'Çıkış',()=>{taskLiveStop();clearViewYear();state.currentUser=null;state.view='login';loginState={email:'',pw:'',err:'',attempts:0,locked:false};render();},'#dc2626','#ffffff',window.innerWidth<=768?'8px 12px':'7px 14px',{fontSize:window.innerWidth<=768?'16px':'13px',border:'none',borderRadius:'8px',fontWeight:'700'})
       )
     )
   );
@@ -16787,7 +16817,13 @@ function _renderInner() {
   // INFO BAR
   const infobar = (()=>{
     const isMI=window.innerWidth<=768;
-    const fyBadge = h('span',{style:{fontSize:'11px',fontWeight:'800',color:'#fff',background:'#1d4ed8',padding:'2px 9px',borderRadius:'20px',whiteSpace:'nowrap',letterSpacing:'.02em'}},'📅 '+activeFiscalYear());
+    // Kişisel yıl seçici: herkes geçmiş yılı inceleyebilir; seçim yalnız bu tarayıcı sekmesini etkiler.
+    const vy = activeFiscalYear(), ry = recordYear();
+    const yList = [...new Set(_allFiscalYears().filter(y=>y<=ry).concat([ry, ry-1]))].sort((x,z)=>z-x);
+    const fyBadge = h('select',{id:'apro-view-year', title:'İncelenen yıl (yalnız sizin ekranınız)', style:{fontSize:'11px',fontWeight:'800',color:'#fff',background:isPastView()?'#b45309':'#1d4ed8',padding:'2px 6px',borderRadius:'20px',border:'none',cursor:'pointer'}},
+      ...yList.map(y=>h('option',{value:String(y)},'📅 '+y)));
+    fyBadge.value = String(vy);
+    fyBadge.addEventListener('change',e=>setViewYear(e.target.value));
     if(isMI) return h('div',{style:{background:'#b0cce8',borderBottom:'1px solid #90b4d4',padding:'3px 10px',display:'flex',alignItems:'center',justifyContent:'space-between'}},
       fyBadge,
       h('span',{style:{fontSize:'11px',color:'#2a5080'}},'⚡ Gerçek zamanlı'),
@@ -16925,7 +16961,10 @@ function _renderInner() {
   const isMobMain = window.innerWidth <= 768;
   const main = h('div',{style:{maxWidth:'1400px',margin:'0 auto',padding:isMobMain?'12px':'20px'}},content);
 
-  const stickyTop=h('div',{id:'apro-top',style:{position:'sticky',top:'0',zIndex:'200',background:'#d0e4f4'}},navbar,infobar,tabBar);
+  const viewBar = isPastView() ? h('div',{id:'apro-past-view',style:{background:'#fef3c7',borderBottom:'1px solid #fcd34d',padding:'6px 16px',display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',flexWrap:'wrap',fontSize:'12px',fontWeight:'700',color:'#92400e'}},
+    h('span',{},'📅 '+activeFiscalYear()+' yılını inceliyorsunuz — yeni kayıt açılamaz. Bu seçim yalnız sizin ekranınızı etkiler.'),
+    btn(recordYear()+' yılına dön',()=>setViewYear(0),'#b45309','#fff','4px 10px',{fontSize:'11px'})) : h('span');
+  const stickyTop=h('div',{id:'apro-top',style:{position:'sticky',top:'0',zIndex:'200',background:'#d0e4f4'}},navbar,infobar,viewBar,tabBar);
   root.appendChild(h('div',{style:{minHeight:'100vh',background:'#d0e4f4'}},stickyTop,main));
   // Tablo başlıkları sticky top'unu üst bar yüksekliğine göre ayarla
   requestAnimationFrame(()=>{

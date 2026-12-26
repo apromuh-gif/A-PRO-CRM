@@ -11,7 +11,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctu
   let now='2026-12-09', answers=[];
   const log={toasts:[], chain:[]};
   const ctx={ today:()=>now, stamp:()=>({}), prompt:()=>answers.shift(), showToast:m=>log.toasts.push(m), playBeep:()=>{}, genId:()=>'rev'+Math.random().toString(36).slice(2,6),
-    _bizOffsetDay:n=>'is+'+n, _addDays:(s,n)=>{ const p=s.split('-').map(Number), d=new Date(p[0],p[1]-1,p[2]+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }, activeFiscalYear:()=>2026, _toTR:d=>d,
+    _bizOffsetDay:n=>'is+'+n, _addDays:(s,n)=>{ const p=s.split('-').map(Number), d=new Date(p[0],p[1]-1,p[2]+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }, activeFiscalYear:()=>2026, recordYear:()=>2026, _toTR:d=>d,
     _pYtdInPeriod:()=>true, _pInPeriod:()=>true, _periodYear:()=>2026, recFY:()=>2026, taskPerfYear:()=>2026,
     _taskFormGate:()=>'', _planTaskGate:()=>'', projUyariOnay:()=>true, _taskParentClosed:()=>false, _taskServiceRelated:()=>false, _triggerTaskChain:r=>log.chain.push(r.id), TASK_STATUS_META:{},
     state:{ currentUser:{displayName:'Veren'}, tasks:[{id:'1', title:'Çizim', assignedTo:'x', assignedBy:'Veren', dueDate:'2026-12-10', status:'devam', needsApproval:true, linkType:'opportunity', linkId:'p', lockStage:'montaj', planKey:'tasarim'}] },

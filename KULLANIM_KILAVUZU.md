@@ -721,6 +721,12 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 | Teklif süresi | Gönderildiği yıl; gönderilmemişse teslim vadesinin yılı |
 | Saha raporu oranı | Yalnız o yılın iş günleri ve raporları |
 
+- ERTELENDİ fırsatlar (ve teklifleri) yeni yıla kendiliğinden gelmez; Araçlar → Fırsatları Mali Yıla Taşı (Kaynak: eski yıl, Hedef: yeni yıl) ile elle taşınır.
 - Açık fırsat, teklif, arıza, proje ve yeni yıla tarihli ziyaret/randevu yeni yılın listesinde kendiliğinden görünür. Fırsatı elle yıla taşımak gerekmez.
 - Yönetici, Personel ekranında dönem alanından geçmiş yılın ayını seçebilir (ör. Ocak 2027'de Aralık 2026). Mali yıl değişmez.
 - 1 Ocak'ta herkes sayfayı yenilemelidir.
+
+### Geçmiş yılı inceleme (herkes)
+- Üst çubuktaki **📅 yıl** kutusundan geçmiş yılı seçin. Seçim yalnız sizin ekranınızı etkiler; sayfa yenilenince veya çıkışta bu yıla döner.
+- Geçmiş yıl **salt inceleme** görünümüdür: yeni fırsat, teklif talebi, servis, bakım teklifi, ziyaret, randevu ve görev açılamaz. Mevcut kayıtlarda yetkiniz neyse aynıdır; düzeltme kaydın yılını değiştirmez.
+- Yeni kayıtlar her zaman **şirket kayıt yılına** yazılır (Araçlar → Mali Yıl, yalnız yönetici).

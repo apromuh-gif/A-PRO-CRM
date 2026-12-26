@@ -21,7 +21,7 @@ function mk({tasks=[], opp={}, now='2027-01-04', admin=false, confirmAns=true, p
   const ctx={ console, window:{}, today:()=>now, _isSaneISODate:null,
     state:{tasks, opportunities:[o], users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:admin?'Erkan':'Servet', isAdmin:admin}, testMode:true, trash:{tasks:[]}},
     projStage:x=>x.execStage||'teknik', _diffDays:d=>Math.round((new Date(d)-new Date(ctx.today()))/864e5), _projStageIndex:s=>['teknik','satinalma','saha','montaj','hakedis'].indexOf(s), projIsActive:x=>x.execActive===true&&!x.execClosedAt, IP_OZELLIK_TARIHI:'2026-11-01', IP_MAX_HAFTA:104, IP_PH_KEYS:['A'], genId0:0, IP_ILK_PROGRAM_GUN:7, IP_REVIZYON_GUN:15,
-    _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
+    _custName:()=>'', leastBusyInDept:d=>'kisi-'+d, deptParent:d=>d, defaultNeedsApproval:()=>true, activeFiscalYear:()=>2027, recordYear:()=>2027, genId:()=>'g'+Math.random(), stamp:()=>({}), showToast:()=>{},
     alert:m=>log.alerts.push(m), confirm:()=>confirmAns, prompt:m=>{log.prompts.push(m); return promptAns;},
     _oppPatch:async(x,p)=>{ ctx.state.opportunities=ctx.state.opportunities.map(y=>y.id===x.id?Object.assign({},y,p):y); },
     ensureSiteLead:async x=>x.execSiteLead, suggestStageTasks:async()=>{ log.suggested=true; }, projectScheduleSync:async()=>{},
