@@ -150,7 +150,7 @@
 ### CDN Bağımlılıkları
 | Kütüphane | Amaç |
 |---|---|
-| Firebase 10.7.1 | Veritabanı |
+| Firebase 10.14.1 | Veritabanı |
 | EmailJS v4 | Mail bildirimleri |
 | SheetJS 0.20.1 | Excel import |
 | html2canvas + jsPDF | PDF çıktı |
@@ -264,7 +264,7 @@
 - **#6 Çeyrek kaydı:** çeyrek kapanmadan kayıt yok; ikinci kayıt üzerine yazma onayı; eski tutar `prev{amount,date,by}`
 - **#8 Kriter etiketi:** her kriterin neyi ölçtüğü kriter satırının altında yazar
 - **#1 Çalışan "Performansım":** ana menüde kendi skoru + kriterleri; prim/defteri/yönetici notu gizli
-- **Firestore kuralı:** `evaluations` — çalışan kendi kaydını okur; `firestore.rules` güncellendi, **Console'da henüz yayınlanmadı**
+- **Firestore kuralı:** `evaluations` — çalışan kendi kaydını okur; `firestore.rules` güncellendi, **Console'da yayınlandı (25 Kasım 1:43)**
 - **A1 Kriter N/A:** yapısal olarak uygulanamayan kriter için N/A (gerekçe zorunlu, mali yıl boyunca); ağırlık kapsam paydasından da düşer
 - **A2 Değerlendirme tekilleştirme:** kişi+dönem başına en son güncellenen kayıt; Admin aracı: "Kopya değerlendirme kayıtlarını temizle"
 
@@ -503,7 +503,7 @@
 
 | Alan | Değer |
 |---|---|
-| **CRM_BUILD** | `'25Kas-EVAL1'` |
+| **CRM_BUILD** | `'23Ara-GIRIS1'` |
 | **Aktif dal** | `main` (doğrudan commit) |
 | **GitHub Pages yayın** | ~1–3 dk |
 | **Teklif Programı** | Vercel otomatik deploy |
