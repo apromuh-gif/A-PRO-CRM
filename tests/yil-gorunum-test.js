@@ -5,7 +5,7 @@ const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m'));
   const rest=html.slice(m.index); const one=rest.slice(0,rest.indexOf('\n'));
   return /\}\s*(\/\/.*)?$/.test(one) ? one : rest.slice(0,rest.indexOf('\n}')+2); };
 const lock=html.match(/^const _PAST_LOCKED_BTN *=.*$/m)[0].replace('const ','var ');
-const ctx={ state:{activeFiscalYear:2027}, EVAL_NEW_FROM_YEAR:9999, targetsForYear:y=>({yil:y}), render(){}, loadPerfKpi(){}, _svcIsWon:r=>r.status==='Kazanıldı' };
+const ctx={ yearCloseOf:()=>null, yearClosesKnown:()=>true, _ycRestore(){}, state:{activeFiscalYear:2027}, EVAL_NEW_FROM_YEAR:9999, targetsForYear:y=>({yil:y}), render(){}, loadPerfKpi(){}, _svcIsWon:r=>r.status==='Kazanıldı' };
 vm.createContext(ctx);
 vm.runInContext([lock,...['recordYear','activeFiscalYear','isPastView','winYear','recFY','stampFY','setViewYear','clearViewYear'].map(fn)].join('\n'), ctx);
 let pass=0, fail=0;

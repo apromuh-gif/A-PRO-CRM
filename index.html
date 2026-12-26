@@ -85,6 +85,26 @@ firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 const auth = firebase.auth();
 
+// ═══ ARŞİV YAZMA ENGELİ: kapatılmış yıl görünümünde (window._archiveLock) hiçbir kayıt yazılmaz. ═══
+(function _installArchiveGuard(){
+  const locked=()=>!!window._archiveLock;
+  const refuse=()=>{ _archiveBlocked(); return Promise.reject(new Error('Kapatılmış yıl salt okunurdur')); };
+  const wrap=(obj,names)=>names.forEach(n=>{ const f=obj&&obj[n]; if(typeof f!=='function') return; obj[n]=function(){ return locked()?refuse():f.apply(this,arguments); }; });
+  try{
+    wrap(Object.getPrototypeOf(db.collection('_g').doc('_g')), ['set','update','delete']);
+    wrap(Object.getPrototypeOf(db.collection('_g')), ['add']);
+    wrap(Object.getPrototypeOf(db.batch()), ['commit']);
+    wrap(db, ['runTransaction']);
+  }catch(e){ console.warn('[arşiv engeli]', e && e.message); }
+  // Teklif Programı'na yazan istekler de engellenir (okumalar serbest).
+  const f0=window.fetch;
+  if(f0) window.fetch=function(url,opt){
+    const m=String((opt&&opt.method)||'GET').toUpperCase();
+    if(locked() && m!=='GET' && typeof TEKLIF_APP_URL!=='undefined' && String((url&&url.url)||url).indexOf(TEKLIF_APP_URL)===0) return refuse();
+    return f0.apply(this,arguments);
+  };
+})();
+
 // ═══ GÜVENLİ OKUMA + GİRİŞ KAYDI (23.12.2026) ═══
 // Sorun: Firebase 10.7.1'de oturum anahtarı yenilenirken (şifreyle giriş anı) Firestore okuma kanalı ara sıra kilitleniyordu:
 // okuma 15–80+ sn asılı kalıyor ya da ~10 sn sonra "unavailable" ile düşüyordu → giriş "Doğrulanıyor…"da takılıyor ya da
@@ -457,7 +477,7 @@ const tl = v => new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",m
 const escapeHtml = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // YEREL tarih (YYYY-MM-DD). toISOString() UTC verir; TR'de 00:00-03:00 arası bir gün geri
 // döndüğü için createdAt/completedAt/mtLastDone ve prim defteri tarihleri kayardı.
-const today = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const today = () => { if(typeof window!=='undefined' && window._archiveLock && window._archiveDay) return window._archiveDay; const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const G="#e8eef7",G2="#ffffff",G3="#d0daea",G4="#b8c8de",T1="#0f1f35",T2="#1e3a5f",T3="#4a6080",T4="#7a90aa";
 const NAVY="#1e3a5f",NAVY2="#264875",ACC="#2563eb";
 
@@ -812,6 +832,7 @@ function syncCustomerToTeklif(customer) {
 }
 // CRM'deki TÜM firmalar → Teklif Programı müşteri listesi (veri yüklenince; değişmediyse 30 dk içinde tekrarlanmaz).
 async function syncAllCustomersToTeklif(force) {
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   try {
     if (state.sandbox === true) return;
     const items = (state.customers || []).filter(c => c && c.id && !c.deletedAt).map(_custSyncItem).filter(x => x.name);
@@ -1864,9 +1885,21 @@ function activeFiscalYear(){ return Number(state.viewYear) || recordYear(); }
 function isPastView(){ return activeFiscalYear() < recordYear(); }
 // Damga: kayıtta varsa o; ESKİ kayıt düzenleniyorsa kendi yılı (düzeltme yılı değiştirmez); yeni kayıtta kayıt yılı.
 function stampFY(form, isEdit){ return (form&&form.fiscalYear) || (isEdit ? recFY(form) : 0) || recordYear(); }
-function setViewYear(y){
+async function setViewYear(y){
   y = Number(y)||0;
-  state.viewYear = (!y || y===recordYear()) ? null : y;
+  const target = (!y || y===recordYear()) ? null : y;
+  if(state.archive && state.archive.year!==target) await exitArchive();
+  if(target && target<recordYear() && !state.archive && !yearClosesKnown()){
+    await loadYearCloses();
+    if(!yearClosesKnown()){ showToast('⚠ Yıl kapanışı bilgisi okunamadı — bağlantıyı kontrol edip tekrar deneyin.','#dc2626'); render(); return; }
+  }
+  if(target && target<recordYear() && !state.archive && yearCloseOf(target)){
+    setState({loading:true});
+    const ok = await enterArchive(target);
+    setState({loading:false});
+    if(!ok) return;
+  }
+  state.viewYear = target;
   const fy = activeFiscalYear();
   state.fiscalYear = fy; state.targets = targetsForYear(fy);
   if(fy>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[fy]) loadPerfKpi(fy).then(function(){ if(state.currentUser && !state.modal && state.view==='app') render(); }).catch(function(){});
@@ -1874,6 +1907,7 @@ function setViewYear(y){
 }
 // Çıkışta kişisel seçim bir sonraki kullanıcıya kalmaz.
 function clearViewYear(){
+  _ycRestore();
   if(!state.viewYear) return;
   state.viewYear = null; state.fiscalYear = recordYear(); state.targets = targetsForYear(state.fiscalYear);
 }
@@ -2191,6 +2225,8 @@ async function loadPrimLedger(){
   } catch(e){ _bootErr(e,'settings/primLedger'); return {}; }
 }
 async function savePrimLedger(ledger){
+  const changed=Object.keys({...(state.primLedger||{}), ...ledger}).filter(y=>JSON.stringify(ledger[y])!==JSON.stringify((state.primLedger||{})[y]));
+  if(!changed.every(y=>_closedYearOk(Number(y)))) return false;
   try {
     if(state.testMode){ state.primLedger = ledger; showToast('🧪 Test modu — prim ödemesi kaydedilmedi'); return true; }
     await db.collection('settings').doc('primLedger').set(ledger);
@@ -2804,6 +2840,7 @@ async function loadAllData() {
   // 23.12.2026: potansiyeller de aynı anda okunur (eskiden koleksiyonlardan SONRA ayrıca bekleniyordu).
   state.leadsError = false;
   const _leadsP = loadLeads();
+  const _closeP = loadYearCloses();
   const [customers, opportunities, proposals, services, maintenances, suppliers, serviceOpps, visits, appointments, tasks, evaluations, checklists, serviceForms, fieldReports] = await Promise.all([
     loadCollection('customers'), loadCollection('opportunities'),
     loadCollection('proposals'), loadCollection('services'), loadCollection('maintenances'),
@@ -2819,6 +2856,7 @@ async function loadAllData() {
     trash:{ opportunities: opportunities.filter(x=>!_live(x)), proposals: proposals.filter(x=>!_live(x)), tasks: tasks.filter(x=>!_live(x)) }});
   if(Array.isArray(state.tasks)) setState({ tasks: state.tasks.map(normTask) });
   setState({ leads: await _leadsP });
+  await _closeP;
   syncAllCustomersToTeklif(); // fire-and-forget: tüm CRM firmaları Teklif Programı müşteri listesine
 }
 
@@ -4850,6 +4888,7 @@ const MAINT_TASK_LEAD_DAYS = 30;   // bakım görevi vadesine bu kadar gün kala
 // Ziyaret tamamlanınca (opts.visitDone) açık görev TAMAMLANDI (bugünün tarihiyle) kapanır ve bir sonraki vade için YENİ görev açılır →
 // her ziyaretin "zamanında/geç" kaydı performansta kalır. Görev elle kapatılmışsa (aynı vade için görev varsa) yeniden açılmaz.
 async function maintSyncTask(m, opts){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   try{
     opts = opts || {};
     const base = maintTaskId(m);
@@ -5701,6 +5740,7 @@ async function buildReportsModal() {
 }
 
 function checkMonthlyReport(){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(!state.currentUser||!state.currentUser.isAdmin)return;
   var now=new Date();
   if(now.getDate()>3)return;
@@ -9101,6 +9141,7 @@ async function shipReqSave(it){
 // Bağlantı hatasında hiçbir göreve dokunulmaz. En sık 5 dakikada bir çalışır (planSync zincirinden).
 let _shipReqSyncAt = 0;
 async function shipReqTaskSync(force){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(state.sandbox || state.testMode || typeof TEKLIF_APP_URL==='undefined') return;
   const nowMs = Date.now();
   if(!force && nowMs - _shipReqSyncAt < 5*60*1000) return;
@@ -11457,6 +11498,7 @@ function testModeBar(){
 }
 
 async function personelSaveDoc(coll, rec){
+  if(coll==='evaluations' && !_closedYearOk(_periodYear(rec.period))) return;
   // TEST MODU: DB'ye yazma, yalnızca bellekte güncelle (F5'te silinir).
   if(!state.testMode){
     if(coll==='tasks') rec = await _saveTaskSafe(rec);   // başkasının eş zamanlı yorum/devir kaydını ezmez
@@ -11665,6 +11707,7 @@ function _taskSeenSave(){
   }catch(e){}
 }
 function taskNewSinceLastVisit(){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   try{
     const k = _taskSeenKey(); if(!k) return;
     const me = state.currentUser.displayName;
@@ -12276,6 +12319,7 @@ async function _planCreate(o, it, due, owner, planDue, checklist){
 }
 // Sırası gelen plan görevlerini açar (CRM açılışında, 60 sn'de bir, proje başlayınca ve görev kapanınca). Sabit id: çift görev oluşmaz.
 function planSync(){
+  if(typeof window!=='undefined' && window._archiveLock) return Promise.resolve();   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(!state.currentUser) return Promise.resolve();
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
     for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)){
@@ -13906,6 +13950,7 @@ function buildMaintFormsModal(maintId){
 // Bakım fiyat tablosu 3 ayda bir güncellenir: 90 gün dolunca yöneticiye görev, güncellenene kadar 15 günde bir yenisi.
 // Sabit id: aynı dönem için tek görev. Tarih alınamazsa hiçbir şey yapılmaz (sonraki girişte yeniden denenir).
 async function mtRatesReminder(){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   try{
     if(state.sandbox===true) return;
     const admin=(state.users||[]).find(function(u){ return u.isAdmin && u.active!==false; });
@@ -13927,6 +13972,7 @@ async function mtRatesReminder(){
   }catch(e){ console.warn('[bakım fiyat hatırlatması]', e); }
 }
 function taskDueReminders(){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   try{
     const key='taskRemind_'+today();
     if(localStorage.getItem(key)) return;
@@ -14011,6 +14057,224 @@ function buildCarryoverModal(fromYear, toYear){
   return modal('🔄 Fırsatları Mali Yıla Taşı', container, ()=>setState({modal:null}), '700px');
 }
 
+// ── YIL KAPANIŞI (26 Aralık 2026) ────────────────────────────────────────────────
+// Yıl kapanınca o günkü kayıtların AYRI ve DEĞİŞTİRİLEMEZ kopyası yazılır (yearCloses/{yıl_zaman}/items).
+// Kapanmış yıl seçilince ekranlar bu kopyadan okunur ve salt okunurdur; canlı kayıtlar yaşamaya devam eder.
+// Değerlendirmeler ve prim defteri kopyalanmaz (zaten yıl/dönem anahtarlı).
+const YC_COLL='yearCloses';
+const YC_COPY=['customers','suppliers','opportunities','proposals','services','serviceOpps','maintenances','visits','appointments','tasks','fieldReports','checklists','serviceForms'];
+const YC_MIN_YEAR=2026;
+async function loadYearCloses(){
+  try{ const s=await _fsGet(db.collection(YC_COLL), YC_COLL); state.yearCloses=s.docs.map(d=>({...d.data(), id:d.id})); }
+  catch(e){
+    // Yetki reddi = kural henüz yayında değil → kapanış olamaz. Başka hata = BİLİNMİYOR (null): kapanış ve geçmiş yıl açılmaz.
+    state.yearCloses = String((e&&e.code)||'')==='permission-denied' ? [] : null;
+    console.warn('[yıl kapanışı] listesi okunamadı:', e && e.message);
+  }
+}
+function yearClosesKnown(){ return Array.isArray(state.yearCloses); }
+// En yeni TAMAMLANMIŞ kapanış geçerlidir (yeniden kapatma eskisini silmez).
+function yearCloseOf(y){
+  return (state.yearCloses||[]).filter(c=>c.complete && Number(c.year)===Number(y)).sort((a,b)=>String(b.closedTs).localeCompare(String(a.closedTs)))[0]||null;
+}
+// Kapatılacak yıl: önceki yıl kapatılmadıysa o (Ocak'ta unutulduysa), yoksa kayıt yılı.
+function yearCloseTarget(){ const ry=recordYear(); return (ry-1>=YC_MIN_YEAR && !yearCloseOf(ry-1)) ? ry-1 : ry; }
+function yearCloseOpen(y){ return today() >= y+'-12-31'; }
+
+// — Kopyayı yazma —
+function _ycBatches(items){
+  const out=[]; let cur=[], size=0;
+  items.forEach(it=>{
+    const n=JSON.stringify(it.data).length;
+    if(cur.length && (cur.length>=300 || size+n>3000000)){ out.push(cur); cur=[]; size=0; }
+    cur.push(it); size+=n;
+  });
+  if(cur.length) out.push(cur);
+  return out;
+}
+async function writeYearClose(year){
+  await loadYearCloses();
+  if(!yearClosesKnown()) throw new Error('Önceki kapanışlar okunamadı');
+  const closeId=year+'_'+Date.now(), ref=db.collection(YC_COLL).doc(closeId), items=[], counts={};
+  for(const coll of YC_COPY){
+    const s=await _fsGet(db.collection(coll), coll);   // sunucudan taze (silinmiş işaretliler dahil)
+    counts[coll]=s.docs.length;
+    s.docs.forEach(d=>items.push({ coll, id:d.id, data:{...d.data(), id:d.id} }));
+  }
+  for(const part of _ycBatches(items)){
+    const b=db.batch();
+    part.forEach(it=>b.set(ref.collection('items').doc(it.coll+'__'+it.id), { coll:it.coll, data:it.data }));
+    await b.commit();
+  }
+  const end=year+'-12-31';
+  const man={ year, closedAt: today()>end?end:today(), closedTs:new Date().toISOString(), closedBy:(state.currentUser&&state.currentUser.displayName)||'',
+    total:items.length, counts, targets:targetsForYear(year),
+    users:(state.users||[]).map(u=>{ const {password, ...rest}=u; return rest; }),
+    // Teklif Programı verisi iç içe dizi içerebilir → metin olarak saklanır.
+    profitJson:JSON.stringify({ marginByRep:state.profitActuals||{}, profitByRep:state.profitByRep||{}, revenueByRep:state.revenueByRep||{}, svcProfit:state.svcProfit||{}, kpi:(state.perfKpi||{})[year]||null }),
+    complete:true };
+  // Prim ayarları yalnız yöneticiye açık bir belgede saklanır (settings kuralı).
+  await db.collection('settings').doc('yearClose_'+closeId).set(JSON.parse(JSON.stringify({ evalConfig:state.evalConfig||null, strategy:state.strategy||null })));
+  await ref.set(JSON.parse(JSON.stringify(man)));   // bildirim EN SON: yarıda kalan kapanış sayılmaz
+  state.yearCloses=(state.yearCloses||[]).concat([{...man, id:closeId}]);
+  return man;
+}
+
+// — Kapanış öncesi kontrol ve son çeyrek primi —
+async function yearCloseReport(year){
+  const period=year+'-12', problems=[], rows=[], noBase=[];
+  // Prim, girişte okunmuş eski veriden değil sunucudaki GÜNCEL veriden hesaplanır (okuma hatası kapanışı durdurur).
+  await loadAllData();
+  const led=await _fsGet(db.collection('settings').doc('primLedger'), 'settings/primLedger');
+  state.primLedger = led.exists ? led.data() : {};
+  await loadYearCloses();
+  if(!yearClosesKnown()) problems.push('Önceki kapanışlar okunamadı — bağlantıyı kontrol edip tekrar deneyin.');
+  state.profitStatus=undefined; (state.perfKpiStatus=state.perfKpiStatus||{})[year]=undefined;
+  state.profitActuals=await loadProfitActuals()||{};
+  await loadPerfKpi(year);
+  if(state.profitStatus!=='ok') problems.push('Teklif Programı kâr verisi alınamadı.');
+  if((state.perfKpiStatus||{})[year]!=='ok') problems.push('Teklif Programı ölçüm verisi alınamadı.');
+  usersWithTargets().forEach(u=>{
+    const sc=personelScore(u, period), pr=personelPrim(u, period);
+    if(!sc || !pr) return;
+    const needsMgr=(sc.rows||[]).some(r=>r.kod==='yonetici' && !r.na);
+    const q4=['10','11','12'].some(m=>Number((personelEvalFor(u, year+'-'+m)||{}).managerScore)>0);   // yılın başındaki puan yetmez
+    if(needsMgr && !q4) problems.push(u.displayName+': 4. çeyrek yönetici puanı girilmemiş.');
+    const saved=((_ledgerRec(year,u)||{}).quarters||{})[4];
+    if(!(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
+    rows.push({ u, pr, has:!!(saved&&saved.date), amount: (saved&&saved.date) ? Number(saved.amount)||0 : (pr.pass?pr.thisQuarterPayable:0) });
+  });
+  const late=(state.opportunities||[]).filter(o=>_CARRY_OPEN_STAGES.indexOf(o.stage)>=0 && o.stage!=='ERTELENDİ' && o.dueDate && String(o.dueDate).slice(0,10)<today()).length;
+  const changedAfter=today()>year+'-12-31' ? YC_COPY.reduce((n,c)=>n+(state[c]||[]).filter(r=>String(_toISO(r.updatedAt)||'').slice(0,10)>year+'-12-31').length, 0) : 0;
+  return { year, problems, rows, noBase, late, changedAfter, checked:true };
+}
+async function saveYearEndPrim(rep){
+  const year=rep.year, todo=rep.rows.filter(r=>!r.has && Number(r.pr.base)>0);
+  if(!todo.length) return true;
+  const ledger=JSON.parse(JSON.stringify(state.primLedger||{})); if(!ledger[year]) ledger[year]={};
+  todo.forEach(r=>{
+    const u=r.u, pr=r.pr, key=u.email||u.displayName, old=_ledgerRec(year,u);
+    ledger[year][key]={ paid:0, quarters:JSON.parse(JSON.stringify(old.quarters||{})), name:u.displayName };
+    if(key!==u.displayName && ledger[year][u.displayName]) delete ledger[year][u.displayName];
+    ledger[year][key].quarters[4]={ amount:r.amount, earned:pr.earnedToDate, skor:pr.skor, coverage:pr.coverage, ...(pr.pass?{}:{coverageNote:pr.failReason||''}),
+      period:year+'-12', date:today(), by:(state.currentUser&&state.currentUser.displayName)||'' };
+    ledger[year][key].paid=Object.values(ledger[year][key].quarters).reduce((a,x)=>a+(Number(x.amount)||0),0);
+  });
+  return await savePrimLedger(JSON.parse(JSON.stringify(ledger)));
+}
+async function closeYear(rep){
+  if(!(state.currentUser&&state.currentUser.isAdmin)) return false;
+  if(state.testMode){ showToast('🧪 Test modunda yıl kapatılmaz.','#d97706'); return false; }
+  if(!yearCloseOpen(rep.year) || rep.problems.length) return false;
+  // Pencere açık kaldıysa veri değişmiş olabilir: yeniden hesaplanır; fark varsa kullanıcı tekrar görür.
+  const fresh=await yearCloseReport(rep.year);
+  const imza=r=>JSON.stringify([r.problems.length, r.rows.map(x=>[x.u.email, x.amount])]);
+  if(rep.checked && imza(fresh)!==imza(rep)){ showToast('⚠ Veriler değişti — tutarları yeniden kontrol edin.','#d97706'); return false; }
+  // Önce kopya, sonra prim: kural yayında değilse ilk yazma reddedilir ve hiçbir şey değişmez.
+  try{ await writeYearClose(rep.year); }
+  catch(e){
+    console.error('[yıl kapanışı]', e);
+    const perm=String((e&&e.code)||'')==='permission-denied';
+    showToast(perm?'❌ Yıl kapatılamadı: Firestore kuralı yayınlanmamış. Hiçbir şey yazılmadı.':('❌ Yıl kopyası yazılamadı: '+((e&&e.message)||e)+' — tekrar deneyin.'),'#dc2626');
+    return false;
+  }
+  state._closingYear=true;
+  const primOk=await saveYearEndPrim(rep);
+  state._closingYear=false;
+  if(!primOk){ showToast('⚠ Yıl kopyası alındı ama primler deftere yazılamadı — "Yılını Kapat"ı tekrar çalıştırın.','#dc2626'); return false; }
+  showToast('🔒 '+rep.year+' yılı kapatıldı.','#16a34a');
+  return true;
+}
+async function openYearCloseModal(year){
+  setState({modal:{type:'yearclose', year, report:null}});
+  let report;
+  try{ report=await yearCloseReport(year); }catch(e){ report={ year, problems:['Kontrol yapılamadı: '+((e&&e.message)||e)], rows:[], late:0, changedAfter:0 }; }
+  if(state.modal && state.modal.type==='yearclose') setState({modal:{type:'yearclose', year, report}});
+}
+function buildYearCloseModal(year, rep){
+  const box=(bg,bd,fg,...c)=>h('div',{style:{background:bg,border:'1px solid '+bd,color:fg,borderRadius:'10px',padding:'10px 12px',fontSize:'12px',lineHeight:'1.6',marginBottom:'10px'}},...c);
+  const body=h('div',{});
+  if(!rep) body.appendChild(box('#eef2ff','#c7d2fe','#3730a3','⏳ Kontrol ediliyor…'));
+  else {
+    if(rep.problems.length) body.appendChild(box('#fef2f2','#fecaca','#991b1b', h('b',{},'Eksikler giderilmeden yıl kapatılamaz:'), ...rep.problems.map(p=>h('div',{},'• '+p))));
+    if(rep.late) body.appendChild(box('#fffbeb','#fcd34d','#92400e','Bilgi: '+rep.late+' açık fırsatın beklenen sipariş tarihi geçmiş. '+year+' içinde kazanılanlar kapanıştan ÖNCE "Kazanıldı" işaretlenmelidir.'));
+    if(rep.changedAfter) body.appendChild(box('#fffbeb','#fcd34d','#92400e','⚠ Geç kapanış: '+rep.changedAfter+' kayıt '+year+' bittikten sonra değiştirilmiş. Kopyaya bugünkü hâlleri girer.'));
+    if(rep.noBase && rep.noBase.length) body.appendChild(box('#fffbeb','#fcd34d','#92400e','⚠ Tam Prim tanımlı değil, prim KAYDEDİLMEYECEK: '+rep.noBase.join(', ')));
+    if(yearCloseOf(year)) body.appendChild(box('#fef2f2','#fecaca','#991b1b','⚠ '+year+' daha önce kapatılmıştı. Yeniden kapatmak BUGÜNKÜ veriyi yeni kopya olarak yazar; sonradan yapılan değişiklikler de '+year+' görünümüne girer.'));
+    body.appendChild(h('div',{style:{fontWeight:'800',fontSize:'13px',margin:'6px 0'}}, year+' 4. çeyrek primi'));
+    rep.rows.forEach(r=>body.appendChild(h('div',{style:{display:'flex',justifyContent:'space-between',gap:'10px',padding:'6px 4px',borderBottom:'1px solid #eef2f7',fontSize:'12px'}},
+      h('span',{},r.u.displayName+' · puan %'+Math.round((r.pr.skor||0)*100)+(r.has?' · daha önce kaydedilmiş':(Number(r.pr.base)>0?(r.pr.pass?'':' · prim kapısı kapalı'):' · Tam Prim tanımsız'))), h('b',{},eur(r.amount)))));
+    const ok=!rep.problems.length && yearCloseOpen(year);
+    const b=btn('🔒 Primleri kaydet ve '+year+' yılını kapat', async()=>{
+      if(!ok){ showToast('⚠ Eksikler giderilmeli.','#d97706'); return; }
+      if(!confirm(year+' yılı kapatılacak.\n\nQ4 primleri deftere yazılacak ve yılın değiştirilemez kopyası alınacak. Devam edilsin mi?')) return;
+      b.disabled=true; b.textContent='⏳ Kapatılıyor… (sayfayı kapatmayın)';
+      if(await closeYear(rep)) setState({modal:null}); else openYearCloseModal(year);
+    },'#1e3a6e','#fff','10px 16px',{flex:'1',opacity:ok?'1':'0.5'});
+    body.appendChild(h('div',{style:{display:'flex',gap:'8px',marginTop:'14px'}}, b, btn('Vazgeç',()=>setState({modal:null}),'#e8eef7','#4a6080','10px 14px')));
+  }
+  return modal('🔒 '+year+' Yıl Kapanışı', body, ()=>setState({modal:null}), '640px');
+}
+
+// — Arşiv görünümü —
+// Kapatılmış yılın yönetici puanı / prim kaydı yanlışlıkla ezilmesin.
+function _closedYearOk(y){
+  if(state._closingYear || !yearCloseOf(y)) return true;
+  return confirm('⚠ '+y+' YILI KAPATILMIŞ\n\nBu işlem kapatılan yılın puan veya prim kaydını değiştirir. Emin misiniz?');
+}
+function _archiveBlocked(){
+  state.saving=false;
+  const now=Date.now(); if(window._archiveToastAt && now-window._archiveToastAt<4000) return;
+  window._archiveToastAt=now;
+  showToast('🔒 '+activeFiscalYear()+' yılı kapatılmış; salt okunur. Değişiklik için '+recordYear()+' yılına dönün.','#d97706');
+}
+function _ycStashKeys(){ return ['users','evalConfig','strategy','targetsByYear','profitActuals','profitByRep','revenueByRep','svcProfit','profitStatus','perfKpi','perfKpiStatus']; }
+function _ycRestore(){
+  window._archiveLock=false;
+  if(!state.archive) return;
+  const s=state.archive.stash; _ycStashKeys().forEach(k=>{ state[k]=s[k]; });
+  state.archive=null;
+}
+async function enterArchive(year){
+  const c=yearCloseOf(year); if(!c) return false;
+  let docs;
+  try{ docs=(await _fsGet(db.collection(YC_COLL).doc(c.id).collection('items'), 'yıl kopyası')).docs; }
+  catch(e){ showToast('❌ '+year+' yıl kopyası okunamadı: '+((e&&e.message)||e),'#dc2626'); return false; }
+  if(docs.length!==Number(c.total)){ showToast('❌ '+year+' yıl kopyası eksik okundu ('+docs.length+'/'+c.total+') — tekrar deneyin.','#dc2626'); return false; }
+  const by={}; YC_COPY.forEach(k=>{ by[k]=[]; });
+  docs.forEach(d=>{ const x=d.data(); if(by[x.coll]) by[x.coll].push(x.data); });
+  YC_COPY.forEach(k=>by[k].sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))));
+  let cfg={};
+  try{ const x=await db.collection('settings').doc('yearClose_'+c.id).get(); if(x.exists) cfg=x.data()||{}; }catch(e){}   // yalnız yönetici okur
+  taskLiveStop();                 // canlı dinleyiciler donmuş veriye karışmasın
+  window._archiveLock=true;
+  const stash={}; _ycStashKeys().forEach(k=>{ stash[k]=state[k]; });
+  state.archive={ year, closedAt:c.closedAt, stash };
+  window._archiveDay=c.closedAt;
+  let p={}; try{ p=JSON.parse(c.profitJson||'{}'); }catch(e){}
+  state.profitActuals=p.marginByRep||{}; state.profitByRep=p.profitByRep||{}; state.revenueByRep=p.revenueByRep||{}; state.svcProfit=p.svcProfit||{}; state.profitStatus='ok';
+  state.perfKpi={...(stash.perfKpi||{}), [year]:p.kpi}; state.perfKpiStatus={...(stash.perfKpiStatus||{}), [year]:p.kpi?'ok':'fail'};
+  state.targetsByYear={...(stash.targetsByYear||{}), [year]:c.targets||_emptyTargets()};
+  const live=x=>!x.deletedAt;
+  if(c.users && c.users.length) state.users=c.users;
+  if(cfg.evalConfig) state.evalConfig=cfg.evalConfig;
+  if(cfg.strategy) state.strategy=cfg.strategy;
+  state.trash={ opportunities:by.opportunities.filter(x=>!live(x)), proposals:by.proposals.filter(x=>!live(x)), tasks:by.tasks.filter(x=>!live(x)) };
+  YC_COPY.forEach(k=>{ state[k]=by[k].filter(k==='opportunities'||k==='proposals'||k==='tasks'?live:()=>true); });
+  state.tasks=state.tasks.map(normTask);
+  return true;
+}
+async function exitArchive(){
+  if(!state.archive) return;
+  state.viewYear=null;
+  setState({loading:true});
+  _ycRestore();
+  try{ await loadAllData(); }
+  catch(e){ showToast('❌ Güncel veriler okunamadı — sayfayı yenileyin.','#dc2626'); window._archiveLock=true; return; }
+  setState({loading:false});
+  taskLiveStart();
+}
+
 // ── MALİ YIL YÖNETİMİ (Araçlar → Mali Yıl) ──
 // Muhasebe programlarındaki "Mali Yıl" bölümü gibi: aktif yılı göster, yıllar arası geçiş yap,
 // önceki yıldan fırsat devret, yeni yıl hedeflerini gir. Her yıl birbirinden BAĞIMSIZ (mercek+damga).
@@ -14093,6 +14357,15 @@ function buildFiscalYearModal(){
   const targetBtn = btn('🎯 '+cur+' Hedeflerini Gir',()=>{ setState({modal:null}); openTargetsModal(); },'#e0e7ff','#3730a3','9px 16px',{fontSize:'13px',border:'1px solid #c7d2fe'});
   container.appendChild(stepCard(3,'Yeni Yıl Hedeflerini Belirle',
     cur+' mali yılının şirket ve temsilci hedeflerini girin. Prim ve hedef hesapları yalnızca bu yıla göre çalışır.', targetBtn));
+
+  const cy = yearCloseTarget(), cOpen = yearCloseOpen(cy), prevClose = yearCloseOf(cy);
+  container.appendChild(stepCard(4, cy+' Yılını Kapat',
+    'Eksikler kontrol edilir, 4. çeyrek primleri kaydedilir ve yılın değiştirilemez kopyası alınır. '+(prevClose?('Son kapanış: '+_toTR(prevClose.closedAt)+' · yeniden kapatmak güncel veriyi yeni kopya olarak yazar.'):(cOpen?'':'31.12.'+cy+' tarihinde açılır.')),
+    btn('🔒 '+cy+' Yılını Kapat',()=>{ if(!cOpen){ showToast('⚠ Yıl kapanışı 31.12.'+cy+' tarihinde açılır.','#d97706'); return; } openYearCloseModal(cy); },cOpen?'#1e3a6e':'#e2e8f0',cOpen?'#fff':'#94a3b8','9px 16px',{fontSize:'13px'})));
+
+  const py = recordYear()-1;
+  if(py>=YC_MIN_YEAR && py!==cy && yearCloseOf(py)) container.appendChild(h('div',{style:{display:'flex',margin:'0 0 8px'}},
+    btn('↻ '+py+' yılını yeniden kapat (düzeltme)',()=>openYearCloseModal(py),'#fef2f2','#991b1b','7px 12px',{fontSize:'12px',border:'1px solid #fecaca'})));
 
   container.appendChild(h('div',{style:{display:'flex',marginTop:'8px'}}, btn('Kapat',()=>setState({modal:null}),'#e8eef7','#4a6080','9px 18px',{fontSize:'13px'})));
   return modal('📅 Mali Yıl Yönetimi', container, ()=>setState({modal:null}), '680px');
@@ -15057,6 +15330,7 @@ function ipApprovalBar(o, plan){
 }
 // Görev senkronu (telafili; CRM açıldığında/60 sn'de): ilk program hemen, revizyonlar vadesine 3 gün kala açılır.
 async function projectScheduleSync(){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(!state.currentUser) return;   // Deneme/test modunda da çalışır (görevler yalnız bellekte açılır, veritabanına yazılmaz)
   (state.opportunities||[]).filter(o=>ipZorunlu(o) && o.planV!==2).forEach(async function(o){
     const n=ipList(o).length, due=ipNextDue(o), key=ipTaskKey(o.id,n);
@@ -16962,9 +17236,14 @@ function _renderInner() {
   const main = h('div',{style:{maxWidth:'1400px',margin:'0 auto',padding:isMobMain?'12px':'20px'}},content);
 
   const viewBar = isPastView() ? h('div',{id:'apro-past-view',style:{background:'#fef3c7',borderBottom:'1px solid #fcd34d',padding:'6px 16px',display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',flexWrap:'wrap',fontSize:'12px',fontWeight:'700',color:'#92400e'}},
-    h('span',{},'📅 '+activeFiscalYear()+' yılını inceliyorsunuz — yeni kayıt açılamaz. Bu seçim yalnız sizin ekranınızı etkiler.'),
+    h('span',{},state.archive ? ('🔒 '+activeFiscalYear()+' yılı '+_toTR(state.archive.closedAt)+' tarihinde kapatıldı — salt okunur.') : ('📅 '+activeFiscalYear()+' yılını inceliyorsunuz — yeni kayıt açılamaz. Bu seçim yalnız sizin ekranınızı etkiler.')),
     btn(recordYear()+' yılına dön',()=>setViewYear(0),'#b45309','#fff','4px 10px',{fontSize:'11px'})) : h('span');
-  const stickyTop=h('div',{id:'apro-top',style:{position:'sticky',top:'0',zIndex:'200',background:'#d0e4f4'}},navbar,infobar,viewBar,tabBar);
+  // Yıl sonu hatırlatması (yalnız yönetici): 25 Aralık'tan itibaren ve kapatılmayan yıl için Ocak'ta.
+  const _cy = yearCloseTarget();
+  const closeBar = (cu&&cu.isAdmin && !isPastView() && yearClosesKnown() && !yearCloseOf(_cy) && today()>=_cy+'-12-25') ? h('div',{id:'apro-close-reminder',style:{background:'#fee2e2',borderBottom:'1px solid #fecaca',padding:'5px 16px',display:'flex',alignItems:'center',justifyContent:'center',gap:'10px',flexWrap:'wrap',fontSize:'12px',fontWeight:'700',color:'#991b1b'}},
+    h('span',{}, yearCloseOpen(_cy) ? (_cy+' yılı henüz kapatılmadı.') : (_cy+' yıl kapanışı 31.12 tarihinde yapılacak. Kazanılan işleri işaretlemeyi unutmayın.')),
+    yearCloseOpen(_cy) ? btn('🔒 Yılı kapat',()=>openYearCloseModal(_cy),'#991b1b','#fff','3px 10px',{fontSize:'11px'}) : h('span')) : h('span');
+  const stickyTop=h('div',{id:'apro-top',style:{position:'sticky',top:'0',zIndex:'200',background:'#d0e4f4'}},navbar,infobar,viewBar,closeBar,tabBar);
   root.appendChild(h('div',{style:{minHeight:'100vh',background:'#d0e4f4'}},stickyTop,main));
   // Tablo başlıkları sticky top'unu üst bar yüksekliğine göre ayarla
   requestAnimationFrame(()=>{
@@ -17016,6 +17295,7 @@ function _renderInner() {
     else if(type==='targets') m=buildTargetsModal();
     else if(type==='carryover') m=buildCarryoverModal(state.modal.fromYear, state.modal.toYear);
     else if(type==='fiscalyear') m=buildFiscalYearModal();
+    else if(type==='yearclose') m=buildYearCloseModal(state.modal.year, state.modal.report);
     else if(type==='task') m=buildTaskModal(state.modal.taskId);
     else if(type==='proplist') m=buildPropListModal(state.modal.title, state.modal.items);
     else if(type==='reports') { buildReportsModal().then(function(el){if(el&&root)root.appendChild(el);}); }
@@ -17402,6 +17682,7 @@ function _custName(id) {
 }
 
 function checkAllNotifications() {
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   const now   = _nowMin();
   // DİKKAT: bu değişken ASLA `today` olarak adlandırılmamalı — global today() fonksiyonunu
   // gölgeler ve aşağıdaki dedupe anahtarlarındaki today() çağrıları TypeError fırlatır.
@@ -17904,6 +18185,7 @@ window.addEventListener('orientationchange', function(){
 });
 
 function startNotificationTimer() {
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(window._notifInterval) clearInterval(window._notifInterval);
   if('Notification' in window && Notification.permission==='default') {
     Notification.requestPermission();

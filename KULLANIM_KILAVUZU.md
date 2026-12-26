@@ -730,3 +730,11 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 - Üst çubuktaki **📅 yıl** kutusundan geçmiş yılı seçin. Seçim yalnız sizin ekranınızı etkiler; sayfa yenilenince veya çıkışta bu yıla döner.
 - Geçmiş yıl **salt inceleme** görünümüdür: yeni fırsat, teklif talebi, servis, bakım teklifi, ziyaret, randevu ve görev açılamaz. Mevcut kayıtlarda yetkiniz neyse aynıdır; düzeltme kaydın yılını değiştirmez.
 - Yeni kayıtlar her zaman **şirket kayıt yılına** yazılır (Araçlar → Mali Yıl, yalnız yönetici).
+
+### Yıl kapanışı (yalnız yönetici)
+1. 31 Aralık'ta: kazanılan işleri "Kazanıldı" işaretleyin, biten görevleri kapatın, herkesin yönetici puanını girin.
+2. **Araçlar → Mali Yıl → "Yılını Kapat"** (veya üstteki kırmızı hatırlatma). Eksikler listelenir; eksik varken kapanmaz.
+3. Onaylayınca 4. çeyrek primleri deftere yazılır ve yılın **değiştirilemez kopyası** alınır.
+- Kapatılmış yıl 📅 kutusundan seçilince salt okunur açılır; sonraki yılda yapılan hiçbir değişiklik onu etkilemez.
+- Kapanıştan sonra o yıla ait hata bulunursa yeniden kapatılabilir: güncel veri yeni kopya olur, eskisi silinmez.
+- Geçen yıl sonradan düzeltilecekse: Araçlar → Mali Yıl → "↻ … yılını yeniden kapat". Kapatılmış yılın puan/prim kaydı değiştirilirken ayrıca onay sorulur.

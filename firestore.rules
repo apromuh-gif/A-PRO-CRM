@@ -289,6 +289,21 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // --- Yıl kapanışı: kapanan yılın DEĞİŞTİRİLEMEZ kopyası (26.12.2026) ---
+    // Okuma: oturum açmış herkes (kopyalanan koleksiyonların tümü zaten herkese okunur; değerlendirme ve prim defteri kopyalanmaz).
+    // Yazma: yalnız yönetici ve yalnız YENİ kayıt. Güncelleme/silme kimseye açık değildir; düzeltme = yeni kapanış.
+    match /yearCloses/{closeId} {
+      allow read: if signedIn();
+      allow create: if isAdmin();
+      allow update, delete: if false;
+      match /items/{itemId} {
+        allow read: if signedIn();
+        allow create: if isAdmin()
+          && !exists(/databases/$(database)/documents/yearCloses/$(closeId));   // tamamlanmış kopyaya kayıt eklenemez
+        allow update, delete: if false;
+      }
+    }
+
     // Tanımsız yol → reddet
     match /{document=**} {
       allow read, write: if false;
