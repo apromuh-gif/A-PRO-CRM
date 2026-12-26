@@ -1,0 +1,58 @@
+// Prim her yıl sıfırlanır: satış kazanıldığı yıla, görev vadesinin yılına, teklif süresi gönderildiği yıla,
+// saha raporu yalnız o yılın günlerine yazılır. Gerçek fonksiyonlar index.html'den alınır.
+const fs=require('fs'), vm=require('vm');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m')); if(!m) throw new Error('yok: '+n);
+  const rest=html.slice(m.index); const one=rest.slice(0,rest.indexOf('\n'));
+  return /\}\s*(\/\/.*)?$/.test(one) ? one : rest.slice(0,rest.indexOf('\n}')+2); };
+const line=n=>html.match(new RegExp('^const '+n+' *=.*$','m'))[0];
+const RD=Date; let NOW=new RD(2027,2,31,12).getTime();
+class FD extends RD{ constructor(...a){ if(!a.length) super(NOW); else super(...a); } static now(){ return NOW; } }
+const ctx={state:{}, Date:FD}; vm.createContext(ctx);
+vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
+  'function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
+  'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',
+  'function taskIsClosed(t){return t.status==="onaylandi"||t.status==="tamamlandi";}',
+  ...['_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
+      'taskPerfYear','taskVisibleInFY','_perfTasks','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','oppsForFY'].map(fn)].join('\n'), ctx);
+let pass=0, fail=0;
+const eq=(ad,b,v)=>{ if(JSON.stringify(b)===JSON.stringify(v)) pass++; else { fail++; console.log('✗',ad,'beklenen',JSON.stringify(b),'bulunan',JSON.stringify(v)); } };
+const N='ZT', S=ctx.state;
+// 1) Kazanım yılı
+const won={id:'o',stage:'KAZANILDI',fiscalYear:2026,createdAt:'2026-11-01',wonAt:'2027-02-01'};
+eq('2026 açılan 2027 kazanım → 2027', [2027,true,false], [ctx._pOppFY(won), ctx._pWonYtd(won,'2027-03'), ctx._pWonYtd(won,'2026-12')]);
+eq('kazanım ayı korunur (Ocak dönemine girmez)', false, ctx._pWonYtd(won,'2027-01'));
+eq('2026 kazanımı 2027ye sızmaz', [false,true], (o=>[ctx._pWonYtd(o,'2027-03'),ctx._pWonYtd(o,'2026-12')])({stage:'KAZANILDI',fiscalYear:2026,wonAt:'2026-06-01'}));
+eq('elle taşınmış kazanım da kazanıldığı yılda', 2026, ctx._pOppFY({stage:'KAZANILDI',fiscalYear:2027,wonAt:'2026-12-01'}));
+eq('servis: kazanıldığı yıl', 2027, ctx.recFY({status:'Kazanıldı',fiscalYear:2026,wonAt:'2027-02-01'}));
+eq('tarihsiz eski servis damgasında kalır', 2026, ctx.recFY({status:'Kazanıldı',fiscalYear:2026}));
+// 2) Görev
+const T=(id,due,done,fy,x)=>Object.assign({id,assignedTo:N,title:'x',fiscalYear:fy,createdAt:fy+'-12-01',dueDate:due,completedAt:done,status:done?'tamamlandi':'yapilacak'},x||{});
+S.tasks=[T('a','2027-02-01','2027-02-01',2026)];
+eq('2026 açılan 2027 vadeli görev 2027de', [1,0], [ctx.personelTaskStats(N,'2027-03',true).done, ctx.personelTaskStats(N,'2026-12',true).done]);
+eq('zamanında teslim de 2027de', 1, ctx.personelTaskPunctual(N,'2027-03',true));
+eq('tip görev ölçümü de 2027de', 1, ctx._pTaskOnTimeBy(N,'2027-03',()=>true));
+eq('kapanmış olsa da 2027 listesinde', true, ctx.taskVisibleInFY(S.tasks[0],2027));
+S.tasks=[T('b','2026-12-20','2027-01-10',2026)];
+eq('vadesi 2026, 2027de biten: 2026da geç, 2027de yok', [0,null], [ctx._pTaskOnTimeBy(N,'2026-12',()=>true), ctx._pTaskOnTimeBy(N,'2027-03',()=>true)]);
+S.tasks=[T('c','2026-06-01',null,2026)];
+eq('2026 açık gecikmiş görev 2027 primine girmez', null, ctx.personelTaskStats(N,'2027-03',true).ratio);
+S.tasks=[T('d','',null,2026)];
+eq('vadesiz açık görev açıldığı yılda', 2026, ctx.taskPerfYear(S.tasks[0]));
+// 3) Teklif süresi
+const P=(x)=>Object.assign({preparedBy:N,fiscalYear:2026,createdAt:'2026-12-20',status:'Gönderildi'},x);
+S.proposals=[P({sentDate:'2027-01-05',validUntil:'2027-01-10'})];
+eq('2027de gönderilen 2027de, zamanında', 1, ctx._pPropOnTime(N,'2027-03'));
+S.proposals=[P({status:'Hazırlanıyor',validUntil:'2027-02-01'})];
+eq('gönderilmemiş, vadesi 2027: 2027de geç', 0, ctx._pPropOnTime(N,'2027-03'));
+S.proposals=[P({status:'Hazırlanıyor',validUntil:'2026-12-25'})];
+eq('gönderilmemiş, vadesi 2026: 2027ye girmez', null, ctx._pPropOnTime(N,'2027-03'));
+// 4) Saha günleri
+const pr={execStage:'montaj',execStartedAt:'2026-10-01',execStageHistory:[{stage:'saha',at:'2026-10-01'}]};
+eq('yalnız 2027 iş günleri (Ocak–Mart = 64)', 64, ctx.projSiteWorkdays(pr,'2027-01-01','2027-03-31'));
+eq('sınır verilmezse eskisi gibi birikimli', true, ctx.projSiteWorkdays(pr)>64);
+// 5) Açık fırsatlar
+S.opportunities=[{id:'acik',stage:'SICAK-1',fiscalYear:2026},{id:'ert',stage:'ERTELENDİ',fiscalYear:2026},{id:'eskiKaz',stage:'KAZANILDI',fiscalYear:2026,wonAt:'2026-05-01'},
+  {id:'eskiKayip',stage:'KAÇTI',fiscalYear:2026,closedAt:'2026-05-01'},{id:'yeniKayip',stage:'KAÇTI',fiscalYear:2026,closedAt:'2027-02-01'},{id:'yeniKaz',stage:'KAZANILDI',fiscalYear:2026,wonAt:'2027-02-01'}];
+eq('2027 fırsat listesi', ['acik','ert','yeniKayip','yeniKaz'], ctx.oppsForFY(2027).map(o=>o.id));
+console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);

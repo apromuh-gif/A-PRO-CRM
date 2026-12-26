@@ -6,7 +6,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskStats'
 (async()=>{
   let answers=[]; const toasts=[];
   const ctx={ today:()=>'2026-12-18', stamp:()=>({}), prompt:()=>answers.shift(), showToast:m=>toasts.push(m), playBeep:()=>{},
-    _pYtdInPeriod:()=>true, _pInPeriod:()=>true, _periodYear:()=>2026, recFY:()=>2026,
+    _pYtdInPeriod:()=>true, _pInPeriod:()=>true, _periodYear:()=>2026, recFY:()=>2026, taskPerfYear:()=>2026,
     state:{ currentUser:{displayName:'Yönetici',isAdmin:true}, tasks:[
       {id:'a',title:'İptal olacak',assignedTo:'x',dueDate:'2026-12-01',status:'devam',needsApproval:true,assignmentHistory:[{from:'x',reason:'performans',at:'2026-12-02'}]},
       {id:'b',title:'Gecikmiş açık',assignedTo:'x',dueDate:'2026-12-02',status:'devam'},

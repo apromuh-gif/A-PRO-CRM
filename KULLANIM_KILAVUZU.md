@@ -709,3 +709,18 @@ Proje penceresi → **🔁 Yeni plana geçir**. İş başı ve montaj tarihini, 
 
 ### İş programı yönetici onayı
 Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, proje penceresi → İş Programı sekmesinde **✓ Onayla** ya da gerekçe yazarak **↩ Düzeltmeye gönder** seçer. Onaylanan programın çıktısında Onay kutusu (ad, ünvan, tarih) dolu gelir; onaysız ya da onaydan sonra değiştirilen programın çıktısında **ONAYSIZ** yazar. Yeni plandaki projelerde onaylı program olmadan "Saha planı" görevi kapatılamaz.
+
+## Yıl Geçişi ve Prim Yılı (26 Aralık 2026)
+
+**Prim her yıl sıfırlanır.**
+
+| Kayıt | Sayıldığı yıl |
+|---|---|
+| Kazanılan fırsat ve servis | Kazanıldığı yıl (açıldığı yıl değil) |
+| Görev | Vadesinin yılı; vadesi yoksa bittiği, o da yoksa açıldığı yıl |
+| Teklif süresi | Gönderildiği yıl; gönderilmemişse teslim vadesinin yılı |
+| Saha raporu oranı | Yalnız o yılın iş günleri ve raporları |
+
+- Açık fırsat, teklif, arıza, proje ve yeni yıla tarihli ziyaret/randevu yeni yılın listesinde kendiliğinden görünür. Fırsatı elle yıla taşımak gerekmez.
+- Yönetici, Personel ekranında dönem alanından geçmiş yılın ayını seçebilir (ör. Ocak 2027'de Aralık 2026). Mali yıl değişmez.
+- 1 Ocak'ta herkes sayfayı yenilemelidir.

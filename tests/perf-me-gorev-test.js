@@ -3,7 +3,7 @@ const fs=require('fs'), vm=require('vm'), assert=require('assert');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
 const T=(id,x)=>Object.assign({id, assignedTo:'Servet', fiscalYear:2026, status:'yapilacak', title:id, dueDate:'2026-12-23'}, x||{});
-const ctx={ SAHA_RAPOR_KEY:'saha_rapor_', normTask:t=>t, recFY:t=>t.fiscalYear,
+const ctx={ SAHA_RAPOR_KEY:'saha_rapor_', normTask:t=>t, recFY:t=>t.fiscalYear, taskPerfYear:t=>t.fiscalYear,
   state:{ tasks:[
     T('rapor',{dedupeKey:'saha_rapor_p_2026-12-22', perfDisi:true, title:'📋 Saha raporu gir — Rivulis', priority:'yuksek'}),
     T('kepce',{ipRowId:'r1', title:'🔧 KEPÇE KAZMA'}),
