@@ -16356,13 +16356,15 @@ async function hkUnlink(oppId, id){
   if(bos) await hkFaturaGorev(_hkCur(oppId)||o, bos);
 }
 // Teklif Programı'nda bu projenin hakediş ekranı (proje kurulmamışsa kurulum).
-async function openHakedisWithSSO(oppId){
+// `periodId` verilirse o hakediş dönemi doğrudan açılır; dönem artık yoksa hakediş dosyası açılır.
+async function openHakedisWithSSO(oppId, periodId){
   const o=_hkCur(oppId), qid=hkTpQid(o);
   if(!qid){ showToast('⚠️ Bu projede açılabilecek bağlı teklif yok.','#d97706'); return; }
   const _win=openLoadingTab();
   const e=await hkTpLoad(o);
   let path='/hakedis?quotationId='+encodeURIComponent(qid);
   if(e && e.url && !e.error){ try{ const u=new URL(e.url, TEKLIF_APP_URL); path=u.pathname+u.search; }catch(_){} }
+  if(periodId && /^\/hakedis\/[^\/?]+$/.test(path) && (e&&e.periods||[]).some(p=>p.id===periodId)) path+='/'+encodeURIComponent(periodId);
   const token=await getCrmSessionToken();
   if(!token){ try{ _win&&_win.close(); }catch(_){} showToast('⚠️ Oturum alınamadı, tekrar deneyin.'+(window._crmAuthErr?' ['+window._crmAuthErr+']':'')+' · '+CRM_BUILD); return; }
   _openTeklifUrl(_win, TEKLIF_APP_URL+'/crm-login?token='+encodeURIComponent(token)+'&redirect='+encodeURIComponent(path));
@@ -17311,7 +17313,10 @@ function buildHakedisTpBar(o){
   const e=hkTpState(o);
   const durum = !e || (!e.at) ? 'Teklif Programı\'ndan okunuyor…' : (e.error ? '⚠️ '+e.error : (e.periods.length ? e.periods.length+' hakediş dönemi' : 'Teklif Programı\'nda henüz hakediş yok.'));
   return h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginTop:'14px',background:'#f5f3ff',border:'1px solid #ddd6fe',borderRadius:'10px',padding:'10px 12px'}},
-    btn('📑 Hakedişi aç',()=>openHakedisWithSSO(o.id),'#7c3aed','#fff','8px 15px',{fontSize:'13px',fontWeight:'800'}),
+    // Dönem varsa her biri için ayrı düğme: seçilen hakediş doğrudan açılır.
+    ...hkTpPeriods(o).slice().sort((a,b)=>a.no-b.no).map(p=>btn('📑 HK'+p.no+' aç',()=>openHakedisWithSSO(o.id, p.id),'#7c3aed','#fff','8px 13px',{fontSize:'13px',fontWeight:'800'})),
+    hkTpPeriods(o).length ? btn('Hakediş dosyası',()=>openHakedisWithSSO(o.id),'#fff','#6d28d9','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #c4b5fd'})
+      : btn('📑 Hakedişi aç',()=>openHakedisWithSSO(o.id),'#7c3aed','#fff','8px 15px',{fontSize:'13px',fontWeight:'800'}),
     h('span',{style:{fontSize:'12px',color:e&&e.error?'#b91c1c':'#5b21b6',flex:'1',minWidth:'160px'}}, durum),
     h('a',{href:'#',style:{fontSize:'12px',color:'#6d28d9'},onclick:ev=>{ev.preventDefault();hkTpLoad(o,true).then(()=>hkTpOto(o.id));}},'↻ Yenile'),
     hkTpManaged(o) ? h('div',{style:{fontSize:'11px',color:T4,width:'100%'}},'Tutar, gönderim ve onay Teklif Programı\'ndan kendiliğinden gelir; burada yalnız fatura ve tahsilat işaretlenir.') : h('span'));
@@ -17356,6 +17361,7 @@ function buildHakedisBlock(o, isAdmin, closed){
     const dates=[r.sentAt&&('Gönderildi: '+_toTR(r.sentAt)), r.approvedAt&&('Onay: '+_toTR(r.approvedAt)), r.invoicedAt&&('Fatura: '+_toTR(r.invoicedAt)), r.paidAt&&('Tahsil: '+_toTR(r.paidAt))].filter(Boolean).join(' · ');
     const tpSatir = r.tpId ? h('div',{style:{fontSize:'11px',color:r.kayip?'#b91c1c':'#6d28d9',marginTop:'4px',display:'flex',gap:'10px',flexWrap:'wrap'}},
       h('span',{}, r.kayip ? '⚠️ Bağlı hakediş (HK-'+r.tpNo+') Teklif Programı\'nda bulunamadı.' : '🔗 Teklif Programı HK-'+r.tpNo+(r.tpStatus?' · '+(HAKEDIS_TP_ST[r.tpStatus]||r.tpStatus):'')+' · ödenecek '+hkMoney(r.netPayable, cur||'TRY')),
+      r.kayip ? h('span') : h('a',{href:'#',style:{color:'#6d28d9',fontWeight:'800'},onclick:e=>{e.preventDefault();openHakedisWithSSO(o.id, r.tpId);}},'HK'+r.tpNo+' aç ›'),
       r.farkli ? h('span',{style:{color:'#b45309',fontWeight:'700'}},'⚠️ Teklif Programı\'nda tutar artık '+hkMoney(r.farkli.amount, r.farkli.currency)) : h('span'),
       (!closed && r.kayip) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkUnlink(o.id,r.id);}},'bağlantıyı kaldır') : h('span')) : h('span');
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'9px 11px',marginBottom:'6px'}},

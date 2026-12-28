@@ -204,6 +204,11 @@ function mk({ recs=[], periods=[], ok=true, status=200, sandbox=false, q='q1', d
   assert.strictEqual(c.log.urls.at(-1),'https://tp/crm-login?token=tok%2F1&redirect=%2Fhakedis%2Fp9');
   c=mk({ ok:false, status:500 }); await c.openHakedisWithSSO('o1');
   assert.strictEqual(c.log.urls.at(-1),'https://tp/crm-login?token=tok%2F1&redirect=%2Fhakedis%3FquotationId%3Dq1');
+  // Seçilen dönem doğrudan açılır; listede olmayan dönem için dosya açılır
+  c=mk({ periods:[P('p1',1,'2026-10-31')] }); await c.openHakedisWithSSO('o1','p1');
+  assert.strictEqual(c.log.urls.at(-1),'https://tp/crm-login?token=tok%2F1&redirect=%2Fhakedis%2Fp9%2Fp1');
+  await c.openHakedisWithSSO('o1','yok');
+  assert.strictEqual(c.log.urls.at(-1),'https://tp/crm-login?token=tok%2F1&redirect=%2Fhakedis%2Fp9');
   c=mk({ ok:false, status:404 }); await c.load(); assert(/bulunamadı/.test(c.hkTpState(c.o()).error));
 
   console.log('✅ hakedis-tp-test geçti');
