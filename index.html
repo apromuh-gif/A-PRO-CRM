@@ -2256,6 +2256,21 @@ function _paidBeforeQuarter(year, who, q){
   return s;
 }
 
+// 28 Aralık 2026 (kullanıcı kararı): 2027 öncesi deneme yılıdır — formülle prim deftere yazılmaz (yönetim takdiren öder).
+const PRIM_ODEME_ILK_YIL = 2027;
+const primDenemeYili = y => Number(y) < PRIM_ODEME_ILK_YIL;
+// Çeyrek primi kaydedilemiyorsa nedenini döndürür ('' = kaydedilebilir). Çeyrekler yalnız sırayla yazılır:
+// "ödenecek" tutar önceki çeyreklerden düşülerek hesaplandığı için sırasız kayıt aynı parayı iki kez yazar.
+function primSiraEngeli(year, who, q){
+  if(primDenemeYili(year)) return year+' deneme yılıdır: formülle prim kaydedilmez.';
+  const quarters=_ledgerRec(year,who).quarters||{};
+  const eksik=[1,2,3].filter(k=>k<q && !quarters[k]);
+  if(eksik.length) return 'Önce '+eksik.map(k=>k+'.').join(', ')+' çeyrek kaydedilmeli (ödeme yoksa 0 € olarak).';
+  const sonraki=[2,3,4].filter(k=>k>q && quarters[k]);
+  if(sonraki.length) return sonraki.map(k=>k+'.').join(', ')+' çeyrek kaydedilmiş; '+q+'. çeyrek artık yazılamaz (tutarlar ona göre hesaplandı).';
+  return '';
+}
+
 // Personel modülü (Faz 1) — strateji & eval config yükle/kaydet (settings altında, additive)
 async function loadStrategy() {
   try {
@@ -11507,7 +11522,7 @@ function testModeBar(){
 }
 
 async function personelSaveDoc(coll, rec){
-  if(coll==='evaluations' && !_closedYearOk(_periodYear(rec.period))) return;
+  if(coll==='evaluations' && !_closedYearOk(_periodYear(rec.period))) return false;   // kapatılmış yılda "Vazgeç": çağıran başka yoldan YAZMAMALI
   // TEST MODU: DB'ye yazma, yalnızca bellekte güncelle (F5'te silinir).
   if(!state.testMode){
     if(coll==='tasks') rec = await _saveTaskSafe(rec);   // başkasının eş zamanlı yorum/devir kaydını ezmez
@@ -11517,6 +11532,7 @@ async function personelSaveDoc(coll, rec){
   const i = arr.findIndex(x=>x.id===rec.id);
   if(i>=0) arr[i]=rec; else arr.push(rec);
   setState({ [coll]: arr });
+  return true;
 }
 async function personelDeleteDoc(coll, id){
   await deleteDoc(coll, id);
@@ -14143,22 +14159,25 @@ async function yearCloseReport(year){
   await loadPerfKpi(year);
   if(state.profitStatus!=='ok') problems.push('Teklif Programı kâr verisi alınamadı.');
   if((state.perfKpiStatus||{})[year]!=='ok') problems.push('Teklif Programı ölçüm verisi alınamadı.');
-  usersWithTargets().forEach(u=>{
+  const deneme=primDenemeYili(year);
+  personelPeople().forEach(u=>{   // prim ekranıyla aynı liste: "hedefsiz" işaretli ama bölümü olan personel atlanmaz
     const sc=personelScore(u, period), pr=personelPrim(u, period);
     if(!sc || !pr) return;
     const needsMgr=(sc.rows||[]).some(r=>r.kod==='yonetici' && !r.na);
     const q4=['10','11','12'].some(m=>Number((personelEvalFor(u, year+'-'+m)||{}).managerScore)>0);   // yılın başındaki puan yetmez
     if(needsMgr && !q4) problems.push(u.displayName+': 4. çeyrek yönetici puanı girilmemiş.');
     const saved=((_ledgerRec(year,u)||{}).quarters||{})[4];
-    if(!(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
-    rows.push({ u, pr, has:!!(saved&&saved.date), amount: (saved&&saved.date) ? Number(saved.amount)||0 : (pr.pass?pr.thisQuarterPayable:0) });
+    if(!deneme && !(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
+    const q=(_ledgerRec(year,u).quarters)||{}, eksik=[1,2,3].filter(k=>!q[k]);
+    if(!deneme && Number(pr.base)>0 && !(saved&&saved.date) && eksik.length) problems.push(u.displayName+': '+eksik.map(k=>k+'.').join(', ')+' çeyrek primi kaydedilmemiş (ödeme yoksa 0 € olarak kaydedin).');
+    rows.push({ u, pr, has:!!(saved&&saved.date), amount: (saved&&saved.date) ? Number(saved.amount)||0 : (!deneme&&pr.pass?pr.thisQuarterPayable:0) });
   });
   const late=(state.opportunities||[]).filter(o=>_CARRY_OPEN_STAGES.indexOf(o.stage)>=0 && o.stage!=='ERTELENDİ' && o.dueDate && String(o.dueDate).slice(0,10)<today()).length;
   const changedAfter=today()>year+'-12-31' ? YC_COPY.reduce((n,c)=>n+(state[c]||[]).filter(r=>String(_toISO(r.updatedAt)||'').slice(0,10)>year+'-12-31').length, 0) : 0;
   return { year, problems, rows, noBase, late, changedAfter, checked:true };
 }
 async function saveYearEndPrim(rep){
-  const year=rep.year, todo=rep.rows.filter(r=>!r.has && Number(r.pr.base)>0);
+  const year=rep.year, todo=primDenemeYili(year) ? [] : rep.rows.filter(r=>!r.has && Number(r.pr.base)>0);
   if(!todo.length) return true;
   const ledger=JSON.parse(JSON.stringify(state.primLedger||{})); if(!ledger[year]) ledger[year]={};
   todo.forEach(r=>{
@@ -14210,13 +14229,15 @@ function buildYearCloseModal(year, rep){
     if(rep.changedAfter) body.appendChild(box('#fffbeb','#fcd34d','#92400e','⚠ Geç kapanış: '+rep.changedAfter+' kayıt '+year+' bittikten sonra değiştirilmiş. Kopyaya bugünkü hâlleri girer.'));
     if(rep.noBase && rep.noBase.length) body.appendChild(box('#fffbeb','#fcd34d','#92400e','⚠ Tam Prim tanımlı değil, prim KAYDEDİLMEYECEK: '+rep.noBase.join(', ')));
     if(yearCloseOf(year)) body.appendChild(box('#fef2f2','#fecaca','#991b1b','⚠ '+year+' daha önce kapatılmıştı. Yeniden kapatmak BUGÜNKÜ veriyi yeni kopya olarak yazar; sonradan yapılan değişiklikler de '+year+' görünümüne girer.'));
-    body.appendChild(h('div',{style:{fontWeight:'800',fontSize:'13px',margin:'6px 0'}}, year+' 4. çeyrek primi'));
+    const deneme=primDenemeYili(year);
+    if(deneme) body.appendChild(box('#eef2ff','#c7d2fe','#3730a3',year+' deneme yılıdır: kapanış prim defterine HİÇBİR TUTAR yazmaz. Puanlar kayıt olarak kalır.'));
+    body.appendChild(h('div',{style:{fontWeight:'800',fontSize:'13px',margin:'6px 0'}}, year+(deneme?' yıl sonu puanları':' 4. çeyrek primi')));
     rep.rows.forEach(r=>body.appendChild(h('div',{style:{display:'flex',justifyContent:'space-between',gap:'10px',padding:'6px 4px',borderBottom:'1px solid #eef2f7',fontSize:'12px'}},
-      h('span',{},r.u.displayName+' · puan %'+Math.round((r.pr.skor||0)*100)+(r.has?' · daha önce kaydedilmiş':(Number(r.pr.base)>0?(r.pr.pass?'':' · prim kapısı kapalı'):' · Tam Prim tanımsız'))), h('b',{},eur(r.amount)))));
+      h('span',{},r.u.displayName+' · puan %'+Math.round((r.pr.skor||0)*100)+(r.has?' · daha önce kaydedilmiş':deneme?'':(Number(r.pr.base)>0?(r.pr.pass?'':' · prim kapısı kapalı'):' · Tam Prim tanımsız'))), h('b',{},deneme&&!r.has?'—':eur(r.amount)))));
     const ok=!rep.problems.length && yearCloseOpen(year);
-    const b=btn('🔒 Primleri kaydet ve '+year+' yılını kapat', async()=>{
+    const b=btn(deneme?('🔒 '+year+' yılını kapat (prim yazılmaz)'):('🔒 Primleri kaydet ve '+year+' yılını kapat'), async()=>{
       if(!ok){ showToast('⚠ Eksikler giderilmeli.','#d97706'); return; }
-      if(!confirm(year+' yılı kapatılacak.\n\nQ4 primleri deftere yazılacak ve yılın değiştirilemez kopyası alınacak. Devam edilsin mi?')) return;
+      if(!confirm(year+' yılı kapatılacak.\n\n'+(deneme?'Prim yazılmayacak; yalnız':'Q4 primleri deftere yazılacak ve')+' yılın değiştirilemez kopyası alınacak. Devam edilsin mi?')) return;
       b.disabled=true; b.textContent='⏳ Kapatılıyor… (sayfayı kapatmayın)';
       if(await closeYear(rep)) setState({modal:null}); else openYearCloseModal(year);
     },'#1e3a6e','#fff','10px 16px',{flex:'1',opacity:ok?'1':'0.5'});
@@ -16418,11 +16439,11 @@ function renderPersonelPerformans(period, isAdmin){
       const rec = ev ? { ...ev } : { id: genId(), personName:u.displayName, personEmail:u.email||'', department:u.department, period, fiscalYear:_periodYear(period), criteria:{}, managerScore:0, createdAt:today() };
       rec.managerScore = Number(v)||0;
       rec.updatedAt = today(); rec.personName = u.displayName; if(u.email) rec.personEmail = u.email;   // e-posta anahtarı (eski kayıt düzenlenince doldurulur)
-      await personelSaveDoc('evaluations', rec);
+      if(!(await personelSaveDoc('evaluations', rec))){ render(); return; }
       // O8: totalScore YENİ puanla hesaplanmalı — personelScore state'i okur, bu yüzden
       // kayıttan SONRA çağrılır. Eskiden önce çağrılıyor, alan bir düzenleme geride kalıyordu.
       const sc2 = personelScore(u, period);
-      if(sc2 && sc2.skor !== rec.totalScore){ rec.totalScore = sc2.skor; await personelSaveDoc('evaluations', rec); }
+      if(sc2 && sc2.skor !== rec.totalScore){ rec.totalScore = sc2.skor; if(!state.testMode) await saveDoc('evaluations', rec.id, rec); }   // onay yukarıda alındı, ikinci kez sorulmaz
       showToast('✅ Yönetici puanı kaydedildi.');
     }, {maxWidth:'200px'});
 
@@ -16442,7 +16463,7 @@ function renderPersonelPerformans(period, isAdmin){
       rec.updatedAt = today(); rec.personName = u.displayName; if(u.email) rec.personEmail = u.email;   // e-posta anahtarı (eski kayıt düzenlenince doldurulur)
       const sc3 = personelScore(u, period);
       rec.totalScore = sc3 ? sc3.skor : 0;
-      await personelSaveDoc('evaluations', rec);
+      if(!(await personelSaveDoc('evaluations', rec))){ render(); return; }
       showToast('✅ Değerlendirme notu kaydedildi.');
     });
     const notesEl = h('div',{style:{marginTop:'10px'}},
@@ -16464,7 +16485,7 @@ function renderPersonelPerformans(period, isAdmin){
         if(raw==='') delete rec.criteria[r.kod];
         else rec.criteria[r.kod] = Math.max(0,Math.min(150,Number(raw)||0))/100;
         rec.updatedAt = today(); rec.personName = u.displayName; if(u.email) rec.personEmail = u.email;   // e-posta anahtarı (eski kayıt düzenlenince doldurulur)
-        await personelSaveDoc('evaluations', rec);
+        if(!(await personelSaveDoc('evaluations', rec))){ render(); return; }
         const sc2 = personelScore(u, period);
         if(sc2){ rec.totalScore = sc2.skor; if(!state.testMode) await saveDoc('evaluations', rec.id, rec); }
         showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Kriter puanı kaydedildi.');
@@ -16789,7 +16810,8 @@ function renderPersonelPrim(period){
     // Eskiden seçili ay (örn. Temmuz) Q3 primi olarak kaydedilebiliyor, Aralık seçilmeden Q4 kaydında aşım primi giremiyordu.
     const _qEndPeriod = pr.year+'-'+String(pr.quarter*3).padStart(2,'0');
     const prQ = (period===_qEndPeriod) ? pr : (personelPrim(u, _qEndPeriod) || pr);
-    const _primSaveOk = Number(pr.base)>0 && _qClosed && !prQ.profitMissing && !prQ.kpiMissing;
+    const _siraNot = primSiraEngeli(pr.year, u, pr.quarter);
+    const _primSaveOk = Number(pr.base)>0 && _qClosed && !_siraNot && !prQ.profitMissing && !prQ.kpiMissing;
     const detail = open ? h('div',{style:{marginTop:'10px',borderTop:'1px solid #e2e8f0',paddingTop:'10px'}},
       h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,marginBottom:'6px'}},'Kriter kırılımı (yıl başından hak edilen €)'),
       ...pr.avail.map(r=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
@@ -16817,6 +16839,7 @@ function renderPersonelPrim(period){
           h('div',{style:{fontSize:'11px',color:T3}},(DEPT_LABEL[u.department]||u.department)+' · '+pr.year+'-Q'+pr.quarter+' · Skor '+Math.round((pr.skor||0)*100)+'% · Eşik skoru '+Math.round((pr.skorGate||0)*100)+'% (eşik '+Math.round((pr.cfg.threshold||0)*100)+'%) · Kapsam '+Math.round((pr.coverage||0)*100)+'%'),
           // #2: eşik kapısı neden geçilmedi?
           !pr.pass ? h('div',{style:{fontSize:'11px',color:'#b45309',fontWeight:'700',marginTop:'3px'}},'⛔ Prim kapısı kapalı — '+pr.failReason) : h('span'),
+          (_qClosed && _siraNot) ? h('div',{style:{fontSize:'11px',color:'#4338ca',fontWeight:'700',marginTop:'3px'}},'ℹ '+_siraNot+(primDenemeYili(pr.year)?' Tutarlar yalnız bilgi içindir.':'')) : h('span'),
           !_qClosed ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'⏳ Q'+pr.quarter+' henüz kapanmadı — kayıt '+_quarterEndTR(pr.year,pr.quarter)+' tarihinden sonra yapılabilir (tutar o güne kadar değişebilir).') : h('span'),
           !(Number(pr.base)>0) ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},pr.baseSource==='kisi' ? '⛔ Kişiye özel Tam Prim 0 € — prim hesaplanamaz; kayıt kapalı.' : '⛔ Bu departman için Tam Prim tutarı tanımlı değil (0 €) — prim hesaplanamaz. ⚙ Ayarlar\'dan girin; kayıt kapalı.') : h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'Tam Prim: '+eur(pr.base)+' /yıl ('+(pr.baseSource==='kisi'?'kişiye özel':'departman')+')'),
           prQ.kpiMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı ölçüm verisi (bütçe / revizyon / stok) '+(((state.perfKpiStatus||{})[prQ.year])==='fail'?'alınamadı':'henüz yüklenmedi')+' — prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
@@ -16839,6 +16862,8 @@ function renderPersonelPrim(period){
           if(prQ.kpiMissing){ showToast('⚠ Teklif Programı ölçüm verisi yok — prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           if(prQ.profitMissing){ showToast('⚠ Teklif Programı kâr verisi yok — karlılık hesaplanamadığı için prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           const year=pr.year, q=pr.quarter;
+          const _sira=primSiraEngeli(year, u, q);
+          if(_sira){ showToast('⚠ '+_sira,'#d97706'); return; }
           // #6 (24 Kas 2026) — ÇEYREK KAPANMADAN KAYIT YOK: çeyrek içindeyken hak ediş henüz
           // kesinleşmemiştir (kalan aylarda oran düşerse fazla avans devri oluşur).
           if(!_quarterClosed(year, q)){

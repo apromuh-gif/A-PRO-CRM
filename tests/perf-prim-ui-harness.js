@@ -83,7 +83,7 @@ function fixture(Y){
   const cfg={}; Object.keys(DEFAULT_EVAL_CONFIG).forEach(k=>cfg[k]=Object.assign({},DEFAULT_EVAL_CONFIG[k],{threshold:0.5,primBase:2000,overCap:1.5,overAccel:1}));
   return {users,tasks,opportunities:opps,proposals:props,services,maintenances:mts,visits,appointments:appts,fieldReports:frs,evaluations:evals,
     targetsByYear:{[Y]:tg},profitByRep:{[N.S1]:{[d('03')]:10000,[d('06')]:5000}},revenueByRep:{[N.S1]:{[d('03')]:50000,[d('06')]:50000}},profitStatus:'ok',
-    perfKpi:{[Y]:kpi},perfKpiStatus:{[Y]:'ok'},primLedger:{[Y]:{[E('S1')]:{quarters:{1:{amount:300},2:{amount:2000}}}}},
+    perfKpi:{[Y]:kpi},perfKpiStatus:{[Y]:'ok'},primLedger:{[Y]:{[E('S1')]:{quarters:{1:{amount:300},2:{amount:2000}}},[E('T1')]:{quarters:{1:{amount:0},2:{amount:0},3:{amount:0}}}}},
     strategy:{targetSectors:['Enerji'],targetSegment:'',minProjectSize:50000},evalConfig:cfg};
 }
 
@@ -170,7 +170,9 @@ function checkBordro(per){
   // Çeyrek kapandıktan sonra (ertesi yıl 5 Ocak): kayıt düğmesi açık, Kasım seçiliyken Q4 kaydı Aralık verisiyle
   runUI(Y,12,31,Y+'-12',()=>{ setNow(Y+1,1,5); },()=>{ const t=cardText(N.T1); hasNot(Y+' kapanmış çeyrek',t,'henüz kapanmadı');
     const b=[...document.querySelectorAll('button')].find(x=>x.textContent.indexOf('Çeyrek Primini Kaydet')>=0 && cardText(N.T1) && x.closest('div[style*="border-radius: 12px"]') && txt(x.closest('div[style*="border-radius: 12px"]')).indexOf(N.T1)>=0);
-    if(b && b.style.opacity==='1') pass++; else { fail++; res.push(Y+' kapanmış çeyrek T1 kaydet düğmesi açık değil'); } });
+    // 28 Aralık 2026: 2026 deneme yılı (kayıt kapalı); 2027'de önceki çeyrekler kayıtlı olunca açılır (fikstürde T1'e Q1–Q3 eklenir)
+    const beklenen=Y<2027?'0.6':'1';
+    if(b && b.style.opacity===beklenen) pass++; else { fail++; res.push(Y+' kapanmış çeyrek T1 kaydet düğmesi beklenen görünümde değil'); } });
   runUI(Y,11,30,Y+'-11',()=>{ setNow(Y+1,1,5); },()=>{ const q=personelPrim(state.users.find(u=>u.displayName===N.S2),Y+'-12'); has(Y+' Kasım seçili S2',cardText(N.S2),'kaydı çeyreğin son ayı ('+Y+'-12) verisiyle yapılır: '+eur(q.thisQuarterPayable)); });
 });
 render();

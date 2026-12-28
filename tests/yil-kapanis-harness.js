@@ -39,11 +39,12 @@ try{
   await loadAllData();
   const onceOzet=ozet(), onceDash=dash();
   // Prim hesabının kendisi perf-prim-ui-harness'ta sınanır; burada kapanışın hesabı deftere AYNEN yazdığı sınanır.
+  const gercekPrim=window.personelPrim;
   window.personelPrim=(u)=>({ base:u.email===SATIS.email?5000:0, pass:true, thisQuarterPayable:900, earnedToDate:1200, skor:0.82, coverage:0.9, profitMissing:false, kpiMissing:false, failReason:'' });
   // 1) Eksik varken kapanmaz
   let rep=await yearCloseReport(2026);
   eq('1 haziran puanı Q4 sayılmaz', true, rep.problems.some(p=>p.startsWith('ZT Satış: 4. çeyrek')));
-  eq('1 Tam Primi olmayan bildirilir', ['ZT Yönetici'], rep.noBase);
+  eq('1 deneme yılında Tam Prim uyarısı çıkmaz', [], rep.noBase);
   eq('1 yönetici puanı eksikken engellenir', [true,false], [rep.problems.some(p=>p.includes('yönetici puanı')), await closeYear(rep)]);
   eq('1 hiçbir kopya yazılmadı', 0, [...M.keys()].filter(k=>k.startsWith('yearCloses')).length);
   M.set('evaluations/e3',{id:'e3',personName:SATIS.displayName,personEmail:SATIS.email,period:'2026-11',managerScore:4,criteria:{}});
@@ -57,7 +58,8 @@ try{
   const man=yearCloseOf(2026);
   eq('2 kopya sayıları', [6,1,'2026-12-31'], [man.counts.opportunities, man.counts.tasks, man.closedAt]);
   const kayit=(M.get('settings/primLedger')[2026]||{})[SATIS.email]||{quarters:{}};
-  eq('2 Q4 tutarı ve toplam ödenen deftere aynen yazıldı (Q1 korunur)', [900,1200,300,1200,'2026-12'], [kayit.quarters[4].amount, kayit.quarters[4].earned, kayit.quarters[1].amount, kayit.paid, kayit.quarters[4].period]);
+  eq('2 2026 deneme yılı: Q4 yazılmaz, Q1 korunur', [undefined,300], [kayit.quarters[4], kayit.quarters[1].amount]);
+  eq('2 2026 deneme yılı: kapanış tutarları 0', true, rep.rows.every(r=>r.amount===0));
   eq('2 Tam Primi olmayana kayıt yok', undefined, (M.get('settings/primLedger')[2026]||{})[ADMIN.email]);
   eq('2 müşteri kopyada', 1, man.counts.customers);
   // 3) 2027'de canlı kayıtlar değişir
@@ -104,6 +106,55 @@ try{
   // 8) Çıkışta arşiv kapanır
   await setViewYear(2026); clearViewYear();
   eq('8 çıkışta kilit açılır', [false,false,2027], [!!state.archive, !!window._archiveLock, activeFiscalYear()]);
+  // ── 28 Aralık düzeltmeleri ──
+  window.confirm=()=>true;
+  // 9) "Hedefsiz" işaretli personel kapanışta atlanmaz
+  M.set('users/'+SATIS.email, Object.assign(clone(SATIS),{id:SATIS.email, hasTarget:false}));
+  M.forEach((v,k)=>{ if(k.indexOf('users/')===0 && v.email===SATIS.email) v.hasTarget=false; });
+  state.users=state.users.map(u=>u.email===SATIS.email?Object.assign({},u,{hasTarget:false}):u);
+  const rh=await yearCloseReport(2026);
+  eq('9 hedefsiz personel kapanış listesinde', true, rh.rows.some(r=>r.u.email===SATIS.email));
+  M.forEach((v,k)=>{ if(k.indexOf('users/')===0 && v.email===SATIS.email) v.hasTarget=true; });
+  state.users=state.users.map(u=>u.email===SATIS.email?Object.assign({},u,{hasTarget:true}):u);
+  // 10) 2027: kaydedilmemiş çeyrekler varken Q4 yazılmaz
+  gun('2027-12-31');
+  M.set('settings/primLedger',{});
+  let r27=await yearCloseReport(2027);
+  eq('10 2027: Tam Primi olmayan bildirilir', ['ZT Yönetici'], r27.noBase);
+  eq('10 eksik çeyrek kapanışı durdurur', true, r27.problems.some(x=>x.indexOf('ZT Satış: 1., 2., 3. çeyrek')===0));
+  M.set('settings/primLedger',{2027:{[SATIS.email]:{quarters:{1:{amount:0},2:{amount:100},3:{amount:0}}}}});
+  r27=await yearCloseReport(2027);
+  eq('10 çeyrekler tamamsa engel kalkar', false, r27.problems.some(x=>x.indexOf('çeyrek primi kaydedilmemiş')>=0));
+  await saveYearEndPrim(r27);
+  eq('10 2027 Q4 yazılır', 900, ((M.get('settings/primLedger')[2027][SATIS.email].quarters||{})[4]||{}).amount);
+  // 11) Çeyrek kayıt sırası
+  const sira=(y,q)=>typeof primSiraEngeli==='function' ? !!primSiraEngeli(y,SATIS,q) : 'fonksiyon yok';
+  state.primLedger={};
+  eq('11 Q1 kayıtsızken Q2 engellenir', true, sira(2027,2));
+  eq('11 Q1 kaydedilebilir', false, sira(2027,1));
+  state.primLedger={2027:{[SATIS.email]:{quarters:{1:{amount:10},2:{amount:20}}}}};
+  eq('11 sıradaki Q3 kaydedilebilir', false, sira(2027,3));
+  eq('11 sonrası kayıtlıyken Q1 yeniden yazılamaz', true, sira(2027,1));
+  eq('11 2026 deneme yılında kayıt yok', true, sira(2026,1));
+  // 12) Kapatılmış yılda "Vazgeç" → ekrandan hiçbir puan yazılmaz
+  window.personelPrim=gercekPrim;
+  const MUH={ email:'zm@t.local', displayName:'ZT Muhasebe', isAdmin:false, department:'muhasebe', active:true };
+  gun('2027-01-15');
+  Object.assign(state,{ users:[ADMIN,MUH], evaluations:[], primLedger:{}, currentUser:ADMIN, testMode:false, yearCloses:[{id:'k',year:2026,complete:true,closedTs:'2026-12-31T10'}] });
+  PMOD.perfOpen[MUH.email]=true;
+  const kutu=document.createElement('div'); document.body.appendChild(kutu);
+  const bekle=()=>new Promise(r=>setTimeout(r,60));
+  const yazilan=()=>[...M.values()].filter(v=>v&&v.personEmail===MUH.email).length;
+  const ac=()=>{ kutu.innerHTML=''; kutu.appendChild(renderPersonelPerformans('2026-12',true)); toasts.length=0; };
+  window.confirm=()=>false; ac();
+  let inp=kutu.querySelector('input[type=number]'); inp.value='80'; inp.dispatchEvent(new Event('change')); await bekle();
+  eq('12 manuel kriter yazılmaz', [0,false], [yazilan(), toasts.some(t=>t.indexOf('kaydedildi.')>=0)]);
+  ac(); const se=kutu.querySelector('select'); se.value='4'; se.dispatchEvent(new Event('change')); await bekle();
+  eq('12 yönetici puanı yazılmaz, "kaydedildi" denmez', [0,false], [yazilan(), toasts.some(t=>t.indexOf('kaydedildi.')>=0)]);
+  window.confirm=()=>true; ac();
+  inp=kutu.querySelector('input[type=number]'); inp.value='80'; inp.dispatchEvent(new Event('change')); await bekle();
+  eq('12 onaylanınca yazılır', 1, yazilan());
+  kutu.remove(); delete PMOD.perfOpen[MUH.email];
 }catch(e){ fail++; res.push('ÇALIŞMA HATASI: '+e.message+' '+String(e.stack||'').split('\n').slice(1,3).join(' | ')); }
 finally{
   window.Date=RD; window._archiveLock=false;

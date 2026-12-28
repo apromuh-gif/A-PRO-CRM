@@ -31,7 +31,7 @@ eq('allow write yok', false, /allow write|allow read, write/.test(blok));
 // Kopyalanan her koleksiyon zaten herkese okunur (kopya yetkiyi genişletmez)
 const kopya=eval(html.match(/^const YC_COPY=(\[.*\]);/m)[1]);
 eq('değerlendirme/rapor/ayar kopyalanmaz', [], kopya.filter(c=>['evaluations','prim','reports','settings','users'].includes(c)));
-eq('kopyalananların okuma kuralı herkese açık', [], kopya.filter(c=>{ const i=rules.indexOf('match /'+c+'/{id}'); return !/allow (read|read, write|read, create|read, create, update): if signedIn\(\)/.test(rules.slice(i,i+400)); }));
+eq('kopyalananların okuma kuralı herkese açık', [], kopya.filter(c=>{ const i=rules.indexOf('match /'+c+'/{id}'); return !/allow (read|read, write|read, create|read, create, update): if (?:signedIn|isMember)\(\)/.test(rules.slice(i,i+400)); }));
 // Yazma engeli merkezi
 eq('yazma engeli set/update/delete/add/commit/transaction', true, ["['set','update','delete']","['add']","['commit']","['runTransaction']"].every(x=>html.includes(x)));
 eq('kopya prim yazımından ÖNCE', true, fn('closeYear').indexOf('writeYearClose')<fn('closeYear').indexOf('saveYearEndPrim'));
