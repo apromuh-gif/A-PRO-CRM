@@ -133,6 +133,14 @@ function mk({ recs=[], periods=[], ok=true, status=200, sandbox=false, q='q1', d
   c=mk({ periods:[] }); await c.load(); assert.strictEqual(c.hkElle(c.o(),R('2026-12')), false);
   c=mk({ q:'' }); assert.strictEqual(c.hkElle(c.o(),R('2026-12')), true);
 
+  // Arka plan: kapanmış projede son onay görülür; bütün kayıtları tahsil edilmiş açık projede yeni ay bağlanır
+  c=mk({ recs:[bagli({status:'gonderildi'})], periods:tp({status:'APPROVED',approvedAt:'2026-12-20'}) });
+  Object.assign(c.state.opportunities[0],{ execClosedAt:'2026-12-01', execStage:'kapanis' }); await c.hkTpSync(true);
+  assert.deepStrictEqual([c.o().hakedisler.map(x=>x.status).join(), c.log.tasks.length],['onaylandi',1]);
+  c=mk({ recs:[R('2026-10',{status:'tahsil',amount:100})], periods:[P('n1',2,'2026-11-30')] });
+  c.state.opportunities[0].execStage='saha'; await c.hkTpSync(true);
+  assert.strictEqual(c.o().hakedisler.map(x=>[x.period,x.tpId||'-',x.status,x.amount].join()).join('|'),'2026-10,-,tahsil,100|2026-11,n1,hazirlaniyor,1000.5');
+
   // Uç hatasında eşitleme hiçbir şeye dokunmaz
   c=mk({ recs:[bagli()], ok:false, status:500 }); await c.load(); await c.hkTpApply('o1'); assert.strictEqual(c.log.writes,0);
 

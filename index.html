@@ -16045,7 +16045,8 @@ async function hkTpSync(force){
   if(state.sandbox || state.testMode || !state.currentUser) return;
   if(!force && Date.now()-_hkTpSyncAt < 5*60*1000) return;
   _hkTpSyncAt=Date.now();
-  const opps=(state.opportunities||[]).filter(o=>hkTpQid(o) && !o.execClosedAt && (hkList(o).length ? hkList(o).some(r=>!_HK_FATURA_SONRASI[r.status]) : !!o.execStage));
+  // Açık icradaki her proje (yeni dönem bağlansın) + kapanmış olup faturalanmamış bağlı kaydı olan (son onay görülsün).
+  const opps=(state.opportunities||[]).filter(o=>hkTpQid(o) && ((!o.execClosedAt && !!o.execStage) || hkList(o).some(r=>r.tpId && !_HK_FATURA_SONRASI[r.status])));
   for(const o of opps){
     try{ await hkTpLoad(o, true); await hkTpOto(o.id); }catch(e){ console.warn('[hkTpSync]', o.id, e); }
   }
