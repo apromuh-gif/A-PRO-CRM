@@ -5,7 +5,7 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
 // 23.12.2026: onay yetkisi (taskCanApprove) taskApprove/taskRevise içinde kullanılır.
 const _onayDeps=(h=>{ const L=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n',i)+1); }; const F=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n}\n',i)+3); }; return L('_normName')+L('_sameName')+L('_taskGiver')+F('taskCanApprove'); })(html);
-const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n')+'\n'+_onayDeps;
+const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_closedForPerf','_selfDroppedCount','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n')+'\n'+_onayDeps;
 
 (async()=>{
   let now='2026-12-09', answers=[];
@@ -16,7 +16,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskPunctu
     _taskFormGate:()=>'', _planTaskGate:()=>'', projUyariOnay:()=>true, _taskParentClosed:()=>false, _taskServiceRelated:()=>false, _triggerTaskChain:r=>log.chain.push(r.id), TASK_STATUS_META:{},
     state:{ currentUser:{displayName:'Veren'}, tasks:[{id:'1', title:'Çizim', assignedTo:'x', assignedBy:'Veren', dueDate:'2026-12-10', status:'devam', needsApproval:true, linkType:'opportunity', linkId:'p', lockStage:'montaj', planKey:'tasarim'}] },
     personelSaveDoc:async(c,d)=>{ ctx.state.tasks=ctx.state.tasks.filter(x=>x.id!==d.id).concat([d]); } };
-  vm.createContext(ctx); vm.runInContext(src, ctx);
+  ctx.PUAN_DUZELTME_YIL=2027; vm.createContext(ctx); vm.runInContext(src, ctx);
   const T=id=>ctx.state.tasks.find(x=>x.id===id), rev=()=>ctx.state.tasks.filter(x=>x.revOf==='1'), oran=()=>ctx.personelTaskPunctual('x','p',true);
 
   await ctx.taskSetStatus(T('1'),'tamamlandi'); assert.strictEqual(T('1').completedAt,'2026-12-09');

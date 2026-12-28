@@ -24,7 +24,9 @@ eq('300lük partiler', [300,300,100], ctx._ycBatches(big).map(p=>p.length));
 eq('büyük kayıtlar boyuta göre bölünür', [2,2,1], ctx._ycBatches(Array.from({length:5},()=>({data:{img:'x'.repeat(1400000)}}))).map(p=>p.length));
 // Kural
 const blok=rules.slice(rules.indexOf('match /yearCloses/{closeId}'), rules.indexOf('// Tanımsız yol'));
-eq('kopya güncellenemez/silinemez (2 yol)', 2, (blok.match(/allow update, delete: if false;/g)||[]).length);
+eq('kopya kayıtları güncellenemez/silinemez', 1, (blok.match(/allow update, delete: if false;/g)||[]).length);
+eq('bildirim silinemez', true, /allow delete: if false;/.test(blok));
+eq('bildirimde yalnız yönetici ve yalnız kullanıcı listesi (özel alan ayıklama)', 1, (blok.match(/allow update: if isAdmin\(\)\s*&& request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasOnly\(\['users'\]\);/g)||[]).length);
 eq('yazma yalnız yönetici', 2, (blok.match(/allow create: if isAdmin\(\)/g)||[]).length);
 eq('tamamlanmış kopyaya ekleme yok', true, /!exists\(.*yearCloses\/\$\(closeId\)\)/.test(blok));
 eq('allow write yok', false, /allow write|allow read, write/.test(blok));

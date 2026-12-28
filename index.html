@@ -231,6 +231,33 @@ const PROP_ST = ["Hazırlanıyor","Gönderildi","Revize","Onaylandı","Reddedild
 const SERV_ST = ["Hazırlanıyor","Gönderildi","Revize","Kazanıldı","Randevu","Kaçtı"];
 // Servis kazanıldı mı? (eski kayıtlarda "Onaylandı" saklıdır → Kazanıldı sayılır)
 function _svcIsWon(s){ return !!s && (s.status==='Kazanıldı' || s.status==='Onaylandı'); }
+// Kazanılmış ciro yönetici dışında değiştirilemez (firestore.rules svcWonLock / maintLock ile aynı). Boş alan doldurulabilir.
+function svcWonLockError(prev, form, isAdmin){
+  if(isAdmin || !_svcIsWon(prev)) return '';
+  if(!_svcIsWon(form)) return 'Kazanılmış servisin durumunu yalnız yönetici değiştirebilir.';
+  if(Number(prev.amount)>0 && Number(form.amount)!==Number(prev.amount)) return 'Kazanılmış servisin tutarını yalnız yönetici değiştirebilir.';
+  if(prev.assignedTo && form.assignedTo!==prev.assignedTo) return 'Kazanılmış servisin satış temsilcisini yalnız yönetici değiştirebilir.';
+  return '';
+}
+function svcKeepWon(prev, data, isAdmin){
+  if(isAdmin || !_svcIsWon(prev)) return data;
+  const r=Object.assign({}, data);
+  ['amount','assignedTo','wonAt','fiscalYear'].forEach(k=>{ if(prev[k]) r[k]=prev[k]; });
+  return r;
+}
+function maintLockError(prev, data, isAdmin){
+  if(isAdmin || !prev) return '';
+  if((data.mtTerms||[]).length>(prev.mtTerms||[]).length) return '';   // yenileme: yeni dönem açılıyor
+  if(Number(prev.amount)>0 && Number(data.amount)!==Number(prev.amount)) return 'Sözleşme tutarını yalnız yönetici değiştirebilir (yeni dönem için yenileme kullanın).';
+  if(prev.assignedTo && data.assignedTo!==prev.assignedTo) return 'Sözleşmenin satış temsilcisini yalnız yönetici değiştirebilir.';
+  return '';
+}
+function maintKeep(prev, data, isAdmin){
+  if(isAdmin || !prev || (data.mtTerms||[]).length>(prev.mtTerms||[]).length) return data;
+  const r=Object.assign({}, data);
+  ['amount','assignedTo','fiscalYear','mtTermYear','mtTermDate'].forEach(k=>{ if(prev[k]) r[k]=prev[k]; });
+  return r;
+}
 const MAINT_ST = ["Hizmet Verildi","Hizmet Henüz Verilmedi"];
 const HOT = ["SICAK-1","SICAK-2","KAZANILDI","KAÇTI"];
 const SC = {"KAZANILDI":"#4f46e5","TEKLİF":"#0284c7","SICAK-1":"#ea580c","SICAK-2":"#dc2626","KAÇTI":"#64748b","NO GO":"#475569","FIRSAT ÖLDÜ":"#374151","ERTELENDİ":"#b45309"};
@@ -420,6 +447,7 @@ const EVAL_CRITERIA_2027 = {
   ],
 };
 const EVAL_NEW_FROM_YEAR = 2026;   // 9 Ara 2026: yeni yapı 2026'ya da uygulandı (prim deneme aşamasında — kullanıcı kararı)
+const PUAN_DUZELTME_YIL = 2027;    // 28 Aralık 2026: devir, onay bekleyen, son hazırlayan, açık iş düzeltmeleri 2027'den geçerli; 2026 puanları değişmez
 // Departman + yıl için kriter listesi (2027+ yeni yapı, öncesi eski yapı).
 function evalCriteriaFor(dept, year){
   if(Number(year)>=EVAL_NEW_FROM_YEAR && EVAL_CRITERIA_2027[dept]) return EVAL_CRITERIA_2027[dept];
@@ -791,7 +819,7 @@ async function openQuotationWithSSO(quotationId, existingWin) {
             ...(_oppWonFrozen(o) && tpReference !== null && { tpLatestRef: tpReference }),
             ...(_oppWonFrozen(o) && tpWonOf(chkBody.data).total !== null && { tpWonValue: tpWonOf(chkBody.data).total }),
             ...(_oppWonFrozen(o) && tpWonOf(chkBody.data).ref && { tpWonRef: tpWonOf(chkBody.data).ref }),
-            ...(tpSalesRep  !== null && tpSalesRep !== '' && { assignedTo: tpSalesRep }),
+            ...(tpSalesRep !== null && tpSalesRep !== '' && !(o.stage==='KAZANILDI' && o.assignedTo) && { assignedTo: tpSalesRep }),
             ...(tpFormat   !== null && { quotationFormat: tpFormat }),
             ...syncStamp(tpLastEditor, tpLastEditedAt)
           };
@@ -1633,7 +1661,8 @@ async function teklifOlustur(customer, opportunityTitle, opportunityId, proposal
     // Fırsata doğrudan quotationUrl yaz (hızlı erişim için)
     if (opportunityId) {
       const opp = state.opportunities.find(o => o.id === opportunityId);
-      if (opp) {
+      const _kilit = opp && opp.stage==='KAZANILDI' && opp.quotationId && !opp.quotationDeleted && !(state.currentUser&&state.currentUser.isAdmin);
+      if (opp && !_kilit) {
         const updatedOpp = {...opp, quotationId: quotationId||'', quotationUrl: quotationUrl||'', quotationStatus: 'DRAFT', ...stamp()};
         await saveDoc('opportunities', opportunityId, updatedOpp);
         setState({ opportunities: state.opportunities.map(o => o.id===opportunityId ? updatedOpp : o) });
@@ -1742,6 +1771,53 @@ function showToast(msg, color="#10b981") {
 // ═══════════════════════════════════════════════════════
 // FİREBASE İŞLEMLERİ
 // ═══════════════════════════════════════════════════════
+// Kişiye özel Tam Prim (primUser) ve N/A kayıtları (evalUser) 'users' belgesinde DEĞİL: onu her aktif çalışan okur.
+// state.userPrivateReady: true = yeni yer · false = kural henüz yayınlanmadı (eski yer) · 'error' = okunamadı (kayıt ve prim durur).
+async function saveUserRecord(rec){
+  const {password, ...u} = rec;
+  if(state.userPrivateReady==='error') throw new Error('Prim bilgileri okunamadı — sayfayı yenileyip tekrar deneyin.');
+  if(state.userPrivateReady===true){
+    await db.collection('primUser').doc(u.email).set({primBaseByYear:u.primBaseByYear||{}});
+    const primVar={}; Object.keys(u.primBaseByYear||{}).forEach(y=>{ primVar[y]=Number(u.primBaseByYear[y])>0; });   // tutarsız: çalışan yalnız var/yok bilir
+    await db.collection('evalUser').doc(u.email).set({evalNA:u.evalNA||{}, primVar});
+    delete u.primBaseByYear; delete u.evalNA; delete u.primVar;   // özel kayıtlar YAZILDIKTAN sonra ayıklanır (yazılamazsa eski yer bozulmaz)
+  }
+  await db.collection('users').doc(u.email).set(u);
+}
+async function mergeUserPrivate(list){
+  const mail=((auth.currentUser&&auth.currentUser.email)||'').toLowerCase();
+  const me=list.find(u=>String(u.email).toLowerCase()===mail);
+  const legacy=list.some(u=>u.primBaseByYear||u.evalNA);
+  try{
+    const prim={}, ev={};
+    if(me && me.isAdmin){
+      (await _fsGet(db.collection('primUser'), 'primUser')).docs.forEach(d=>{ prim[d.id]=d.data(); });
+      (await _fsGet(db.collection('evalUser'), 'evalUser')).docs.forEach(d=>{ ev[d.id]=d.data(); });
+    } else if(me){
+      const d=await _fsGet(db.collection('evalUser').doc(me.email), 'evalUser'); if(d.exists) ev[me.email]=d.data();
+    }
+    state.userPrivateReady=true; state.userPrivateLegacy=legacy;
+    return list.map(u=>Object.assign({}, u, prim[u.email]?{primBaseByYear:prim[u.email].primBaseByYear||{}}:{}, ev[u.email]?{evalNA:ev[u.email].evalNA||{}, primVar:ev[u.email].primVar||{}}:{}));
+  }catch(e){
+    state.userPrivateReady = /permission-denied|insufficient permissions/i.test(String((e&&(e.code||e.message))||'')) ? false : 'error';
+    state.userPrivateLegacy=legacy;
+    return list;
+  }
+}
+// Yönetici açılışında bir kez: 'users' üzerinde kalmış özel alanlar yeni yere taşınır (tekrar çalışsa zararsız).
+async function migrateUserPrivate(){
+  const cu=state.currentUser;
+  if(!(cu&&cu.isAdmin) || state.userPrivateReady!==true || state.testMode || state.sandbox) return;
+  if(state.userPrivateLegacy) for(const u of (state.users||[])) if(u.primBaseByYear||u.evalNA) await saveUserRecord(u);
+  state.userPrivateLegacy=false;
+  // Önceki yıl kopyalarında üyelere açık kalmış özel alanlar (eski sürümle alınmış kapanışlar).
+  for(const d of (await _fsGet(db.collection('yearCloses'), 'yearCloses')).docs){
+    const split=_ycSplitUsers(d.data().users);
+    if(!Object.keys(split.userPrivate).length) continue;
+    await db.collection('settings').doc('yearClose_'+d.id).set({userPrivate:split.userPrivate}, {merge:true});
+    await db.collection('yearCloses').doc(d.id).update({users:split.users});
+  }
+}
 async function loadUsers() {
   try {
     const snap = await _fsGet(db.collection('users'), 'users');
@@ -1753,7 +1829,7 @@ async function loadUsers() {
       }
       return DEFAULT_USERS.map(u=>{ const {password, ...r}=u; return {...r,active:true}; });
     }
-    return snap.docs.map(d=>({...d.data(), email:d.id}));
+    return await mergeUserPrivate(snap.docs.map(d=>({...d.data(), email:d.id})));
   } catch(e) { _bootErr(e,'users'); return DEFAULT_USERS.map(u=>{ const {password, ...r}=u; return {...r,active:true}; }); }
 }
 
@@ -2224,13 +2300,49 @@ async function loadPrimLedger(){
     return {};
   } catch(e){ _bootErr(e,'settings/primLedger'); return {}; }
 }
+// Fırsat, görev, teklif ve değerlendirmeler kişiye ADLA bağlıdır: kaydı olan kullanıcının adı değişirse puanı sıfırlanır.
+function userRenameBlock(oldName, newName){
+  if(!oldName || oldName===newName) return '';
+  const cols=['opportunities','proposals','tasks','services','serviceOpps','maintenances','visits','appointments','evaluations','fieldReports','customers'];
+  const alanlar=['assignedTo','assignedBy','createdBy','preparedBy','salesRep','personName','technician','serviceContact','execSiteLead'];
+  const var_ = cols.some(c=>(state[c]||[]).some(r=>r && alanlar.some(a=>r[a]===oldName)));
+  return var_ ? '“'+oldName+'” adına kayıtlar var; ad değiştirilirse performans ve primi sıfırlanır. Ad değiştirilmedi.' : '';
+}
+// Alan sırasından bağımsız karşılaştırma (Firestore harita sırasını korumayabilir).
+function _stableJson(v){
+  if(Array.isArray(v)) return '['+v.map(_stableJson).join(',')+']';
+  if(v && typeof v==='object') return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+_stableJson(v[k])).join(',')+'}';
+  return JSON.stringify(v===undefined?null:v);
+}
 async function savePrimLedger(ledger){
+  if(state.userPrivateReady==='error'){ showToast('❌ Kişiye özel Tam Prim bilgileri okunamadı — prim kaydedilmedi. Sayfayı yenileyin.','#dc2626'); return false; }
   const changed=Object.keys({...(state.primLedger||{}), ...ledger}).filter(y=>JSON.stringify(ledger[y])!==JSON.stringify((state.primLedger||{})[y]));
   if(!changed.every(y=>_closedYearOk(Number(y)))) return false;
   try {
     if(state.testMode){ state.primLedger = ledger; showToast('🧪 Test modu — prim ödemesi kaydedilmedi'); return true; }
-    await db.collection('settings').doc('primLedger').set(ledger);
-    state.primLedger = ledger;
+    // Defter tek belgedir: başka oturumun kaydı silinmesin diye sunucudaki güncel hal okunur ve yalnız
+    // bu işlemde değişen kişi kayıtları yazılır. O kişinin kaydı arada değiştiyse hesap (hak − ödenen) eskidir: yazılmaz.
+    const base=JSON.parse(JSON.stringify(state.primLedger||{}));
+    const ref=db.collection('settings').doc('primLedger');
+    let result=null, conflict=null;
+    await db.runTransaction(async tx=>{
+      result=null; conflict=null;
+      const sn=await tx.get(ref);
+      const server=(sn.exists && sn.data())||{};
+      const merged=JSON.parse(JSON.stringify(server));
+      for(const y of Object.keys({...base, ...ledger})){
+        const b=base[y]||{}, n=ledger[y]||{};
+        for(const k of Object.keys({...b, ...n})){
+          if(_stableJson(b[k])===_stableJson(n[k])) continue;
+          if(_stableJson(b[k])!==_stableJson((server[y]||{})[k])){ conflict=server; return; }
+          merged[y]=merged[y]||{};
+          if(n[k]===undefined) delete merged[y][k]; else merged[y][k]=n[k];
+        }
+      }
+      tx.set(ref, merged); result=merged;
+    });
+    if(conflict){ state.primLedger=conflict; showToast('⚠ Prim defteri başka bir oturumda değişmiş — kaydedilmedi. Güncel tutarı kontrol edip tekrar kaydedin.','#dc2626'); return false; }
+    state.primLedger = result;
     return true;
   } catch(e){ showToast('❌ Prim defteri kaydedilemedi!','#dc2626'); return false; }
 }
@@ -2304,7 +2416,7 @@ async function loadEvalConfig() {
         const s = saved[dep];
         if(s && typeof s==='object'){
           if(typeof s.primBase==='number')    base[dep].primBase    = s.primBase;
-          if(typeof s.threshold==='number')   base[dep].threshold   = s.threshold;
+          if(s.threshold>=0.5 && s.threshold<=1) base[dep].threshold = s.threshold;
           if(typeof s.overCap==='number' && s.overCap>=1) base[dep].overCap = s.overCap;
           if(typeof s.overAccel==='number')   base[dep].overAccel   = s.overAccel;
         }
@@ -2317,6 +2429,9 @@ async function saveEvalConfig(cfg) {
   // Aşım tavanı 1.0'ın altında olamaz (negatif aşım oluşur).
   const badCap = Object.keys(cfg||{}).find(dep=>{ const v=(cfg[dep]||{}).overCap; return v!=null && Number(v)<1; });
   if(badCap){ showToast('⚠ Aşım tavanı 1.0\'ın altında olamaz ('+(DEPT_LABEL[badCap]||badCap)+'). Kaydedilmedi.','#dc2626'); return false; }
+  // Eşik boş/0 kaydedilirse prim kapısı herkese açılır: 0,5–1 dışı kabul edilmez.
+  const badThr = Object.keys(cfg||{}).find(dep=>{ const t=Number((cfg[dep]||{}).threshold); return !(t>=0.5 && t<=1); });
+  if(badThr){ showToast('⚠ Eşik 0,5 ile 1 arasında girilmelidir ('+(DEPT_LABEL[badThr]||badThr)+'). Kaydedilmedi.','#dc2626'); return false; }
   try {
     // Yalnızca prim parametrelerini sakla — kriter/ağırlık koddan yönetildiği için kaydedilmez.
     const out = {};
@@ -3041,6 +3156,9 @@ async function saveOpp(form, isEdit) {
   {
     const _pv = isEdit ? (state.opportunities||[]).find(o=>o.id===form.id) : null;
     const _hasQ = !!(form.quotationId && !form.quotationDeleted);
+    const _lk = oppWonLockError(_pv, form, !!(state.currentUser && state.currentUser.isAdmin));
+    if(_lk){ showToast('⛔ '+_lk,'#dc2626'); return; }
+    oppKeepWonFields(_pv, form, !!(state.currentUser && state.currentUser.isAdmin));
     if(form.stage==='KAZANILDI' && (!_pv || _pv.stage!=='KAZANILDI') && !_hasQ){
       if(!(state.currentUser && state.currentUser.isAdmin)){
         showToast('⛔ Teklif Programı\'nda bağlı teklifi olmayan fırsatı yalnız yönetici KAZANILDI yapabilir.','#dc2626');
@@ -3139,6 +3257,7 @@ async function createServiceFromOpp(o){
     if(_sv){
       const upd={ ..._sv, status:'Onaylandı', wonAt:_sv.wonAt||o.wonAt||today(), amount:Number(o.value)||Number(_sv.amount)||0, opportunityId:o.id, proposalId:_prop.id,
         tenderRef:o.tenderRef||_sv.tenderRef||'', serviceContact:_sv.serviceContact||leastBusyInDept('teknik'), assignedTo:_sv.assignedTo||o.assignedTo||'', ...stamp() };
+      Object.assign(upd, svcKeepWon(_sv, upd, !!(state.currentUser&&state.currentUser.isAdmin)));
       await saveDoc('services', upd.id, upd);
       setState({ services:(state.services||[]).map(function(x){ return x.id===upd.id?upd:x; }) });
       if(upd.execActive!==true){ await servStart(upd); showToast('\u{1F527} Servis teklifi kazanıldı — mevcut servis kaydı güncellendi, icra başlatıldı.','#0891b2'); }
@@ -3604,6 +3723,9 @@ function buildDupModal(){
 }
 async function saveProp(form, isEdit) {
   const _autoQuote = !!(form && form.autoQuote); if(form){ if(form.salesType==='bakim') form.mtScope=mtScopeClean(form.mtScope); else { delete form.mtScope; delete form.mtPricing; } delete form.autoQuote; delete form.maintQuote; delete form.dupReason; }   // yalnız akış bayrağı, kayda yazılmaz
+  // Uyarı yeniden çizimden ÖNCE verilir: form dolu kalır.
+  const _plk = isEdit ? proposalWonLockError(state.proposals.find(p=>p.id===form.id), form, !!(state.currentUser && state.currentUser.isAdmin)) : '';
+  if(_plk){ showToast('⛔ '+_plk,'#dc2626'); return; }
   setState({saving:true});
   const id = isEdit ? form.id : genId();
   const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit), ...((!isEdit && state.currentUser) ? {createdBy: state.currentUser.displayName} : {})};
@@ -3663,6 +3785,10 @@ async function saveProp(form, isEdit) {
   }
 }
 async function saveServ(form, isEdit) {
+  const _adm = !!(state.currentUser && state.currentUser.isAdmin);
+  const _old = isEdit ? (state.services||[]).find(s=>s.id===form.id) : null;
+  const _lk = svcWonLockError(_old, form, _adm);
+  if(_lk){ showToast('⚠ '+_lk,'#dc2626'); return false; }   // yeniden çizimden ÖNCE: form dolu kalır
   setState({saving:true});
   const id = isEdit ? form.id : genId();
   const data = {...form, id, ...stamp(), createdAt: form.createdAt||today(), fiscalYear: stampFY(form, isEdit)};
@@ -3670,6 +3796,7 @@ async function saveServ(form, isEdit) {
   const _prevSv = isEdit ? (state.services||[]).find(s=>s.id===id) : null;
   if(!_svcIsWon(data)) data.wonAt = null;
   else if(!_svcIsWon(_prevSv)) data.wonAt = data.wonAt || today();
+  Object.assign(data, svcKeepWon(_prevSv, data, _adm));
   await saveDoc('services', id, data);
   const list = isEdit ? state.services.map(s=>s.id===id?data:s) : [...state.services, data];
   setState({services:list, modal:null, saving:false});
@@ -3682,12 +3809,16 @@ async function saveServ(form, isEdit) {
   return data;
 }
 async function saveMaint(form, isEdit) {
+  const _adm = !!(state.currentUser && state.currentUser.isAdmin);
+  const _old = isEdit ? (state.maintenances||[]).find(m=>m.id===form.id) : null;
+  const _lk = maintLockError(_old, form, _adm);
+  if(_lk){ showToast('⚠ '+_lk,'#dc2626'); return false; }
   state.saving=true;   // yeniden çizim YOK: kayıt başarısız olursa form girilen bilgilerle açık kalır
   let data;
   try{
     const id = isEdit ? form.id : genId();
     // JSON turu: undefined alanları temizler (Firestore undefined kabul etmez → eskiden kayıt sessizce başarısız olup form açık kalıyordu).
-    data = JSON.parse(JSON.stringify({...form, id, ...stamp(), createdAt: form.createdAt||today()}));
+    data = JSON.parse(JSON.stringify(maintKeep(_old, {...form, id, ...stamp(), createdAt: form.createdAt||today()}, _adm)));
     await persistMaint(data);
   }catch(e){
     console.error('[saveMaint]', e);
@@ -3924,6 +4055,10 @@ async function delItem(col, id) {
         serviceForms:(state.serviceForms||[]).filter(x=>!(x.linkType===linkType && x.linkId===id))
       });
     }
+  }
+  if(col==='maintenances' && !(state.currentUser && state.currentUser.isAdmin)){
+    const m=(state.maintenances||[]).find(x=>x.id===id);
+    if(m && (Number(m.amount)>0 || (m.mtTerms||[]).length)){ showToast('⛔ Tutarı olan sözleşmeyi yalnız yönetici silebilir.','#d97706'); return; }
   }
   if(col==='proposals') {
     if(!confirm('Bu teklif taslağını silmek istediğinizden emin misiniz?')) return;
@@ -5863,7 +5998,7 @@ async function openTargetsModal() {
       db.collection('users').get(),
       db.collection('settings').doc('targets').get()
     ]);
-    if(!usSnap.empty) state.users = usSnap.docs.map(d=>({...d.data(), email:d.id}));
+    if(!usSnap.empty) state.users = await mergeUserPrivate(usSnap.docs.map(d=>({...d.data(), email:d.id})));
     if(tSnap.exists) {
       const raw = tSnap.data() || {};
       const keys = Object.keys(raw);
@@ -6098,7 +6233,7 @@ function buildAdminModal() {
     if(state.testMode){ users = list; state.users = list; rerender(); return; }
     try {
       // Kalan kullanıcıları kaydet (şifre Firestore'a YAZILMAZ — Firebase Auth tutar)
-      for(const u of list) { const {password, ...rest} = u; await db.collection('users').doc(u.email).set(rest); }
+      for(const u of list) { const {password, ...rest} = u; await saveUserRecord(rest); }
       // Silinenleri Firebase'den kaldır
       const deleted = users.filter(ou=>!list.find(nu=>nu.email===ou.email));
       for(const u of deleted) {
@@ -6106,6 +6241,7 @@ function buildAdminModal() {
         // Silme doğrulaması: belge hâlâ varsa hata fırlat
         const check = await db.collection('users').doc(u.email).get({source:'server'});
         if(check.exists) throw new Error('Kullanici silinemedi: '+u.email);
+        if(state.userPrivateReady===true){ await db.collection('primUser').doc(u.email).delete(); await db.collection('evalUser').doc(u.email).delete(); }
         // Teklif programı erişimini iptal et (fire-and-forget)
         fetch(TEKLIF_USERS_URL, {
           method: 'DELETE',
@@ -6225,6 +6361,8 @@ function buildAdminModal() {
               if(!eu.department){flash('⚠ Departman seçimi zorunludur.',false);return;}
               const _pv = String(eu._primInp==null?'':eu._primInp).trim();
               if(_pv!=='' && !(Number(_pv)>=0)){flash('⚠ Kişiye özel Tam Prim geçerli bir tutar olmalı (boş = departman).',false);return;}
+              const _rn = userRenameBlock(u.displayName, eu.displayName);
+              if(_rn){ flash('⚠ '+_rn,false); return; }
               const _pby = {...(u.primBaseByYear||{})};
               if(_pv==='' ) delete _pby[_pfy]; else _pby[_pfy] = Number(_pv);
               const list=users.map(x=>x.email===u.email?{...x,displayName:eu.displayName,isAdmin:eu.isAdmin,hasTarget:eu.hasTarget!==false,department:eu.department||'',extraDepts:(eu.extraDepts||[]).filter(d=>d!==eu.department),depo:!!eu.depo,kartvizitErisim:!!eu.kartvizitErisim,primBaseByYear:_pby}:x);
@@ -10041,6 +10179,33 @@ function _pOppDate(o){ return o.wonAt||o.closedAt||o.dueDate||o.createdAt; }
 const _LOST_STAGES = ['KAÇTI','NO GO','FIRSAT ÖLDÜ'];
 // Aşama değişimine göre wonAt/closedAt damgasını üretir. Aşama kazanç/kayıp dışına
 // çıkarsa damga TEMİZLENİR (yanlışlıkla KAZANILDI yapılıp geri alınan kayıt ciroda kalmasın).
+// Kazanılmış fırsatın prim alanlarını yalnız yönetici değiştirir (firestore.rules: oppWonLock ile aynı kural).
+function oppWonLockError(prev, form, isAdmin){
+  if(isAdmin || !prev || prev.stage!=='KAZANILDI') return '';
+  const d=[];
+  if(form.stage!=='KAZANILDI') d.push('aşama');
+  if(Number(prev.value)>0 && Number(form.value)!==Number(prev.value)) d.push('tutar');
+  if(prev.assignedTo && form.assignedTo!==prev.assignedTo) d.push('satış temsilcisi');
+  if(prev.wonAt && form.wonAt && form.wonAt!==prev.wonAt) d.push('kazanma tarihi');
+  return d.length ? 'Kazanılmış fırsatta '+d.join(', ')+' yalnız yönetici tarafından değiştirilebilir.' : '';
+}
+// Yönetici dışında kilitli alanlar kayıttaki haliyle (tür dahil) geri yazılır: kural '1000' ile 1000'i farklı sayar.
+function oppKeepWonFields(prev, form, isAdmin){
+  if(isAdmin || !prev || prev.stage!=='KAZANILDI') return form;
+  if(Number(prev.value)>0) form.value=prev.value;
+  if(prev.assignedTo) form.assignedTo=prev.assignedTo;
+  if(prev.wonAt) form.wonAt=prev.wonAt;
+  if(prev.quotationId && !prev.quotationDeleted) form.quotationId=prev.quotationId;   // kazanan teklif bağlantısı
+  return form;
+}
+// Kazanılmış işin teklif talebinde hazırlayan / temsilci yalnız yöneticinin (firestore.rules: proposalWonLock).
+function proposalWonLockError(prev, data, isAdmin){
+  if(isAdmin || !prev || !prev.opportunityId) return '';
+  const o=(state.opportunities||[]).find(x=>x.id===prev.opportunityId);
+  if(!o || o.stage!=='KAZANILDI') return '';
+  const degisti=['preparedBy','salesRep','opportunityId'].some(a=>String(data[a]||'')!==String(prev[a]||''));
+  return degisti ? 'Kazanılmış işin teklifinde hazırlayan ve satış temsilcisi yalnız yönetici tarafından değiştirilebilir.' : '';
+}
 function _oppCloseStamp(form, prev){
   const st = form.stage;
   const now = today();
@@ -10087,20 +10252,33 @@ function userDepts(u){ return [...new Set([u&&u.department, ...((u&&u.extraDepts
 function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
 // Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
 function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.perfDisi && !t.revOf && t.status!=='iptal'); }   // perfDisi: saha raporu görevi (eksik rapor "Saha raporu" kriterinde ölçülür)   // iptal edilen görev performansa ne olumlu ne olumsuz yansır (devir/performans sinyali dahil)   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
+// 2027+: 'tamamlandı' (onay bekleyen) iş yapılmıştır; yöneticinin onayı gecikti diye çalışan gecikmiş sayılmaz.
+function _closedForPerf(t, fy){ return taskIsClosed(t) || (fy>=PUAN_DUZELTME_YIL && t.status==='tamamlandi'); }
+// Performans sebebiyle elinden alınan görevler.
+function _takenAwayCount(name, period, win, excl){
+  return _perfTasks().map(normTask).filter(t=>!(excl && excl(t)) &&
+    (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at))).length;
+}
+// 2027+: vadesi GEÇMİŞ görevi kendisi devreden, o görevi zamanında yapmamış sayılır.
+function _selfDroppedCount(name, period, win, excl){
+  if(_periodYear(period)<PUAN_DUZELTME_YIL) return 0;
+  return (state.tasks||[]).map(normTask).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal' && !(excl && excl(t)) && t.assignedTo!==name
+    && !(t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans')
+    && (t.assignmentHistory||[]).some(h=>h.from===name && h.by===name && h.overdue && h.dueYear===_periodYear(period) && win(h.at))).length;   // görev vadesinin yılında sayılır
+}
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
   const ts = _perfTasks().map(normTask)
     .filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (win(t.dueDate,period)||win(t.completedAt,period)));
   const total = ts.length;
-  const done = ts.filter(t=>taskIsClosed(t)).length;
+  const done = ts.filter(t=>_closedForPerf(t,fy)).length;
   // Performans sebebiyle bu kişinin elinden alınmış görevler → negatif sinyal.
   // O2: devir TARİHİ de dönem penceresinde olmalı — Ocak'taki bir devir Ağustos oranını düşürmesin.
-  const takenAway = _perfTasks().map(normTask).filter(t=>!(excl && excl(t)) &&
-    (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at,period))).length;
+  const takenAway = _takenAwayCount(name, period, s=>win(s,period), excl) + _selfDroppedCount(name, period, s=>win(s,period), excl);
   // Payda: kapanan + vadesi geçmiş açık görevler + performans sebebiyle alınanlar.
   // Vadesi henüz gelmemiş açık görevler oranı haksız düşürmesin (zamanında teslim ile aynı mantık).
-  const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < today()).length;
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < today()).length;
   const denom = done + openOverdue + takenAway;
   // 9 Ara 2026 — payda 0 ise (yalnız vadesi gelmemiş açık görevler) oran "veri yok" (null); eskiden %0 sayılıyordu.
   return { total, done, openOverdue, takenAway, denom, ratio: denom? done/denom : null };
@@ -10114,9 +10292,9 @@ function personelTaskPunctual(name, period, ytd, excl){
   // O1: payda yalnızca KAPANMIŞ görevler. Eskiden tüm görevler paydaydaydı; vadesi
   // henüz gelmemiş, devam eden bir görev "geç teslim" sayılıp oranı haksız düşürüyordu.
   // Vadesi GEÇMİŞ ama hâlâ açık görevler paydaya dahil edilir (gerçekten geç kalınmıştır).
-  const closed = ts.filter(t=>taskIsClosed(t));
-  const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < today());
-  const denom = closed.length + openOverdue.length;
+  const closed = ts.filter(t=>_closedForPerf(t,fy));
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < today());
+  const denom = closed.length + openOverdue.length + _selfDroppedCount(name, period, s=>win(s,period), excl);
   if(!denom) return null;
   const onTime = closed.filter(t=>{
     if(!t.dueDate) return true;
@@ -10140,8 +10318,7 @@ function personelTaskDogruluk(name, period, excl){
     && (win(t.dueDate)||win(t.completedAt)||win(t.createdAt)));
   const approvedClean = ts.filter(t=>t.status==='onaylandi' && (t.revisionCount||0)===0).length;
   const reviseCount = ts.reduce((a,t)=>a+(t.revisionCount||0),0);
-  const takenAway = _perfTasks().map(normTask).filter(t=>!(excl && excl(t)) &&
-    (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at))).length;
+  const takenAway = _takenAwayCount(name, period, win, excl);
   const denom = approvedClean + reviseCount + takenAway;
   if(denom===0) return null;
   return approvedClean/denom;
@@ -10155,9 +10332,9 @@ function _pTaskOnTimeBy(name, period, pick){
   const now = today();
   const ts = _perfTasks().map(normTask).filter(t=>t.assignedTo===name && taskPerfYear(t)===fy && pick(t)
     && (win(t.dueDate) || win(t.completedAt)));
-  const closed = ts.filter(t=>taskIsClosed(t));
-  const openOverdue = ts.filter(t=>!taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < now);
-  const denom = closed.length + openOverdue.length;
+  const closed = ts.filter(t=>_closedForPerf(t,fy));
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < now);
+  const denom = closed.length + openOverdue.length + _selfDroppedCount(name, period, win, t=>!pick(t));
   if(!denom) return null;
   const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
   return onTime/denom;
@@ -10188,7 +10365,18 @@ function _pPropOnTime(name, period){
   return Math.max(0, 1 - late/ps.length);
 }
 // Proje Grubu teklif katkısı: kişinin HAZIRLADIĞI teklife bağlı, YTD kazanılan satış fırsatlarının cirosu (fırsat başına bir kez).
+// 2027+: bir işte katkı yalnız KAZANAN teklifi (kazanmadan önceki son kayıt) hazırlayana yazılır.
+function _winningPreparer(o){
+  const w=String(o.wonAt||'').slice(0,10);
+  let L=(state.proposals||[]).filter(p=>p.opportunityId===o.id && p.preparedBy && (!w || String(p.createdAt||'').slice(0,10)<=w));
+  if(o.quotationId && L.some(p=>p.quotationId===o.quotationId)) L=L.filter(p=>p.quotationId===o.quotationId);
+  const best=L.slice().sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))).pop();
+  return best ? best.preparedBy : '';
+}
 function _teklifKatkiWonYtd(name, period){
+  if(_periodYear(period)>=PUAN_DUZELTME_YIL)
+    return (state.opportunities||[]).filter(_isSalesOpp).filter(o=>o.stage==='KAZANILDI' && _pWonYtd(o,period) && _winningPreparer(o)===name)
+      .reduce((a,o)=>a+(Number(o.value)||0),0);
   const oppIds = {};
   (state.proposals||[]).forEach(p=>{ if(p.preparedBy===name && p.opportunityId) oppIds[p.opportunityId]=1; });
   return (state.opportunities||[]).filter(_isSalesOpp).filter(o=>oppIds[o.id] && o.stage==='KAZANILDI' && _pWonYtd(o,period))
@@ -10204,6 +10392,22 @@ function _pIsMine(by, name){
   const u=(state.users||[]).find(x=>x.displayName===name); const em=String((u&&u.email)||'').toLowerCase();
   return !!em && String(by||'').toLowerCase()===em;
 }
+// 2027+ puan düzeltmeleri (2026 hesabı değişmez).
+function _floor2027(v, period){ return _periodYear(period)>=PUAN_DUZELTME_YIL ? Math.max(0,v) : v; }
+function _apptCounts(a, period){ return _periodYear(period)<PUAN_DUZELTME_YIL || (a.status!=='İptal' && a.status!=='Ertelendi'); }
+function _openFaultCarried(s, period){
+  const y=_periodYear(period);
+  return y>=PUAN_DUZELTME_YIL && !s.execClosedAt && String(s.execStartedAt||s.createdAt||'').slice(0,10)<y+'-01-01' && servIsOverdue(s);
+}
+// Vadesi (3 gün toleransla) geçmiş, hâlâ yapılmamış periyodik bakımlar; programı bitmiş sözleşme sayılmaz.
+function _missedMaint(M, name, period){
+  if(_periodYear(period)<PUAN_DUZELTME_YIL) return 0;
+  const now=today(), end=_pEndISO(period), lim=_toDate(end<now?end:now);
+  return M.filter(m=>m.serviceContact===name && m.mtNextDue && !(m.mtEndDate && m.mtEndDate<now) && _maintWonEntries(m).length
+    && Math.round((lim-_toDate(m.mtNextDue))/86400000)>3).length;
+}
+// 2027+: yıl içinde kapanan projenin eksik raporları kapanışla puandan silinmez.
+function _sahaProjesi(o, period){ return _periodYear(period)<PUAN_DUZELTME_YIL ? projIsActive(o) : o.execActive===true; }
 function personelAutoMetric(kod, name, period, dept){
   const ytd = s=>_pYtdInPeriod(s,period);              // yıl başından döneme kümülatif pencere
   const mNum = _monthNum(period)||1;
@@ -10241,7 +10445,7 @@ function personelAutoMetric(kod, name, period, dept){
       const cum = _cumMarginPct(name, period);
       const targetPct = Number(T.profitReps && T.profitReps[name]) || 0;
       if(cum==null || !targetPct) return null;
-      return Math.min(cum/targetPct, 1.5);
+      return _floor2027(Math.min(cum/targetPct, 1.5), period);
     }
     case 'teklif_takip': {
       // 9 Ara 2026: satışçının işi teklifi HAZIRLAMAK değil TAKİP etmek → teklif gönderilince açılan "📄 Teklif takibi" görevlerinin vadesinde (7 gün) kapatılması.
@@ -10263,7 +10467,7 @@ function personelAutoMetric(kod, name, period, dept){
     case 'aktivite': {
       // YTD toplam aktivite ÷ (aylık 20 hedef × geçen ay) = aylık ortalama aktivite oranı.
       const v = V.filter(x=>x.assignedTo===name&&ytd(x.date||x.visitDate||x.createdAt)).length;
-      const a = A.filter(x=>x.assignedTo===name&&ytd(x.date||x.datetime||x.createdAt)).length;
+      const a = A.filter(x=>x.assignedTo===name&&_apptCounts(x,period)&&ytd(x.date||x.datetime||x.createdAt)).length;
       const no = O.filter(o=>o.assignedTo===name&&ytd(o.createdAt)).length;
       // 2027+: kişi bazında AYLIK hedef (Hedefler ekranı; boşsa 20) · puan = ziyaret 1 + randevu 1 + yeni fırsat 2.
       if(_periodYear(period)>=EVAL_NEW_FROM_YEAR){
@@ -10298,21 +10502,22 @@ function personelAutoMetric(kod, name, period, dept){
       // kayıtlar (bu düzeltmeden önce girilmiş) iyi niyetle zamanında sayılır.
       const visits = [];
       M.forEach(m=>(m.mtHistory||[]).forEach(h=>{ if(h.by===name && ytd(h.completedOn||h.at)) visits.push(h); }));
-      if(!visits.length) return null;
+      const missed = _missedMaint(M, name, period);
+      if(!visits.length && !missed) return null;
       const onTime = visits.filter(h=>{
         if(!h.completedOn || !h.dueAt) return true;
         const d1=_toDate(h.completedOn), d2=_toDate(h.dueAt);
         if(!d1||!d2) return true;
         return Math.round((d1-d2)/86400000) <= 3;
       }).length;
-      return onTime/visits.length;
+      return onTime/(visits.length+missed);
     }
     // K4 — Bu iki kriter ARTIK arıza kayıtlarını (services) okuyor.
     // Eskiden serviceOpps (T.Servis TEKLİF takip) okunuyordu; o koleksiyonda dueDate/status
     // alanları hiç yok → acik_servis sabit %100, cozum_suresi sabit %0 üretiyordu.
     case 'acik_servis': {
       // YTD içinde icraya alınmış arızalar arasında ŞU AN açık ve vadesi geçmiş olanların payı.
-      const ss = S.filter(s=>servOwner(s)===name && s.execActive===true && ytd(s.execClosedAt||s.execStartedAt||s.createdAt));
+      const ss = S.filter(s=>servOwner(s)===name && s.execActive===true && (ytd(s.execClosedAt||s.execStartedAt||s.createdAt) || _openFaultCarried(s,period)));
       if(!ss.length) return null;
       const over = ss.filter(s=>servIsOverdue(s)).length;
       return Math.max(0, 1 - over/ss.length);
@@ -10471,7 +10676,7 @@ function personelAutoMetric(kod, name, period, dept){
     case 'saha_rapor': {
       // Beklenen rapor: yalnız SAHA HAZIRLIK ve İMALAT/MONTAJ aşamalarındaki iş günleri (Pzt–Cum) / rapor sıklığı (varsayılan günlük).
       // Gerçekleşen: projenin tamamlanmış raporlarının farklı tarih sayısı ("çalışılmadı" kaydı da sayılır). Puan projenin saha sorumlusuna yazılır.
-      var projs=siteOwnedProjects(name,true,period).filter(projIsActive);
+      var projs=siteOwnedProjects(name,_periodYear(period)<PUAN_DUZELTME_YIL,period).filter(function(o){ return _sahaProjesi(o,period); });
       if(!projs.length) return null;
       var yFrom=_periodYear(period)+'-01-01', yTo=_pEndISO(period);   // yalnız dönemin yılı: geçen yılın günleri ve raporları sayılmaz
       var allFr=(state.fieldReports||[]).filter(function(r){var rd=String(r.reportDate||'').slice(0,10); return r.status==='tamam' && rd>=yFrom && rd<=yTo;});
@@ -10592,7 +10797,7 @@ function personelAnnualRatio(kod, name, period){
     const targetPct = Number(T.profitReps&&T.profitReps[name])||0;
     const cum = _cumMarginPct(name, period);
     if(!targetPct || cum==null) return null;
-    return cum/targetPct;
+    return _floor2027(cum/targetPct, period);
   }
   return null;
 }
@@ -10861,7 +11066,7 @@ async function setEvalNA(person, period, kod, reason){
   if(reason===null){ delete rec.evalNA[y][kod]; }
   else { rec.evalNA[y][kod] = { reason: String(reason), by: (state.currentUser&&state.currentUser.displayName)||'', at: today() }; }
   try{
-    if(!(state.testMode||state.sandbox)) await saveDoc('users', rec.email, rec);
+    if(!(state.testMode||state.sandbox)) await saveUserRecord(rec);
     setState({ users: (state.users||[]).map(x=>x.email===rec.email ? Object.assign({}, x, {evalNA: rec.evalNA}) : x) });
     showToast((state.testMode||state.sandbox)?'🧪 Deneme/test — kaydedilmedi':(reason===null?'✅ N/A kaldırıldı.':'✅ Kriter N/A işaretlendi.'));
     return true;
@@ -14164,6 +14369,23 @@ function _ycBatches(items){
   if(cur.length) out.push(cur);
   return out;
 }
+// Kapanış bildirimi üyelere açık: Tam Prim ve N/A yalnız yöneticinin belgesine (settings/yearClose_*) yazılır.
+function _ycSplitUsers(list){
+  const userPrivate={};
+  const users=(list||[]).map(u=>{ const {password, primBaseByYear, evalNA, primVar, ...rest}=u;
+    if(primBaseByYear||evalNA) userPrivate[u.email]={primBaseByYear:primBaseByYear||{}, evalNA:evalNA||{}};
+    return rest; });
+  return { users, userPrivate };
+}
+// Arşivde kullanıcı listesi: yönetici kopyadaki özel alanları, çalışan yalnız kendi canlı kaydını görür.
+function _ycMergeUsers(snap, cfg, live){
+  return snap.map(u=>{
+    const own=(cfg.userPrivate||{})[u.email];
+    if(own) return Object.assign({}, u, own);
+    const l=cfg.userPrivate ? null : (live||[]).find(x=>x.email===u.email);
+    return Object.assign({}, u, l&&l.evalNA?{evalNA:l.evalNA}:{}, l&&l.primVar?{primVar:l.primVar}:{});
+  });
+}
 async function writeYearClose(year){
   await loadYearCloses();
   if(!yearClosesKnown()) throw new Error('Önceki kapanışlar okunamadı');
@@ -14179,14 +14401,15 @@ async function writeYearClose(year){
     await b.commit();
   }
   const end=year+'-12-31';
+  const split=_ycSplitUsers(state.users);
   const man={ year, closedAt: today()>end?end:today(), closedTs:new Date().toISOString(), closedBy:(state.currentUser&&state.currentUser.displayName)||'',
     total:items.length, counts, targets:targetsForYear(year),
-    users:(state.users||[]).map(u=>{ const {password, ...rest}=u; return rest; }),
+    users:split.users,
     // Teklif Programı verisi iç içe dizi içerebilir → metin olarak saklanır.
     profitJson:JSON.stringify({ marginByRep:state.profitActuals||{}, profitByRep:state.profitByRep||{}, revenueByRep:state.revenueByRep||{}, svcProfit:state.svcProfit||{}, kpi:(state.perfKpi||{})[year]||null }),
     complete:true };
   // Prim ayarları yalnız yöneticiye açık bir belgede saklanır (settings kuralı).
-  await db.collection('settings').doc('yearClose_'+closeId).set(JSON.parse(JSON.stringify({ evalConfig:state.evalConfig||null, strategy:state.strategy||null })));
+  await db.collection('settings').doc('yearClose_'+closeId).set(JSON.parse(JSON.stringify({ evalConfig:state.evalConfig||null, strategy:state.strategy||null, userPrivate:split.userPrivate })));
   await ref.set(JSON.parse(JSON.stringify(man)));   // bildirim EN SON: yarıda kalan kapanış sayılmaz
   state.yearCloses=(state.yearCloses||[]).concat([{...man, id:closeId}]);
   return man;
@@ -14201,6 +14424,7 @@ async function yearCloseReport(year){
   state.primLedger = led.exists ? led.data() : {};
   await loadYearCloses();
   if(!yearClosesKnown()) problems.push('Önceki kapanışlar okunamadı — bağlantıyı kontrol edip tekrar deneyin.');
+  if(state.userPrivateReady==='error') problems.push('Kişiye özel Tam Prim / N/A kayıtları okunamadı — sayfayı yenileyin.');
   state.profitStatus=undefined; (state.perfKpiStatus=state.perfKpiStatus||{})[year]=undefined;
   state.profitActuals=await loadProfitActuals()||{};
   await loadPerfKpi(year);
@@ -14333,7 +14557,7 @@ async function enterArchive(year){
   state.perfKpi={...(stash.perfKpi||{}), [year]:p.kpi}; state.perfKpiStatus={...(stash.perfKpiStatus||{}), [year]:p.kpi?'ok':'fail'};
   state.targetsByYear={...(stash.targetsByYear||{}), [year]:c.targets||_emptyTargets()};
   const live=x=>!x.deletedAt;
-  if(c.users && c.users.length) state.users=c.users;
+  if(c.users && c.users.length) state.users=_ycMergeUsers(c.users, cfg, stash.users);
   if(cfg.evalConfig) state.evalConfig=cfg.evalConfig;
   if(cfg.strategy) state.strategy=cfg.strategy;
   state.trash={ opportunities:by.opportunities.filter(x=>!live(x)), proposals:by.proposals.filter(x=>!live(x)), tasks:by.tasks.filter(x=>!live(x)) };
@@ -14667,7 +14891,8 @@ async function taskReassign(t, toName, reason, note, newDue){
   const who = (state.currentUser && state.currentUser.displayName)||'';
   const person = taskPeople().find(u=>u.displayName===toName);
   const base = normTask(t);
-  const hist = base.assignmentHistory.concat([{ from:base.assignedTo, to:toName, at:today(), by:who, reason:reason||'diger', note:note||'' }]);
+  const overdue = !!(base.dueDate && String(base.dueDate).slice(0,10)<today() && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);   // eski vadeye göre
+  const hist = base.assignmentHistory.concat([{ from:base.assignedTo, to:toName, at:today(), by:who, reason:reason||'diger', note:note||'', overdue, dueYear:taskPerfYear(base) }]);
   const comments = base.comments.concat([{ by:who, text:'↪ Devredildi → '+toName+(reason?(' ('+(DEVIR_REASONS.find(r=>r.v===reason)||{}).l+')'):'' )+(note?': '+note:''), at:today() }]);
   const rec = Object.assign({}, base, {
     assignedTo: toName, department: person? (userInDept(person, base.department) ? base.department : (person.department||base.department)) : base.department,
@@ -14871,6 +15096,8 @@ function renderTaskEditPanel(t){
     )
   );
 }
+// Elle açılmış görevin vadesini yalnız görevi veren ya da yönetici değiştirir (firestore.rules: taskPlanOk).
+function taskCanReschedule(t, me, isAdmin){ return !!isAdmin || t.autoGenerated===true || _sameName(_taskGiver(t), me); }
 async function taskSaveEdit(t, d){
   const base = normTask(t);
   const title = (d.title||'').trim();
@@ -14887,6 +15114,9 @@ async function taskSaveEdit(t, d){
   if(d.context!==base.context) changes.push('bağlam');
   if((d.desc||'')!==(base.desc||'')) changes.push('açıklama');
   if(lt!==base.linkType || lid!==(base.linkId||'')) changes.push('bağlı kayıt');
+  if((d.dueDate||'')!==(base.dueDate||'') && !taskCanReschedule(base, who, !!(state.currentUser && state.currentUser.isAdmin))){
+    showToast('⛔ Bitiş tarihini yalnız görevi veren ya da yönetici değiştirebilir.','#dc2626'); return;
+  }
   if(!changes.length){ state._taskEdit=null; render(); return; }
   const rec = Object.assign({}, base, {
     title, desc:d.desc||'', dueDate:d.dueDate||'', dueTime:d.dueTime||'', priority:d.priority, context:d.context,
@@ -16912,6 +17142,8 @@ function perfTaskNasil(t, me, late){
   if(t.status==='revizyon') return 'Revizyon isteniyor: düzeltip yeniden teslim et.';
   return late ? 'bugün kapatırsan puanın toparlanır.' : 'vadesinde kapat, puanın korunsun.';
 }
+// Çalışan kişiye özel tutarı okuyamaz: var/yok bilgisi departman tutarının önüne geçer.
+function _primKutusu(pr, me){ const v=(me.primVar||{})[pr.year]; return v===undefined ? Number(pr.base)>0 : v; }
 function renderPerfMe(){
   const me = _perfMeSelf();
   const mob = window.innerWidth<=768;
@@ -16978,7 +17210,7 @@ function renderPerfMe(){
   else motto = '💪 İyi gidiyorsun — aşağıdaki işlerle puanını yükseltebilirsin.';
   // Prim kapısı durumu (TUTAR GÖSTERİLMEZ)
   let gateBox = h('span');
-  if(pr && Number(pr.base)>0){
+  if(pr && _primKutusu(pr, me)){
     const thr = pr.cfg.threshold||0, sg = pr.skorGate||0, cv = pr.coverage||0;
     const covNeed = Math.max(0, 0.70-cv), skNeed = Math.max(0, thr-sg);
     const lines = [
@@ -17667,6 +17899,7 @@ async function loadBootSettings(){
     loadUsers(), loadTargets(), loadActiveFiscalYear(), loadPrimLedger(), loadStrategy(), loadEvalConfig(), loadApiKey()
   ]);
   state.users = users;
+  migrateUserPrivate().catch(e=>showToast('⚠ Prim bilgileri taşınamadı: '+((e&&e.message)||e),'#d97706'));
   state.targetsByYear = _tgtFromStore(targetsByYear, users);   // { '2026': {...}, ... } yıl bazlı; depoda e-posta → bellekte güncel ad
   state._targetsRaw = targetsByYear;                   // yönetici girişinde ad → e-posta taşıması için (targetsEmailBackfill)
   state.activeFiscalYear = activeFY;                   // GLOBAL aktif mali yıl (settings, 1 Ocak otomatik ilerler)
@@ -18806,7 +19039,7 @@ async function syncQuotationRefs(interactive) {
           if (won.ref && won.ref !== o.tpWonRef) patch.tpWonRef = won.ref;
           if (won.total != null && won.total !== o.tpWonValue) patch.tpWonValue = won.total;
         }
-        if (d.salesRep && d.salesRep !== o.assignedTo) patch.assignedTo = d.salesRep;
+        if (d.salesRep && d.salesRep !== o.assignedTo && !(o.stage==='KAZANILDI' && o.assignedTo)) patch.assignedTo = d.salesRep;
         if (d.format && d.format !== o.quotationFormat) patch.quotationFormat = d.format;
         if (Object.keys(patch).length === 0) {
           const es = editorStampIfNewer(o, lastEditor, lastEditedAt);

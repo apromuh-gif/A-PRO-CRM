@@ -14,7 +14,7 @@ rules_version = '2';
 //     (Teklif Programı src/lib/org.ts ve web sitesi kartvizit girişi de aynı şartı arar.)
 //   • İş verisi  → aktif kullanıcı okur/yazar
 //   • users      → aktif kullanıcılar okur; herkes yalnız KENDİ kaydını okuyabilir; yalnız admin rol değiştirir
-//   • settings   → config/targets aktif kullanıcılar okur; geri kalanı (prim defteri, AI anahtarı vb.) yalnız admin; yazma yalnız admin
+//   • settings   → config/targets/strategy aktif kullanıcılar okur; geri kalanı (prim defteri, AI anahtarı vb.) yalnız admin; yazma yalnız admin
 // ============================================================================
 
 service cloud.firestore {
@@ -45,6 +45,86 @@ service cloud.firestore {
     // --- İş verileri: aktif kullanıcı okur/yazar ---
     match /customers/{id}     { allow read, write: if isMember(); }
     match /suppliers/{id}     { allow read, write: if isMember(); }
+    // Kazanılmış fırsatta prim alanları (aşama, tutar, temsilci, kazanma tarihi) yalnız yöneticinin; boş alan doldurulabilir.
+    // Kazanılmış servis: tutar, temsilci, kazanma tarihi, mali yıl ve durum yalnız yöneticinin (boş alan doldurulabilir).
+    function svcWonLock() {
+      let o = resource.data;
+      let n = request.resource.data;
+      return !(o.get('status', '') in ['Kazanıldı', 'Onaylandı']) || (
+        n.get('status', '') in ['Kazanıldı', 'Onaylandı']
+        && (o.get('amount', 0) == 0 || o.get('amount', 0) == '' || o.get('amount', 0) == null || n.get('amount', 0) == o.get('amount', 0))
+        && (o.get('assignedTo', '') == '' || o.get('assignedTo', '') == null || n.get('assignedTo', '') == o.get('assignedTo', ''))
+        && (o.get('wonAt', '') == '' || o.get('wonAt', '') == null || n.get('wonAt', '') == o.get('wonAt', ''))
+        && (o.get('fiscalYear', 0) == 0 || o.get('fiscalYear', 0) == null || n.get('fiscalYear', 0) == o.get('fiscalYear', 0))
+      );
+    }
+    // Sözleşme cirosu: tutar/temsilci/yıl sabit; geçmiş dönemler silinemez ve değişmez. Yeni dönem yalnız kazanılmış
+    // yenilemeden (mtRenewal) açılır; mtRenewal yalnız gerçekten KAZANILDI bir fırsatın tutarını aşmayacak şekilde yazılır.
+    function maintNewTerm() {
+      let o = resource.data;
+      let n = request.resource.data;
+      let old = o.get('mtTerms', []);
+      return o.get('mtRenewal', null) != null
+        && n.get('mtTerms', []).size() == old.size() + 1
+        && n.get('mtTerms', []).hasAll(old)
+        && ((o.get('amount', 0) == '' || o.get('amount', 0) == null)
+          ? n.get('mtTerms', [])[old.size()].amount == 0
+          : float(n.get('mtTerms', [])[old.size()].amount) == float(o.get('amount', 0)))
+        && (n.get('mtTerms', [])[old.size()].assignedTo == o.get('assignedTo', '') || o.get('assignedTo', '') == null)
+        && n.get('amount', 0) == o.mtRenewal.amount
+        && n.get('mtTermYear', null) == o.mtRenewal.year
+        && n.get('mtTermDate', null) == o.mtRenewal.wonAt
+        && (n.get('assignedTo', '') == o.mtRenewal.assignedTo || n.get('assignedTo', '') == o.get('assignedTo', ''))
+        && n.get('mtRenewal', null) == null;
+    }
+    function maintRenewalOk() {
+      let n = request.resource.data;
+      let y = n.get('mtRenewal', null);
+      return y == resource.data.get('mtRenewal', null) || (y != null
+        && get(/databases/$(database)/documents/opportunities/$(y.oppId)).data.stage == 'KAZANILDI'
+        && (y.amount == 0 || y.amount <= float(get(/databases/$(database)/documents/opportunities/$(y.oppId)).data.value) + 0.01));
+    }
+    function maintLock() {
+      let o = resource.data;
+      let n = request.resource.data;
+      return maintNewTerm() || (
+        maintRenewalOk()
+        && n.get('mtTerms', []) == o.get('mtTerms', [])
+        && (o.get('amount', 0) == 0 || o.get('amount', 0) == '' || o.get('amount', 0) == null || n.get('amount', 0) == o.get('amount', 0))
+        && (o.get('assignedTo', '') == '' || o.get('assignedTo', '') == null || n.get('assignedTo', '') == o.get('assignedTo', ''))
+        && (o.get('fiscalYear', 0) == 0 || o.get('fiscalYear', 0) == null || n.get('fiscalYear', 0) == o.get('fiscalYear', 0))
+        && (o.get('mtTermYear', 0) == 0 || o.get('mtTermYear', 0) == null || n.get('mtTermYear', 0) == o.get('mtTermYear', 0))
+        && (o.get('mtTermDate', '') == '' || o.get('mtTermDate', '') == null || n.get('mtTermDate', '') == o.get('mtTermDate', ''))
+      );
+    }
+    // Sözleşme silip yeniden açmak kilidi aşmasın: cirosu olan kaydı yalnız yönetici siler.
+    function maintNoRevenue() {
+      let o = resource.data;
+      return (o.get('amount', 0) == 0 || o.get('amount', 0) == '' || o.get('amount', 0) == null) && o.get('mtTerms', []).size() == 0;
+    }
+    function oppWonLock() {
+      let o = resource.data;
+      let n = request.resource.data;
+      return o.get('stage', '') != 'KAZANILDI' || (
+        n.get('stage', '') == 'KAZANILDI'
+        && (o.get('value', '') == '' || o.get('value', '') == 0 || o.get('value', '') == null || n.get('value', '') == o.get('value', ''))
+        && (o.get('assignedTo', '') == '' || o.get('assignedTo', '') == null || n.get('assignedTo', '') == o.get('assignedTo', ''))
+        && (o.get('wonAt', '') == '' || o.get('wonAt', '') == null || n.get('wonAt', '') == o.get('wonAt', ''))
+        && (o.get('quotationId', '') == '' || o.get('quotationId', '') == null || o.get('quotationDeleted', false) == true || n.get('quotationId', '') == o.get('quotationId', ''))
+      );
+    }
+    // Kazanılmış işin teklif talebinde hazırlayan / temsilci / bağlı fırsat yalnız yöneticinin.
+    function proposalWonLock() {
+      let o = resource.data;
+      let n = request.resource.data;
+      return o.get('opportunityId', '') == ''
+        || o.get('opportunityId', '') == null
+        || !exists(/databases/$(database)/documents/opportunities/$(o.get('opportunityId', '')))
+        || get(/databases/$(database)/documents/opportunities/$(o.get('opportunityId', ''))).data.get('stage', '') != 'KAZANILDI'
+        || (n.get('preparedBy', '') == o.get('preparedBy', '')
+            && n.get('salesRep', '') == o.get('salesRep', '')
+            && n.get('opportunityId', '') == o.get('opportunityId', ''));
+    }
     // Fırsatlar: OLUŞTURMA yalnız yönetici (elle) ya da gönderilen teklif talebinden otomatik (kimlik 'opp_'+talepId ve talep durumu 'Gönderildi').
     // Okuma/güncelleme/silme: aktif kullanıcılar (mevcut kullanım korunur).
     // Silme: yumuşak silme (deletedAt) yalnız yönetici yazabilir; kalıcı silme yalnız yönetici (30 gün sonra otomatik temizlik de yönetici oturumundadır).
@@ -56,6 +136,7 @@ service cloud.firestore {
         && (request.resource.data.get('stage', '') != 'KAZANILDI'
             || resource.data.get('stage', '') == 'KAZANILDI'
             || request.resource.data.get('quotationId', '') != '')
+        && oppWonLock()
       ));
       allow delete: if isAdmin();
       allow create: if isAdmin() || (
@@ -70,12 +151,12 @@ service cloud.firestore {
     // Kalıcı silme yalnız yönetici.
     match /proposals/{id} {
       allow read, create: if isMember();
-      allow update: if isMember() && (
-        request.resource.data.get('deletedAt', '') == ''
-        || isAdmin()
-        || (resource.data.get('status', '') == 'Hazırlanıyor' && resource.data.get('opportunityId', '') == ''
-            && (resource.data.get('preparedBy', '') == myName() || resource.data.get('salesRep', '') == myName() || resource.data.get('createdBy', '') == myName()))
-      );
+      allow update: if isMember() && (isAdmin() || (
+        proposalWonLock()
+        && (request.resource.data.get('deletedAt', '') == ''
+          || (resource.data.get('status', '') == 'Hazırlanıyor' && resource.data.get('opportunityId', '') == ''
+              && (resource.data.get('preparedBy', '') == myName() || resource.data.get('salesRep', '') == myName() || resource.data.get('createdBy', '') == myName())))
+      ));
       allow delete: if isAdmin();
     }
     // Potansiyeller (erken aşama takip; fırsat/prim/hedefe girmez): herkes okur/yazar. Silme: yönetici veya kaydı açan.
@@ -86,7 +167,8 @@ service cloud.firestore {
     // Servis/fırsat silme: yalnız admin (imzalı belge bağlı olabilir).
     match /services/{id} {
       allow read: if isMember();
-      allow create, update: if isMember();
+      allow create: if isMember();
+      allow update: if isMember() && (isAdmin() || svcWonLock());
       allow delete: if isAdmin();
     }
     match /serviceOpps/{id} {
@@ -94,7 +176,11 @@ service cloud.firestore {
       allow create, update: if isMember();
       allow delete: if isAdmin();
     }
-    match /maintenances/{id}  { allow read, write: if isMember(); }
+    match /maintenances/{id} {
+      allow read, create: if isMember();
+      allow update: if isMember() && (isAdmin() || maintLock());
+      allow delete: if isMember() && (isAdmin() || maintNoRevenue());
+    }
     match /visits/{id}        { allow read, write: if isMember(); }
     match /appointments/{id}  { allow read, write: if isMember(); }
     // İmzalı (status=='tamam') checklist/servis formu yasal delildir.
@@ -238,10 +324,30 @@ service cloud.firestore {
         || n.get('revOf', '') != ''
         || (n.get('talep', false) == true && n.get('perfDisi', false) == true);
     }
+    // Elle açılmış görevde vade, iptal ve performans dışı işareti görevi verenin; atanan yalnız DEVREDERKEN değiştirebilir
+    // (devir görevi TALEP yapar ve yeni vade verebilir). İptali yalnız veren/yönetici koyar ve kaldırır.
+    // Otomatik görevde durum/vade serbest (sistem eşitler); performans dışına alma yalnız devirle (yeni atanana) olur.
+    function taskPerfOk() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return n.get('assignedTo', '') != o.get('assignedTo', '')
+        || (n.get('talep', false) == o.get('talep', false) && n.get('perfDisi', false) == o.get('perfDisi', false));
+    }
+    function taskPlanOk() {
+      let n = request.resource.data;
+      let o = resource.data;
+      return taskGiver(o) == myName() || (
+        (n.get('status', '') == 'iptal') == (o.get('status', '') == 'iptal')
+        && (n.get('assignedTo', '') != o.get('assignedTo', '') || (
+          n.get('dueDate', '') == o.get('dueDate', '')
+          && n.get('talep', false) == o.get('talep', false)
+          && n.get('perfDisi', false) == o.get('perfDisi', false))));
+    }
     function taskApproveOk() {
       let n = request.resource.data;
       let o = resource.data;
-      return isAdmin() || o.get('autoGenerated', false) == true || (
+      return isAdmin() || (o.get('autoGenerated', false) == true && taskPerfOk()) || (
+        o.get('autoGenerated', false) != true &&
         n.get('autoGenerated', false) == o.get('autoGenerated', false)
         && (n.get('assignedBy', '') == o.get('assignedBy', '') || n.get('assignedBy', '') == o.get('createdBy', ''))
         && (n.get('status', '') != 'onaylandi' || o.get('status', '') == 'onaylandi' || giverNotAssignee(o))
@@ -249,6 +355,7 @@ service cloud.firestore {
         && (n.get('talep', false) == o.get('talep', false) || n.get('talep', false) == true)
         && (n.get('perfDisi', false) == o.get('perfDisi', false) || n.get('perfDisi', false) == true)
         && (n.get('assignedTo', '') == o.get('assignedTo', '') || n.get('assignedTo', '') == myName() || n.get('talep', false) == true)
+        && taskPlanOk()
       );
     }
     match /tasks/{id} {
@@ -290,12 +397,21 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Kişiye özel Tam Prim: yalnız yönetici. N/A kayıtları: yönetici; kişi kendi kaydını okur.
+    match /primUser/{email} {
+      allow read, write: if isAdmin();
+    }
+    match /evalUser/{email} {
+      allow read: if isAdmin() || (isMember() && request.auth.token.email == email);
+      allow write: if isAdmin();
+    }
+
     // --- Ayarlar ---
-    // config (aktif mali yıl) ve targets (yıllık hedefler; dashboard herkese gösterir): aktif kullanıcılar okur.
-    // Geri kalanı (primLedger = ödenen prim tutarları, evalConfig = prim parametreleri, strategy, ai = API anahtarı): yalnız yönetici.
+    // config (aktif mali yıl), targets (yıllık hedefler) ve strategy (hedef sektör/büyüklük; puan hesabında kullanılır): aktif kullanıcılar okur.
+    // Geri kalanı (primLedger = ödenen prim tutarları, evalConfig = prim parametreleri, ai = API anahtarı): yalnız yönetici.
     // Yazma: her zaman yalnız yönetici.
     match /settings/{doc} {
-      allow read:  if isMember() && (doc in ['config', 'targets'] || isAdmin());
+      allow read:  if isMember() && (doc in ['config', 'targets', 'strategy'] || isAdmin());
       allow write: if isAdmin();
     }
 
@@ -305,7 +421,10 @@ service cloud.firestore {
     match /yearCloses/{closeId} {
       allow read: if isMember();
       allow create: if isAdmin();
-      allow update, delete: if false;
+      // Kopya değiştirilemez; tek istisna: eski kapanışlardaki kişiye özel alanların kullanıcı listesinden ayıklanması.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['users']);
+      allow delete: if false;
       match /items/{itemId} {
         allow read: if isMember();
         allow create: if isAdmin()

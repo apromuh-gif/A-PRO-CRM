@@ -28,6 +28,7 @@ try{
   seed('opportunities',[F('acik'),F('kayip'),F('ert'),F('kazan',{quotationId:'q1',value:5000}),F('silinecek',{value:777}),F('eskiKazanim',{stage:'KAZANILDI',wonAt:'2026-05-01',value:2000})]);
   seed('tasks',[{id:'t1',title:'ZT görev',assignedTo:SATIS.displayName,status:'yapilacak',dueDate:'2026-12-20',fiscalYear:2026,createdAt:'2026-12-01'}]);
   db.collection=n=>colRef(n);
+  const gercekTx=db.runTransaction, sahteTx=async f=>f({ get:r=>r.get(), set:(r,d)=>r.set(d) }); db.runTransaction=sahteTx;
   db.batch=()=>{ const ops=[]; return { set:(r,d)=>ops.push([r,d]), commit:async()=>{ for(const [r,d] of ops) await r.set(d); } }; };
   window.fetch=async()=>({ ok:true, json:async()=>({success:true,data:[]}), text:async()=>'' });
   window.showToast=m=>toasts.push(String(m)); window.confirm=()=>true;
@@ -76,14 +77,14 @@ try{
   eq('4 2026 gösterge paneli aynı', onceDash, dash());
   eq('4 salt okunur şeridi', true, (()=>{ render(); const b=document.getElementById('apro-past-view'); return !!b && b.textContent.includes('salt okunur'); })());
   // 5) Kapatılmış yılda yazma engeli (gerçek SDK prototipleri: istek ağa çıkmadan reddedilir)
-  const sahte=db.collection; db.collection=real.coll; const sb=db.batch; db.batch=real.batch;
+  const sahte=db.collection; db.collection=real.coll; const sb=db.batch; db.batch=real.batch; db.runTransaction=gercekTx;
   const dene=async f=>{ try{ await f(); return 'YAZILDI'; }catch(e){ return /salt okunur/.test(e.message)?'engellendi':e.message; } };
   eq('5 set/update/delete/add/batch/transaction', ['engellendi','engellendi','engellendi','engellendi','engellendi','engellendi'], [
     await dene(()=>db.collection('zt').doc('x').set({a:1})), await dene(()=>db.collection('zt').doc('x').update({a:1})), await dene(()=>db.collection('zt').doc('x').delete()),
     await dene(()=>db.collection('zt').add({a:1})), await dene(()=>{ const b=db.batch(); b.set(db.collection('zt').doc('x'),{a:1}); return b.commit(); }), await dene(()=>db.runTransaction(async()=>{})) ]);
   eq('5 form kaydı reddedilir', 'engellendi', await dene(()=>saveOpp(Object.assign({}, state.opportunities.find(o=>o.id==='acik'), {value:1}), true)));
   eq('5 kullanıcı uyarılır', true, toasts.some(t=>t.includes('salt okunur')));
-  db.collection=sahte; db.batch=sb;
+  db.collection=sahte; db.batch=sb; db.runTransaction=sahteTx;
   eq('5 arşivde başlayan arka plan işi yazmaz', ['bitti',false], await (async()=>{ const n=M.size; await planSync(); await maintSyncTask({},{}); await shipReqTaskSync(true); return ['bitti', M.size!==n]; })());
   M.delete('customers/c1');
   // 6) Güncel yıla dönüş: canlı veriler geri gelir

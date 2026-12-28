@@ -2,7 +2,7 @@
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
-const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskStats','personelTaskPunctual','personelTaskDogruluk','taskCancel','taskReopen'].map(fn).join('\n');
+const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','personelTaskDogruluk','taskCancel','taskReopen'].map(fn).join('\n');
 (async()=>{
   let answers=[]; const toasts=[];
   const ctx={ today:()=>'2026-12-18', stamp:()=>({}), prompt:()=>answers.shift(), showToast:m=>toasts.push(m), playBeep:()=>{},
@@ -14,7 +14,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','personelTaskStats'
       {id:'d',title:'Asıl',assignedTo:'y',dueDate:'2026-12-10',status:'revizyon',revOpen:'e'},
       {id:'e',title:'↩ Revizyon 1: Asıl',assignedTo:'y',dueDate:'2026-12-20',status:'yapilacak',revOf:'d'} ] },
     personelSaveDoc:async(c,d)=>{ ctx.state.tasks=ctx.state.tasks.filter(x=>x.id!==d.id).concat([d]); } };
-  vm.createContext(ctx); vm.runInContext(src, ctx);
+  ctx.PUAN_DUZELTME_YIL=2027; vm.createContext(ctx); vm.runInContext(src, ctx);
   const T=id=>ctx.state.tasks.find(x=>x.id===id);
   const before={ st:ctx.personelTaskStats('x','p',true), pu:ctx.personelTaskPunctual('x','p',true), dg:ctx.personelTaskDogruluk('x','p') };
   assert.strictEqual(before.st.openOverdue,2); assert.strictEqual(before.st.takenAway,1);
