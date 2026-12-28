@@ -12399,6 +12399,7 @@ function planSync(){
     }
     try{ await projRaporGorevSync(); }catch(e){ console.warn('projRaporGorevSync', e); }   // eski plandaki projeler dahil
     try{ await shipReqTaskSync(); }catch(e){ console.warn('shipReqTaskSync', e); }         // hazırlanan sevkin depo görevi kapansın
+    try{ await hkTpSync(); }catch(e){ console.warn('hkTpSync', e); }                       // Teklif Programı'nda gönderilen / onaylanan hakediş
     planRemind();
     ipRemindApproval();
   }).catch(function(e){ console.warn('planSync', e); });
@@ -12766,7 +12767,7 @@ function projGorevUyarilari(t){
   const out=[], hk=/^hakedis_(.+)_(\d{4})_(\d{2})$/.exec(t.dedupeKey||'');
   if(hk){
     const per=hk[2]+'-'+hk[3], rec=hkList(o).find(r=>r.period===per);
-    if(!rec || _projHkAcik(rec)) out.push(hkPeriodLabel(per)+' hakedişi müşteriye gönderilmedi (Hakediş sekmesi: tutarı girip "Müşteriye gönderildi" ya da "Bu ay hakediş yok").');
+    if(!rec || _projHkAcik(rec)) out.push(hkPeriodLabel(per)+' hakedişi müşteriye gönderilmedi ('+(rec&&rec.tpId?'Teklif Programı\'nda hakedişi "Gönderildi" yapın':'Hakediş sekmesi: tutarı girip "Müşteriye gönderildi" ya da "Bu ay hakediş yok"')+').');
     const r=_projRaporMetni(o); if(r) out.push(r);
     out.push(...projProgramUyari(o));
   }
@@ -15266,43 +15267,54 @@ async function hkSetAmount(oppId, id, v){
   const o=_hkCur(oppId); if(!o) return;
   if(hkList(o).some(r=>r.id===id && r.tpId)) return;   // bağlı kaydın tutarı Teklif Programı'ndan gelir
   const amt=Math.max(0, Number(String(v).replace(',','.'))||0);
-  await hkSave(oppId, hkList(o).map(r=>{ if(r.id!==id) return r; const x=Object.assign({}, r, {amount:amt}); delete x.currency; return x; }));   // elle giriş ₺'dir
+  await hkSave(oppId, hkList(o).map(r=>{ if(r.id!==id) return r; const x=Object.assign({}, r, {amount:amt}); delete x.currency; delete x.netPayable; return x; }));   // elle giriş ₺'dir
 }
+const _HK_FATURA_SONRASI = { faturalandi:1, tahsil:1 };   // fatura kesildikten sonra Teklif Programı kaydı değiştirmez
+const _HK_TP_UYARI = 'Gönderme ve onay Teklif Programı\'ndaki hakedişte işaretlenir (geri almak da orada).';
 async function hkAdvance(oppId, id){
   let o=_hkCur(oppId); if(!o) return;
   let rec=hkList(o).find(r=>r.id===id); if(!rec) return;
+  if(rec.tpId && !_HK_FATURA_SONRASI[rec.status]){
+    // Faturalandı demeden önce onayın hâlâ geçerli olduğu okunur (okunamazsa kayıttaki duruma bakılır).
+    await hkTpLoad(o, true); await hkTpApply(oppId);
+    o=_hkCur(oppId); if(!o) return;
+    rec=hkList(o).find(r=>r.id===id); if(!rec) return;
+    if(rec.status!=='onaylandi'){ showToast('⚠️ '+_HK_TP_UYARI,'#d97706'); return; }
+  }
+  const list=hkList(o);
   const i=HAKEDIS_ST.findIndex(x=>x.v===rec.status); if(i<0 || i>=HAKEDIS_ST.length-1) return;
   const next=HAKEDIS_ST[i+1].v;
-  let sabit={};
-  if(next==='gonderildi' && rec.tpId){
-    // Gönderilen tutar kayda sabitlenir: o anki Teklif Programı değeri alınamadan "gönderildi" denmez.
-    if(!hkTpQid(o)){ showToast('⚠️ Bağlı teklif okunamıyor; bağlantıyı kaldırıp tutarı elle girin.','#d97706'); return; }
-    await hkTpLoad(o, true);
-    o=_hkCur(oppId); if(!o) return;
-    rec=hkList(o).find(r=>r.id===id); if(!rec || rec.status!=='hazirlaniyor') return;
-    const e=hkTpState(o), p=e && !e.error && hkTpPeriod(o, rec.tpId);
-    if(!p){ showToast('⚠️ Teklif Programı\'ndaki güncel tutar alınamadı; hakediş gönderilmiş sayılmadı. Tekrar deneyin.','#dc2626'); return; }
-    sabit=_hkSnap(p);
-    if(!sabit.amount){ showToast('⚠️ Teklif Programı\'nda bu hakedişin tutarı sıfır.','#d97706'); return; }
-  } else if(next==='gonderildi' && !(Number(rec.amount)>0)){ showToast('⚠️ Önce hakediş tutarını girin.','#d97706'); return; }
+  if(next==='gonderildi' && !(Number(rec.amount)>0)){ showToast('⚠️ Önce hakediş tutarını girin.','#d97706'); return; }
   const dateKey={gonderildi:'sentAt', onaylandi:'approvedAt', faturalandi:'invoicedAt', tahsil:'paidAt'}[next];
-  const upd=Object.assign({}, rec, sabit, {status:next}); upd[dateKey]=today();
-  const list=hkList(o);
+  const upd=Object.assign({}, rec, {status:next}); upd[dateKey]=today();
   await hkSave(oppId, list.map(r=>r.id===id?upd:r));
   // Müşteri onayladı → fatura görevi (dedupeKey'li). Fatura görevi kapanınca mevcut zincir "Tahsilat takibi" görevini açar.
-  if(next==='onaylandi' && rec.tpId && !(Number(rec.amount)>0)) showToast('✅ Hakediş onaylandı. Tutar artı olmadığı için fatura görevi açılmadı.','#d97706');
-  else if(next==='onaylandi'){
-    const cn=_custName(o.customerId);
-    await autoCreateTask({ dedupeKey:'fatura_hakedis_'+o.id+'_'+rec.period, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — Hakediş '+rec.no+' ('+hkPeriodLabel(rec.period)+')',
-      desc:'Müşteri hakedişi onayladı. Hakediş tutarı: '+(rec.currency ? hkMoney(rec.amount, rec.currency)+' (KDV hariç)' : tl(rec.amount))+'. Faturayı kesin; fatura görevi kapanınca tahsilat takibi görevi açılır.',
-      dept:'fatura', context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:'hakedis', dueOffset:3, priority:'yuksek' });
-    showToast('✅ Hakediş onaylandı — fatura görevi açıldı.');
-  } else showToast('✅ Durum: '+HAKEDIS_ST[i+1].l);
+  if(next==='onaylandi'){ await hkFaturaGorev(_hkCur(oppId)||o, upd); showToast('✅ Hakediş onaylandı — fatura görevi açıldı.'); }
+  else showToast('✅ Durum: '+HAKEDIS_ST[i+1].l);
+}
+// Onaylı hakedişin fatura görevi: onaylıysa açık durur; Teklif Programı'nda onay geri alınırsa iptal edilir, yeniden onayda açılır.
+async function hkFaturaGorev(o, rec){
+  if(_HK_FATURA_SONRASI[rec.status]) return;
+  const key='fatura_hakedis_'+o.id+'_'+rec.period;
+  const t=(state.tasks||[]).map(normTask).find(x=>x.dedupeKey===key);
+  const gerek = rec.status==='onaylandi' && Number(rec.amount)>0 && !rec.gorevYok;
+  if(!gerek){
+    if(t && t.autoGenerated && !taskIsClosed(t)) await personelSaveDoc('tasks', Object.assign({}, t, { status:'iptal', hkAuto:true,
+      comments:(t.comments||[]).concat([{ by:'sistem', text:'Hakediş artık onaylı değil; fatura görevi iptal edildi.', at:today() }]), ...stamp() }));
+    return;
+  }
+  const cn=_custName(o.customerId);
+  const desc='Müşteri hakedişi onayladı. Hakediş tutarı: '+(rec.currency ? hkMoney(rec.amount, rec.currency)+' (KDV hariç) · ödenecek '+hkMoney(rec.netPayable, rec.currency) : tl(rec.amount))+'. Faturayı kesin; fatura görevi kapanınca tahsilat takibi görevi açılır.';
+  if(!t) await autoCreateTask({ id:key, dedupeKey:key, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — Hakediş '+rec.no+' ('+hkPeriodLabel(rec.period)+')',
+    desc, dept:'fatura', context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:'hakedis', dueOffset:3, priority:'yuksek' });
+  else if(t.status==='iptal' && t.hkAuto) await personelSaveDoc('tasks', Object.assign({}, t, { status:'yapilacak', hkAuto:false, desc,
+    comments:(t.comments||[]).concat([{ by:'sistem', text:'↺ Hakediş yeniden onaylandı; görev yeniden açıldı.', at:today() }]), ...stamp() }));
 }
 async function hkBack(oppId, id){
   const o=_hkCur(oppId); if(!o) return;
   const list=hkList(o); const rec=list.find(r=>r.id===id); if(!rec) return;
   const i=HAKEDIS_ST.findIndex(x=>x.v===rec.status); if(i<=0) return;
+  if(rec.tpId && !_HK_FATURA_SONRASI[rec.status]){ showToast('⚠️ '+_HK_TP_UYARI,'#d97706'); return; }
   if(!confirm('Hakediş durumu "'+HAKEDIS_ST[i-1].l+'" aşamasına geri alınsın mı?')) return;
   await hkSave(oppId, list.map(r=>r.id===id?Object.assign({}, r, {status:HAKEDIS_ST[i-1].v}):r));
 }
@@ -15338,8 +15350,9 @@ function hkSumText(list){
   return keys.length ? keys.map(c=>hkMoney(Math.round(by[c].sum*100)/100, by[c].doviz?c:'')).join(' · ') : tl(0);
 }
 function hkSummary(list){
-  const part=f=>hkSumText(list.map(r=>f(r)?r:Object.assign({}, r, {amount:0})));   // her döviz her satırda görünsün
-  return { count:list.length, total:part(()=>true), paid:part(r=>r.status==='tahsil'), pending:part(r=>r.status!=='tahsil') };
+  // Toplam hakediş KDV hariç; tahsilat bağlı kayıtta ödenecek tutar (KDV dahil, kesintiler sonrası) üzerinden.
+  const part=(f,odenecek)=>hkSumText(list.map(r=>Object.assign({}, r, {amount: !f(r) ? 0 : (odenecek && r.currency && r.netPayable!=null ? r.netPayable : r.amount)})));
+  return { count:list.length, total:part(()=>true), paid:part(r=>r.status==='tahsil', true), pending:part(r=>r.status!=='tahsil', true) };
 }
 // ─── Teklif Programı Hakediş bağlantısı: CRM yalnız OKUR; eşleme dönem `id` iledir (CRM `no` yeniden numaralanır). ───
 const HAKEDIS_TP_ST = { DRAFT:'Taslak', SENT:'Gönderildi', APPROVED:'Onaylı' };
@@ -15381,15 +15394,50 @@ function hkTpLoad(o, force){
   return e.busy;
 }
 function _hkSnap(p){ return { tpNo:p.no, currency:p.currency||'TRY', amount:Number(p.amount)||0, netPayable:Number(p.netPayable)||0 }; }
-// Ekranda görünen hali: "Hazırlanıyor"da tutar canlı; sonrasında kayıtta sabit, fark varsa `farkli`.
+const _hkGun=x=>{ const s=String(x||''); return s.length>10 ? _ymd(new Date(s)) : s; };
+// Bağlı kaydın Teklif Programı'na göre olması gereken hali. Faturalanmış / tahsil edilmiş kayıt değişmez.
+function _hkTpDerive(r, p){
+  if(_HK_FATURA_SONRASI[r.status]) return r;
+  const st = p.status==='APPROVED' ? 'onaylandi' : (p.status==='SENT' ? 'gonderildi' : 'hazirlaniyor');
+  const x=Object.assign({}, r, _hkSnap(p), {status:st});
+  if(st==='hazirlaniyor') delete x.sentAt; else { const d=_hkGun(p.sentAt)||r.sentAt; if(d) x.sentAt=d; }
+  if(st!=='onaylandi') delete x.approvedAt; else { const d=_hkGun(p.approvedAt)||r.approvedAt; if(d) x.approvedAt=d; }
+  return x;
+}
+function _hkSame(a, b){ return Object.keys(Object.assign({}, a, b)).every(k=>a[k]===b[k]); }
+// Ekranda görünen hali (yazmaz). Faturalanmış kayıtta tutar sabittir, fark varsa `farkli`.
 function hkView(o, r){
   if(!r.tpId) return r;
   const e=hkTpState(o), p=hkTpPeriod(o, r.tpId);
   if(!p) return (e && e.periods && !e.error) ? Object.assign({}, r, {kayip:true}) : r;
-  const s=_hkSnap(p);
-  if(r.status==='hazirlaniyor' && !r.yok) return Object.assign({}, r, s, {tpStatus:p.status});
-  const fark=s.amount!==Number(r.amount) || s.currency!==(r.currency||'TRY');
+  if(!_HK_FATURA_SONRASI[r.status]) return Object.assign({}, _hkTpDerive(r, p), {tpStatus:p.status});
+  const s=_hkSnap(p), fark=s.amount!==Number(r.amount) || s.currency!==(r.currency||'TRY');
   return Object.assign({}, r, {tpStatus:p.status}, fark?{farkli:{amount:s.amount, currency:s.currency}}:{});
+}
+// Okunan dönemleri bağlı kayıtlara yazar ve fatura görevlerini eşitler. Okuma başarısızsa hiçbir şeye dokunmaz.
+async function hkTpApply(oppId){
+  const o=_hkCur(oppId); if(!o) return;
+  const e=hkTpState(o); if(!e || !e.periods || e.error) return;
+  let degisti=false;
+  const list=hkList(o).map(r=>{
+    const p=r.tpId && hkTpPeriod(o, r.tpId); if(!p) return r;
+    const x=_hkTpDerive(r, p); if(_hkSame(r, x)) return r;
+    degisti=true; return x;
+  });
+  if(degisti) await hkSave(oppId, list);
+  for(const r of list){ if(r.tpId && hkTpPeriod(o, r.tpId)) await hkFaturaGorev(_hkCur(oppId)||o, r); }
+}
+// Arka plan eşitlemesi (planSync zincirinde, en sık 5 dk): gönderme/onay CRM'de proje ekranı açılmadan da görünür.
+let _hkTpSyncAt=0;
+async function hkTpSync(force){
+  if(typeof window!=='undefined' && window._archiveLock) return;   // kapatılmış yıl görünümü
+  if(state.sandbox || state.testMode || !state.currentUser) return;
+  if(!force && Date.now()-_hkTpSyncAt < 5*60*1000) return;
+  _hkTpSyncAt=Date.now();
+  const opps=(state.opportunities||[]).filter(o=>hkTpQid(o) && hkList(o).some(r=>r.tpId && !_HK_FATURA_SONRASI[r.status]));
+  for(const o of opps){
+    try{ await hkTpLoad(o, true); await hkTpApply(o.id); }catch(e){ console.warn('[hkTpSync]', o.id, e); }
+  }
 }
 function _hkAyEkle(period, n){ const d=new Date(Number(period.slice(0,4)), Number(period.slice(5,7))-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
 // Bir TP dönemi için seçilebilir aylar (ayda tek kayıt). Varsayılan: bitiş ayı; doluysa sonraki boş ay.
@@ -15413,20 +15461,25 @@ async function hkLink(oppId, tpId, month){
   const s=_hkSnap(p);
   if(eski && Number(eski.amount)>0 && !confirm(hkPeriodLabel(month)+' kaydındaki '+tl(eski.amount)+' yerine Teklif Programı tutarı '+hkMoney(s.amount, s.currency)+' yazılacak. Bağlansın mı?')) return;
   const rec=Object.assign({ id:'hk_'+month, period:month, status:'hazirlaniyor', createdAt:today(), createdBy:(state.currentUser&&state.currentUser.displayName)||'', note:'' }, eski||{}, s, { tpId, yok:false, yokNeden:'', yokBy:'' });
+  // Geçmişte onaylanmış (faturası belki çoktan kesilmiş) dönem bağlanırken görev sorulur.
+  if(p.status==='APPROVED' && s.amount>0 && !confirm('Bu hakediş Teklif Programı\'nda onaylı. Fatura görevi açılsın mı? (Faturası zaten kesildiyse İptal deyin, sonra "Faturalandı" işaretleyin.)')) rec.gorevYok=true;
   const all=list.filter(r=>r.period!==month).concat([rec]).sort((a,b)=>String(a.period).localeCompare(String(b.period))).map((r,i)=>Object.assign({}, r, {no:i+1}));
   await hkSave(oppId, all);
+  await hkTpApply(oppId);
   showToast('🔗 '+hkPeriodLabel(month)+' hakedişi bağlandı.');
 }
-// Hazırlanıyor kaydı elle girişe döner; gönderilmiş kayıtta sabitlenen tutar korunur.
+// Faturalanmamış kayıt elle girişe döner; faturalanmış kayıtta tutar korunur.
 async function hkUnlink(oppId, id){
   const o=_hkCur(oppId); if(!o) return;
   if(!confirm('Teklif Programı hakedişiyle bağlantı kaldırılsın mı?')) return;
+  let bos=null;
   await hkSave(oppId, hkList(o).map(r=>{
     if(r.id!==id) return r;
-    const x=Object.assign({}, r); delete x.tpId; delete x.tpNo; delete x.netPayable;
-    if(x.status==='hazirlaniyor'){ delete x.currency; x.amount=0; }
+    const x=Object.assign({}, r); delete x.tpId; delete x.tpNo; delete x.gorevYok;
+    if(!_HK_FATURA_SONRASI[x.status]){ delete x.currency; delete x.netPayable; delete x.sentAt; delete x.approvedAt; x.amount=0; x.status='hazirlaniyor'; bos=x; }
     return x;
   }));
+  if(bos) await hkFaturaGorev(_hkCur(oppId)||o, bos);
 }
 // Teklif Programı'nda bu projenin hakediş ekranı (proje kurulmamışsa kurulum).
 async function openHakedisWithSSO(oppId){
@@ -16385,7 +16438,7 @@ function buildHakedisTpBar(o){
   return h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginTop:'14px',background:'#f5f3ff',border:'1px solid #ddd6fe',borderRadius:'10px',padding:'10px 12px'}},
     btn('📑 Hakedişi aç',()=>openHakedisWithSSO(o.id),'#7c3aed','#fff','8px 15px',{fontSize:'13px',fontWeight:'800'}),
     h('span',{style:{fontSize:'12px',color:e&&e.error?'#b91c1c':'#5b21b6',flex:'1',minWidth:'160px'}}, durum),
-    h('a',{href:'#',style:{fontSize:'12px',color:'#6d28d9'},onclick:ev=>{ev.preventDefault();hkTpLoad(o,true);}},'↻ Yenile'));
+    h('a',{href:'#',style:{fontSize:'12px',color:'#6d28d9'},onclick:ev=>{ev.preventDefault();hkTpLoad(o,true).then(()=>hkTpApply(o.id));}},'↻ Yenile'));
 }
 // Teklif Programı'nda olup takipte karşılığı olmayan dönemler.
 function buildHakedisTpList(o, closed){
@@ -16418,12 +16471,14 @@ function buildHakedisBlock(o, isAdmin, closed){
       ? inp('Tutar (₺)', r.amount||'', v=>hkSetAmount(o.id, r.id, v), 'number', {}, 'change')
       : h('span',{style:{fontWeight:'800',color:Number(r.amount)<0?'#b91c1c':'#0f1f35'}}, hkMoney(r.amount, cur));
     if(editable){ amtEl.style.width='120px'; amtEl.style.padding='6px 9px'; amtEl.style.fontSize='13px'; }
-    const nextBtn = (!closed && !r.yok && HAKEDIS_NEXT_BTN[r.status]) ? btn(HAKEDIS_NEXT_BTN[r.status], ()=>hkAdvance(o.id, r.id), '#1e3a6e','#fff','6px 11px',{fontSize:'12px'}) : h('span');
+    const tpBekler = r.tpId && (r.status==='hazirlaniyor' || r.status==='gonderildi');
+    const nextBtn = (!closed && tpBekler) ? h('span',{style:{fontSize:'11px',color:'#6d28d9'}}, r.status==='gonderildi'?'Onay Teklif Programı\'nda':'Gönderme Teklif Programı\'nda')
+      : (!closed && !r.yok && HAKEDIS_NEXT_BTN[r.status]) ? btn(HAKEDIS_NEXT_BTN[r.status], ()=>hkAdvance(o.id, r.id), '#1e3a6e','#fff','6px 11px',{fontSize:'12px'}) : h('span');
     const dates=[r.sentAt&&('Gönderildi: '+_toTR(r.sentAt)), r.approvedAt&&('Onay: '+_toTR(r.approvedAt)), r.invoicedAt&&('Fatura: '+_toTR(r.invoicedAt)), r.paidAt&&('Tahsil: '+_toTR(r.paidAt))].filter(Boolean).join(' · ');
     const tpSatir = r.tpId ? h('div',{style:{fontSize:'11px',color:r.kayip?'#b91c1c':'#6d28d9',marginTop:'4px',display:'flex',gap:'10px',flexWrap:'wrap'}},
       h('span',{}, r.kayip ? '⚠️ Bağlı hakediş (HK-'+r.tpNo+') Teklif Programı\'nda bulunamadı.' : '🔗 Teklif Programı HK-'+r.tpNo+(r.tpStatus?' · '+(HAKEDIS_TP_ST[r.tpStatus]||r.tpStatus):'')+' · ödenecek '+hkMoney(r.netPayable, cur||'TRY')),
       r.farkli ? h('span',{style:{color:'#b45309',fontWeight:'700'}},'⚠️ Teklif Programı\'nda tutar artık '+hkMoney(r.farkli.amount, r.farkli.currency)) : h('span'),
-      (!closed && (r.status==='hazirlaniyor' || r.kayip)) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkUnlink(o.id,r.id);}},'bağlantıyı kaldır') : h('span')) : h('span');
+      (!closed && (!_HK_FATURA_SONRASI[r.status] || r.kayip)) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkUnlink(o.id,r.id);}},'bağlantıyı kaldır') : h('span')) : h('span');
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'9px 11px',marginBottom:'6px'}},
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
         h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},'Hakediş '+r.no+' · '+hkPeriodLabel(r.period)),
@@ -16435,7 +16490,7 @@ function buildHakedisBlock(o, isAdmin, closed){
         h('span',{},'Kümülatif: '+kum), dates?h('span',{},dates):h('span'),
         r.yok ? h('span',{},'Neden: '+(r.yokNeden||'')+(r.yokBy?' ('+r.yokBy+')':'')) : h('span'),
         (!closed && !r.tpId && r.status==='hazirlaniyor' && (r.yok || !(Number(r.amount)>0))) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkSetYok(o.id,r.id,!r.yok);}}, r.yok?'↩ hakediş var':'Bu ay hakediş yok') : h('span'),
-        (isAdmin && !closed && r.status!=='hazirlaniyor') ? h('a',{href:'#',style:{color:'#b45309'},onclick:e=>{e.preventDefault();hkBack(o.id,r.id);}},'↩ geri al') : h('span'),
+        (isAdmin && !closed && r.status!=='hazirlaniyor' && !tpBekler && !(r.tpId && r.status==='onaylandi')) ? h('a',{href:'#',style:{color:'#b45309'},onclick:e=>{e.preventDefault();hkBack(o.id,r.id);}},'↩ geri al') : h('span'),
         isAdmin ? h('a',{href:'#',style:{color:'#dc2626'},onclick:e=>{e.preventDefault();hkDelete(o.id,r.id);}},'🗑 sil') : h('span'))
     );
   });
@@ -16447,7 +16502,7 @@ function buildHakedisBlock(o, isAdmin, closed){
         h('span',{style:{fontSize:'12px',fontWeight:'700',color:hkDay(o)?'#6d28d9':'#dc2626'}}, hkDay(o)?('Her ayın '+hkDay(o)+'\'i'):'⚠ Hakediş günü seçilmedi'),
         closed ? h('span') : btn('+ Hakediş ekle', ()=>hkAddManual(o.id), '#f5f3ff','#6d28d9','5px 11px',{fontSize:'12px',border:'1px solid #c4b5fd'})),
       list.length ? h('div',{}, ...rows) : h('div',{style:{fontSize:'12px',color:T4,padding:'6px 0'}},'Henüz hakediş kaydı yok. '+(hkDay(o)?('Hakediş günü gelince (her ayın '+hkDay(o)+'\'i) o ayın kaydı ve görevi otomatik açılır; '):'Önce yukarıdan hakediş gününü seçin; ')+'geçmiş dönemler için "+ Hakediş ekle" kullanın.'),
-      list.length ? h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f1f35',marginTop:'6px'}},'Toplam hakediş (KDV hariç): '+S.total+' · Tahsil edilen: '+S.paid+' · Bekleyen: '+S.pending) : h('span'),
+      list.length ? h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f1f35',marginTop:'6px'}},'Toplam hakediş (KDV hariç): '+S.total+' · Tahsil edilen: '+S.paid+' · Bekleyen: '+S.pending+(list.some(r=>r.currency)?' (bağlı hakedişte ödenecek tutar: KDV dahil, kesinti sonrası)':'')) : h('span'),
       buildHakedisTpList(o, closed))
   );
 }
