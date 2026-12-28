@@ -15415,17 +15415,37 @@ function hkView(o, r){
   return Object.assign({}, r, {tpStatus:p.status}, fark?{farkli:{amount:s.amount, currency:s.currency}}:{});
 }
 // Okunan dönemleri bağlı kayıtlara yazar ve fatura görevlerini eşitler. Okuma başarısızsa hiçbir şeye dokunmaz.
+// Yazma SUNUCUDAKİ kayıttan türetilir: bayat kalmış bir sekme fatura / tahsilat durumunu ya da yeni ayları ezmesin.
 async function hkTpApply(oppId){
   const o=_hkCur(oppId); if(!o) return;
   const e=hkTpState(o); if(!e || !e.periods || e.error) return;
-  let degisti=false;
-  const list=hkList(o).map(r=>{
-    const p=r.tpId && hkTpPeriod(o, r.tpId); if(!p) return r;
-    const x=_hkTpDerive(r, p); if(_hkSame(r, x)) return r;
-    degisti=true; return x;
-  });
-  if(degisti) await hkSave(oppId, list);
-  for(const r of list){ if(r.tpId && hkTpPeriod(o, r.tpId)) await hkFaturaGorev(_hkCur(oppId)||o, r); }
+  const turet=kayitlar=>{
+    let degisti=false;
+    const list=kayitlar.map(r=>{
+      const p=r.tpId && hkTpPeriod(o, r.tpId); if(!p) return r;
+      const x=_hkTpDerive(r, p); if(_hkSame(r, x)) return r;
+      degisti=true; return x;
+    });
+    return { list, degisti };
+  };
+  let list=null;
+  if(state.testMode){   // deneme / test: yalnız bellek
+    const x=turet(hkList(o)); list=x.list; if(x.degisti) await hkSave(oppId, list);
+  } else {
+    try{
+      const ref=db.collection('opportunities').doc(String(oppId));
+      await db.runTransaction(async tx=>{
+        list=null;
+        const sn=await tx.get(ref); if(!sn.exists || sn.data().deletedAt) return;
+        const x=turet(hkList(sn.data())); list=x.list;
+        if(x.degisti) tx.set(ref, Object.assign({ hakedisler:JSON.parse(JSON.stringify(list)) }, stamp()), { merge:true });
+      });
+    }catch(err){ console.warn('[hkTpApply]', oppId, err); return; }
+    const son=_hkCur(oppId);
+    if(list && son && JSON.stringify(hkList(son))!==JSON.stringify(list))
+      setState({ opportunities:(state.opportunities||[]).map(x=>x.id===oppId ? Object.assign({}, x, { hakedisler:list }) : x) });
+  }
+  for(const r of (list||[])){ if(r.tpId && hkTpPeriod(o, r.tpId)) await hkFaturaGorev(_hkCur(oppId)||o, r); }
 }
 // Arka plan eşitlemesi (planSync zincirinde, en sık 5 dk): gönderme/onay CRM'de proje ekranı açılmadan da görünür.
 let _hkTpSyncAt=0;
