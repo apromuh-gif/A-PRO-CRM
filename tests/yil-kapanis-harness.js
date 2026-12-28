@@ -155,6 +155,10 @@ try{
   inp=kutu.querySelector('input[type=number]'); inp.value='80'; inp.dispatchEvent(new Event('change')); await bekle();
   eq('12 onaylanınca yazılır', 1, yazilan());
   kutu.remove(); delete PMOD.perfOpen[MUH.email];
+  // 13) Deneme yılı notu çeyrek kapanmadan da görünür
+  gun('2026-12-28'); state.yearCloses=[]; state.primLedger={}; state.users=[ADMIN,MUH];
+  const pk=renderPersonelPrim('2026-12');
+  eq('13 kapanmamış 2026 çeyreğinde deneme yılı notu', true, pk.textContent.indexOf('2026 deneme yılıdır')>=0);
 }catch(e){ fail++; res.push('ÇALIŞMA HATASI: '+e.message+' '+String(e.stack||'').split('\n').slice(1,3).join(' | ')); }
 finally{
   window.Date=RD; window._archiveLock=false;
