@@ -34,42 +34,13 @@ assert.strictEqual(c.payPartsAt(P(),2027,1),null);
 assert.strictEqual(c.payPartsAt(P({2026:[{q:1,parts:{proje:50,satis:50}}]}),2026,1),null,'2027 öncesi pay yok');
 assert.strictEqual(c.payPartsAt(P(S({proje:100})),2027,1),null);
 assert.strictEqual(c.personelScore(P(),'2027-03').parts,undefined);
-assert.strictEqual(c.personelPrim(P(),'2027-03').parts,undefined);
+assert.strictEqual(c.personelPrim(P(),'2026-03').parts,undefined);
 // 2) 70/30 ağırlıklı puan
 const u=P(S({proje:70,satis:30}));
 const sc=c.personelScore(u,'2027-03');
 W(sc.skor,0.7*0.9+0.3*0.6); W(sc.skorGate,sc.skor); W(sc.coverage,1); assert.strictEqual(sc.rows.length,2); W(sc.rows[0].weightEff,0.7); W(sc.rows[1].weightEff,0.3);
 assert(/Satış %30/.test(sc.rows[1].label)); assert.strictEqual(sc.parts.length,2);
-// 3) 70/30 prim: tek Tam Prim (ana departman), pay ağırlığı
-bases=[]; let pr=c.personelPrim(u,'2027-03');
-assert(bases.every(x=>x===2000),'her payda ana departman Tam Primi: '+bases);
-W(pr.base,2000); W(pr.earnedToDate,0.7*2000*0.3+0.3*2000*0.15); W(pr.thisQuarterPayable,pr.earnedToDate); W(pr.rows[0].amt+pr.rows[1].amt,pr.earnedToDate); W(pr.payAdj,0);
-assert(pr.kpiMissing,'bir payda veri eksikse kayıt kapalı'); assert(pr.pass);
-// kişiye özel tutar
-W(c.personelPrim(P(S({proje:70,satis:30}),{primBaseByYear:{2027:4000}}),'2027-03').base,4000);
-// 4) bir payın kapısı kapalı → yalnız diğeri öder
-gate.satis=false; pr=c.personelPrim(u,'2027-03'); W(pr.earnedToDate,0.7*2000*0.3); assert(pr.pass); assert.strictEqual(pr.parts.filter(x=>x.pass).length,1);
-gate.proje=false; pr=c.personelPrim(u,'2027-03'); assert(!pr.pass && /Proje Grubu/.test(pr.failReason) && /Satış/.test(pr.failReason)); W(pr.earnedToDate,0);
-gate={proje:true,satis:true};
-// 5) önceki ödeme toplamdan BİR kez düşülür
-paid=300; pr=c.personelPrim(u,'2027-06'); W(pr.earnedToDate,0.7*2000*0.6+0.3*2000*0.3); W(pr.thisQuarterPayable,pr.earnedToDate-300); paid=0;
-// 6) pay 3. çeyrekte değişirse 1-2. çeyrek hak edişi değişmez
-const d=P({2027:[{q:1,parts:{proje:70,satis:30}},{q:3,parts:{proje:20,satis:80}}]});
-const E2=c.personelPrim(u,'2027-06').earnedToDate;
-W(c.personelPrim(d,'2027-06').earnedToDate,E2);
-W(c.personelPrim(d,'2027-09').earnedToDate, E2 + 0.2*2000*(0.9-0.6) + 0.8*2000*(0.45-0.3));
-// sonradan tanımlanan pay önceki çeyreği %100 ana departmanla tutar
-const g=P({2027:[{q:2,parts:{proje:50,satis:50}}]});
-W(c.personelPrim(g,'2027-03').earnedToDate,2000*0.3);
-W(c.personelPrim(g,'2027-06').earnedToDate,2000*0.3 + 0.5*2000*0.3 + 0.5*2000*0.15);
-W(c.personelPrim(g,'2027-06').rows.reduce((x,r)=>x+r.amt,0)+c.personelPrim(g,'2027-06').payAdj, c.personelPrim(g,'2027-06').earnedToDate);
-// 6b) kapı değişince: payın olmadığı çeyreğin satışı yazılmaz, kazanılmamış para düşülmez
-gate={proje:true, satis:m=>m>3};
-const g2=P({2027:[{q:2,parts:{proje:50,satis:50}}]});
-W(c.personelPrim(g2,'2027-06').earnedToDate, 2000*0.3 + 0.5*2000*0.3 + 0.5*2000*(0.3-0.15));
-gate={proje:true, satis:m=>m<=3};
-W(c.personelPrim(g2,'2027-06').earnedToDate, 2000*0.3 + 0.5*2000*0.3);
-gate={proje:true,satis:true};
+// 3-6) Paylı PRİM (tek Tam Prim, çeyrek dondurma, pay değişimi) 2027 motorunda: tests/prim-2027-motor-test.js (gerçek kodla)
 // 7) görevler: her görev tek payda
 const parts={proje:0.7,satis:0.3}, ctx=dep=>({name:'A',parts,main:'proje',dept:dep});
 const gorevler=[{dept:'satis'},{dept:'satinalma'},{context:'proje'},{dept:'teknik',context:'servis'},{context:'genel'},{dept:'proje',context:'proje'}].map(t=>({...t,assignedTo:'A'}));

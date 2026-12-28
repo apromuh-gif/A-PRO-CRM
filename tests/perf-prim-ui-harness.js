@@ -160,7 +160,9 @@ function checkBordro(per){
     ov.remove();
   });
 }
-[2026,2027].forEach(Y=>{
+// Bu düzeneğin beklenen değerleri 2026 formülüdür. 2027+ kuralları (kademe, kalite eşiği, çeyrek puanı, eksik veri)
+// gerçek kodla tests/prim-2027-*.js içinde sınanır.
+[2026].forEach(Y=>{
   runUI(Y,12,31,Y+'-12',null,()=>{ checkCards(Y+'-12',(u,pr,t,tag)=>has(tag,t,'Q4 henüz kapanmadı')); checkBordro(Y+'-12'); });
   runUI(Y,11,30,Y+'-11',null,()=>{ checkCards(Y+'-11'); checkBordro(Y+'-11'); });
   runUI(Y,6,30,Y+'-06',null,()=>{ checkCards(Y+'-06'); checkBordro(Y+'-06'); });

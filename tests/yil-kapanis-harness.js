@@ -171,7 +171,7 @@ try{
       state.opportunities=[{id:'o1',assignedTo:'S',stage:'KAZANILDI',value:1000,wonAt:y+'-02-10',createdAt:y+'-01-10',sector:DEFAULT_STRATEGY.targetSectors[0]}];
       state.proposals=[]; state.tasks=[]; state.appointments=[];
       state.visits=Array.from({length:240},(_,i)=>({id:'v'+i,assignedTo:'S',date:y+'-01-15'}));
-      state.evaluations=[{id:'e1',personName:'S',personEmail:S.email,period:y+'-02',managerScore:5,criteria:{}}]; };
+      state.evaluations=[{id:'e1',personName:'S',personEmail:S.email,period:y+'-02',managerScore:5,criteria:{}},{id:'e2',personName:'S',personEmail:S.email,period:y+'-03',qScore:5,criteria:{}}]; };   // 2027+: çeyrek puanı
     const bas=(fn,period)=>{ const p=docPaginate, o=docShowOverlay; let cap=[];
       window.docPaginate=b=>{cap=b;return [];}; window.docShowOverlay=()=>{};
       try{ fn(S,period,true); } finally { window.docPaginate=p; window.docShowOverlay=o; }

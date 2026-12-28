@@ -7,7 +7,7 @@ const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')
   if(one.trim().endsWith('}') && one.split('{').length===one.split('}').length) return one+'\n';
   return html.slice(i, html.indexOf('\n}\n',i)+3); };
 let fail=0; const test=async(ad,f)=>{ try{ await f(); console.log('  ✓ '+ad); }catch(e){ fail++; console.log('  ✗ '+ad+' — '+String(e.message).split('\n')[0]+(e.actual!==undefined?' ['+e.actual+' != '+e.expected+']':'')); } };
-const ctxOf=(names,extra)=>{ const c=Object.assign({_PAY:null, PUAN_DUZELTME_YIL:2027, _fsGet:ref=>ref.get()},extra||{}); vm.createContext(c); vm.runInContext(names.map(fn).join('\n'),c); return c; };
+const ctxOf=(names,extra)=>{ const c=Object.assign({_PAY:null, _QW:null, PUAN_DUZELTME_YIL:2027, _fsGet:ref=>ref.get()},extra||{}); vm.createContext(c); vm.runInContext(names.map(fn).join('\n'),c); return c; };
 const J=x=>JSON.parse(JSON.stringify(x));
 (async()=>{
 // ── Gizli prim bilgileri ──

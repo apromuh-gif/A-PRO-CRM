@@ -383,6 +383,18 @@ service cloud.firestore {
     // Prim (para tutarları): yalnız yönetici
     match /prim/{id}          { allow read, write: if isAdmin(); }
 
+    // Yönetici puanına itiraz (2027+): personel yalnız kendi itirazını bir kez yazar ve okur; değiştirme/silme yönetici.
+    function itirazCreateOk(id) {
+      return isMember()
+        && request.resource.data.personEmail == request.auth.token.email
+        && id == request.auth.token.email + '_' + string(request.resource.data.year) + 'Q' + string(request.resource.data.q);
+    }
+    match /primItiraz/{id} {
+      allow read: if isAdmin() || (isMember() && resource.data.personEmail == request.auth.token.email);
+      allow create: if itirazCreateOk(id);
+      allow update, delete: if isAdmin();
+    }
+
     // AI raporları (aylık / 3 aylık / geçmiş): yalnız yönetici (Araçlar menüsü zaten yöneticiye özel).
     match /reports/{id}       { allow read, write: if isAdmin(); }
 

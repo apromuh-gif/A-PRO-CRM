@@ -118,7 +118,9 @@ const E27={
     D1:{sayim_dogruluk:.8,sevk_sure:1/3,mal_kabul:.5,depo_duzen:.7,gorev_disiplin:GD,evrak_duzen:.6,yonetici:.8},
   };
 const EXP={2026:E27,2027:E27};
-[2026,2027].forEach(Y=>{
+// Bu düzeneğin beklenen değerleri 2026 formülüdür. 2027+ kuralları (kademe, kalite eşiği, çeyrek puanı, eksik veri)
+// gerçek kodla tests/prim-2027-*.js içinde sınanır.
+[2026].forEach(Y=>{
   // Aralık (yıl sonu): tüm kriterler + prim
   run(Y,12,31,()=>{
     const per=Y+'-12';
