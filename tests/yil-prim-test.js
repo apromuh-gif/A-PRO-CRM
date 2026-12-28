@@ -8,7 +8,7 @@ const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m'));
 const line=n=>html.match(new RegExp('^const '+n+' *=.*$','m'))[0];
 const RD=Date; let NOW=new RD(2027,2,31,12).getTime();
 class FD extends RD{ constructor(...a){ if(!a.length) super(NOW); else super(...a); } static now(){ return NOW; } }
-const ctx={state:{}, Date:FD, PUAN_DUZELTME_YIL:2027}; vm.createContext(ctx);
+const ctx={state:{}, Date:FD, PUAN_DUZELTME_YIL:2027, _PAY:null}; vm.createContext(ctx);
 vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
   'function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
   'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',

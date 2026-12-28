@@ -16,7 +16,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_closedForPerf','_
     _taskFormGate:()=>'', _planTaskGate:()=>'', projUyariOnay:()=>true, _taskParentClosed:()=>false, _taskServiceRelated:()=>false, _triggerTaskChain:r=>log.chain.push(r.id), TASK_STATUS_META:{},
     state:{ currentUser:{displayName:'Veren'}, tasks:[{id:'1', title:'Çizim', assignedTo:'x', assignedBy:'Veren', dueDate:'2026-12-10', status:'devam', needsApproval:true, linkType:'opportunity', linkId:'p', lockStage:'montaj', planKey:'tasarim'}] },
     personelSaveDoc:async(c,d)=>{ ctx.state.tasks=ctx.state.tasks.filter(x=>x.id!==d.id).concat([d]); } };
-  ctx.PUAN_DUZELTME_YIL=2027; vm.createContext(ctx); vm.runInContext(src, ctx);
+  ctx.PUAN_DUZELTME_YIL=2027; ctx._PAY=null; vm.createContext(ctx); vm.runInContext(src, ctx);
   const T=id=>ctx.state.tasks.find(x=>x.id===id), rev=()=>ctx.state.tasks.filter(x=>x.revOf==='1'), oran=()=>ctx.personelTaskPunctual('x','p',true);
 
   await ctx.taskSetStatus(T('1'),'tamamlandi'); assert.strictEqual(T('1').completedAt,'2026-12-09');

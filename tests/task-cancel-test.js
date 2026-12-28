@@ -14,7 +14,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_closedForPerf','_
       {id:'d',title:'Asıl',assignedTo:'y',dueDate:'2026-12-10',status:'revizyon',revOpen:'e'},
       {id:'e',title:'↩ Revizyon 1: Asıl',assignedTo:'y',dueDate:'2026-12-20',status:'yapilacak',revOf:'d'} ] },
     personelSaveDoc:async(c,d)=>{ ctx.state.tasks=ctx.state.tasks.filter(x=>x.id!==d.id).concat([d]); } };
-  ctx.PUAN_DUZELTME_YIL=2027; vm.createContext(ctx); vm.runInContext(src, ctx);
+  ctx.PUAN_DUZELTME_YIL=2027; ctx._PAY=null; vm.createContext(ctx); vm.runInContext(src, ctx);
   const T=id=>ctx.state.tasks.find(x=>x.id===id);
   const before={ st:ctx.personelTaskStats('x','p',true), pu:ctx.personelTaskPunctual('x','p',true), dg:ctx.personelTaskDogruluk('x','p') };
   assert.strictEqual(before.st.openOverdue,2); assert.strictEqual(before.st.takenAway,1);
