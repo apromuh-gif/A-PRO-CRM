@@ -83,6 +83,18 @@ function mk({ recs=[], periods=[], ok=true, status=200, sandbox=false, q='q1', d
   await c.hkUnlink('o1','hk_2026-10'); r=c.o().hakedisler[0];
   assert(!r.tpId && !r.currency && r.amount===0);
 
+  // Gönderilmiş / tahsil edilmiş ₺ kaydın ayına bağlanamaz; o ay varsayılan da olmaz
+  for(const st of ['gonderildi','tahsil']){
+    c=mk({ recs:[R('2026-10',{amount:50000,status:st})], periods:[P('p1',1,'2026-10-31')] }); await c.load();
+    const m=c.hkMonthOptions(c.o(), P('p1',1,'2026-10-31'));
+    assert.strictEqual(m.def,'2026-11'); assert(!m.opts.some(x=>x.v==='2026-10'));
+    await c.hkLink('o1','p1','2026-10'); r=c.o().hakedisler[0];
+    assert.deepStrictEqual([r.amount,r.currency,r.tpId,c.log.writes],[50000,undefined,undefined,0]);
+  }
+  // Bağlantısı kaldırılıp geri alınan döviz kaydına elle yazılan tutar ₺ olur
+  c=mk({ recs:[R('2026-10',{amount:5,currency:'EUR'})] });
+  await c.hkSetAmount('o1','hk_2026-10','900'); assert.strictEqual(c.o().hakedisler[0].currency,undefined);
+
   // Toplamlar döviz bazında ayrı, ₺ önce
   const s=c.hkSummary([ {amount:500,status:'tahsil'}, {amount:1000.5,currency:'EUR',status:'gonderildi'}, {amount:-100,currency:'EUR',status:'tahsil'} ]);
   assert.strictEqual(s.count,3);

@@ -15266,7 +15266,7 @@ async function hkSetAmount(oppId, id, v){
   const o=_hkCur(oppId); if(!o) return;
   if(hkList(o).some(r=>r.id===id && r.tpId)) return;   // bağlı kaydın tutarı Teklif Programı'ndan gelir
   const amt=Math.max(0, Number(String(v).replace(',','.'))||0);
-  await hkSave(oppId, hkList(o).map(r=>r.id===id ? Object.assign({}, r, {amount:amt}) : r));
+  await hkSave(oppId, hkList(o).map(r=>{ if(r.id!==id) return r; const x=Object.assign({}, r, {amount:amt}); delete x.currency; return x; }));   // elle giriş ₺'dir
 }
 async function hkAdvance(oppId, id){
   let o=_hkCur(oppId); if(!o) return;
@@ -15395,7 +15395,7 @@ function _hkAyEkle(period, n){ const d=new Date(Number(period.slice(0,4)), Numbe
 // Bir TP dönemi için seçilebilir aylar (ayda tek kayıt). Varsayılan: bitiş ayı; doluysa sonraki boş ay.
 function hkMonthOptions(o, p){
   const end=String(p.periodEnd).slice(0,7), list=hkList(o);
-  const dolu=new Set(list.filter(r=>r.tpId).map(r=>r.period));
+  const dolu=new Set(list.filter(r=>r.tpId || r.status!=='hazirlaniyor').map(r=>r.period));   // gönderilmiş kaydın tutarı sabittir
   const all=new Set(list.map(r=>r.period));
   for(let n=-6;n<=6;n++) all.add(_hkAyEkle(end,n));
   const free=[...all].filter(x=>!dolu.has(x)).sort();
@@ -15409,6 +15409,7 @@ async function hkLink(oppId, tpId, month){
   if(list.some(r=>r.tpId===tpId)) return;
   const eski=list.find(r=>r.period===month);
   if(eski && eski.tpId){ showToast('⚠️ '+hkPeriodLabel(month)+' ayında bağlı bir hakediş var; başka ay seçin.','#d97706'); return; }
+  if(eski && eski.status!=='hazirlaniyor'){ showToast('⚠️ '+hkPeriodLabel(month)+' hakedişi müşteriye gönderilmiş; önce geri alın ya da başka ay seçin.','#d97706'); return; }
   const s=_hkSnap(p);
   if(eski && Number(eski.amount)>0 && !confirm(hkPeriodLabel(month)+' kaydındaki '+tl(eski.amount)+' yerine Teklif Programı tutarı '+hkMoney(s.amount, s.currency)+' yazılacak. Bağlansın mı?')) return;
   const rec=Object.assign({ id:'hk_'+month, period:month, status:'hazirlaniyor', createdAt:today(), createdBy:(state.currentUser&&state.currentUser.displayName)||'', note:'' }, eski||{}, s, { tpId, yok:false, yokNeden:'', yokBy:'' });

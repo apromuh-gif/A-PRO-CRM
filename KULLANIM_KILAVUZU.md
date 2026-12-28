@@ -689,7 +689,7 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 - Tüm saha işleri %100 → **İmalat ve montaj** kapanır, **Test ve devreye alma** açılır; öncesinde ikisi elle kapatılamaz. Montaj vadesi = programın saha bitişi.
 - Program revizyonunda açık işlerin vadesi kayar (elle değiştirilen korunur); programdan çıkan işin görevi performansa sayılmadan kapanır.
 - Engel kalmayınca aşama kendiliğinden ilerler. Saha raporu test bitene kadar istenir.
-- Görevler ekranındaki **🧭 Sıradaki işin** kartı: sıradaki görev + saha raporu en geç günü. Hakediş tutarı elle girilir.
+- Görevler ekranındaki **🧭 Sıradaki işin** kartı: sıradaki görev + saha raporu en geç günü. Teklifi bağlı olmayan projede hakediş tutarı elle girilir.
 
 ### Revizyon
 - Onay bekleyen ya da son 30 günde kapanmış görevde **↩ Revizyon iste**: gerekçe + düzeltme süresi (iş günü).
