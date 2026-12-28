@@ -6221,7 +6221,7 @@ function primKisiDurum(g){
   const ek=(g.ekDeptler||[]).filter(d=>d && d!==g.anaDept).map(ad);
   const tekTutar = 'Bu kişi için TEK tutar girilir; departman departman ayrı tutar girilmez. Ana departman: '+(ana||'seçilmedi')+'.'
     + (ek.length ? ' Ek departmanlar ('+ek.join(', ')+') puana ve prime yalnız aşağıdaki "Departman payları"nda pay verilirse girer ('+PRIM_ODEME_ILK_YIL+' ve sonrası).' : '');
-  const yilNotu = primDenemeYili(g.yil) ? g.yil+' deneme yılıdır: bu tutarla ödeme yapılmaz. Gerçek tutarları yıl '+PRIM_ODEME_ILK_YIL+' olunca girin.' : '';
+  const yilNotu = primDenemeYili(g.yil) ? g.yil+' deneme yılıdır: bu tutarla ödeme yapılmaz. Gerçek tutar için '+PRIM_ODEME_ILK_YIL+' yılını seçip girin.' : '';
   const r=(tur,baslik,uyari)=>({tur, baslik, uyari:uyari||'', tekTutar, yilNotu});
   if(!g.anaDept) return r('deptyok','Önce ana departmanı seçin','Ana departman seçilmeden prim hesaplanmaz.');
   if(v!=='' && !(Number(v)>=0)) return r('hatali','Geçersiz tutar','Yalnız 0 ya da daha büyük bir rakam yazın.');
@@ -6229,14 +6229,33 @@ function primKisiDurum(g){
   if(Number(v)===0) return r('sifir','Geçerli tutar: €0 — bu kişiye prim yok','0 yazılırsa bu kişiye prim hesaplanmaz. Departman tutarı geçerli olsun istiyorsanız kutuyu boş bırakın.');
   return r('kisi','Geçerli tutar: '+eur(Number(v))+' / yıl — kişiye özel');
 }
+// Tutar girilebilen yıllar: aktif mali yıl ve (daha sonraysa) ilk ödeme yılı.
+function primYilSecenek(fy){ return [...new Set([Number(fy), Math.max(Number(fy), PRIM_ODEME_ILK_YIL)])]; }
+// Dokunulan yılları uygular: boş → o yılın kişiye özel tutarı silinir. sifir: yeni 0 yazılan yıllar (onay ister).
+function primYilUygula(mevcut, girdiler){
+  const pby={...(mevcut||{})}, sifir=[];
+  for(const y of Object.keys(girdiler||{}).sort()){
+    const v=String(girdiler[y]==null?'':girdiler[y]).trim();
+    if(v===''){ delete pby[y]; continue; }
+    if(!(Number(v)>=0)) return {hata:y+' için kişiye özel Tam Prim geçerli bir tutar olmalı (boş = departman).'};
+    if(Number(v)===0 && pby[y]!==0) sifir.push(y);
+    pby[y]=Number(v);
+  }
+  return {pby, sifir};
+}
 // Belirgin, yönlendirici kutu. Yazdıkça yalnız kendi metnini günceller (yeniden çizim yok).
-function primKisiKutusu(eu, inputEl, yil){
+function primKisiKutusu(eu, inputEl, yillar){
+  let yil=Number(eu._primYil);
   const durum=h('div',{style:{fontSize:'15px',fontWeight:'800',margin:'8px 0 4px'}});
   const uyari=h('div',{style:{fontSize:'12px',fontWeight:'700',lineHeight:'1.5',borderRadius:'8px',padding:'8px 10px',marginBottom:'6px'}});
   const tek=h('div',{style:{fontSize:'12px',color:'#451a03',lineHeight:'1.6'}});
   const yilN=h('div',{style:{fontSize:'11px',color:'#4338ca',fontWeight:'700',marginTop:'6px'}});
+  const baslik=h('div',{style:{fontSize:'15px',fontWeight:'800',color:'#92400e',marginBottom:'4px'}});
+  const sekmeler=yillar.map(y=>btn(y+(primDenemeYili(y)?' (deneme)':''), ()=>{ eu._primYil=String(y); yil=y; inputEl.value=eu._primGir[y]; guncelle(); },'#fff','#92400e','7px 16px',{fontSize:'13px',fontWeight:'800',border:'2px solid #d97706'}));
   Object.assign(inputEl.style,{fontSize:'18px',fontWeight:'800',border:'2px solid #d97706',background:'#fff',color:'#1f2937'});
   const guncelle=()=>{
+    baslik.textContent='💰 KİŞİYE ÖZEL TAM PRİM — '+yil;
+    sekmeler.forEach((b,i)=>{ const sec=yillar[i]===yil; b.style.background=sec?'#d97706':'#fff'; b.style.color=sec?'#fff':'#92400e'; });
     const cfg=(state.evalConfig&&state.evalConfig[eu.department]) || DEFAULT_EVAL_CONFIG[eu.department] || {};
     const d=primKisiDurum({girilen:inputEl.value, yil, anaDept:eu.department||'', ekDeptler:eu.extraDepts||[], deptTutar:cfg.primBase||0});
     durum.textContent=(d.tur==='kisi'?'✅ ':d.tur==='departman'?'🏢 ':'⚠ ')+d.baslik;
@@ -6246,10 +6265,11 @@ function primKisiKutusu(eu, inputEl, yil){
     tek.textContent='ℹ '+d.tekTutar;
     yilN.textContent=d.yilNotu; yilN.style.display=d.yilNotu?'block':'none';
   };
-  inputEl.addEventListener('input', ()=>{ eu._primInp=inputEl.value; guncelle(); });
-  const temizle=btn('↺ Departman tutarını kullan',()=>{ inputEl.value=''; eu._primInp=''; guncelle(); },'#fff','#92400e','7px 12px',{fontSize:'12px',border:'1px solid #d97706',whiteSpace:'nowrap'});
+  inputEl.addEventListener('input', ()=>{ eu._primGir[yil]=inputEl.value; guncelle(); });
+  const temizle=btn('↺ Departman tutarını kullan',()=>{ inputEl.value=''; eu._primGir[yil]=''; guncelle(); },'#fff','#92400e','7px 12px',{fontSize:'12px',border:'1px solid #d97706',whiteSpace:'nowrap'});
   const box=h('div',{style:{background:'#fffbeb',border:'3px solid #f59e0b',borderRadius:'12px',padding:'14px',margin:'6px 0 14px',boxShadow:'0 0 0 4px rgba(245,158,11,.25)'}},
-    h('div',{style:{fontSize:'15px',fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'💰 KİŞİYE ÖZEL TAM PRİM — '+yil),
+    baslik,
+    yillar.length>1 ? h('div',{style:{display:'flex',gap:'8px',margin:'4px 0 10px'}}, ...sekmeler) : h('span'),
     h('div',{style:{fontSize:'12px',color:'#78350f',marginBottom:'8px'}},'Yıllık tutar (€), %100 performansta. Boş bırakılırsa departman tutarı geçerlidir.'),
     h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'}}, h('div',{style:{flex:'1',minWidth:'140px'}},inputEl), temizle),
     durum, uyari, tek, yilN);
@@ -6463,11 +6483,11 @@ function buildAdminModal() {
         const eDept = sel([{v:'',l:'— Departman seçin —'},...DEPARTMENTS], eu.department||'', v=>eu.department=v);
         const eExtra = extraDeptBox(eu);
         // Kişiye özel Tam Prim (aktif mali yıl, €/yıl). Boş → departman tutarı (⚙ Prim ayarları) geçerli.
-        const _pfy = String(activeFiscalYear());
-        if(eu._primInp===undefined) eu._primInp = ((eu.primBaseByYear||{})[_pfy]!=null ? String((eu.primBaseByYear||{})[_pfy]) : '');
-        const ePrim = inp('Boş = departman tutarı', eu._primInp, v=>eu._primInp=v, 'number');
+        const _yillar = primYilSecenek(activeFiscalYear());
+        if(!eu._primGir){ eu._primGir={}; _yillar.forEach(y=>{ const v=(eu.primBaseByYear||{})[y]; eu._primGir[y] = v!=null ? String(v) : ''; }); eu._primYil=String(_yillar[0]); }
+        const ePrim = inp('Boş = departman tutarı', eu._primGir[eu._primYil], ()=>{}, 'number');
         ePrim.placeholder='Boş = departman tutarı';
-        const primKutu = primKisiKutusu(eu, ePrim, Number(_pfy));
+        const primKutu = primKisiKutusu(eu, ePrim, _yillar);
         const payKutu = payKutusu(eu);
         const editPanel = h('div',{style:{marginTop:'12px',background:'#0d1f35',border:'1px solid #2563eb',borderRadius:'10px',padding:'14px'}},
           h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#60a5fa',marginBottom:'10px'}},'✏️ Kullanıcı Düzenle'),
@@ -6486,13 +6506,12 @@ function buildAdminModal() {
             btn('✓ Kaydet',async()=>{
               if(!eu.displayName){flash('⚠ Ad boş olamaz.',false);return;}
               if(!eu.department){flash('⚠ Departman seçimi zorunludur.',false);return;}
-              const _pv = String(eu._primInp==null?'':eu._primInp).trim();
-              if(_pv!=='' && !(Number(_pv)>=0)){flash('⚠ Kişiye özel Tam Prim geçerli bir tutar olmalı (boş = departman).',false);return;}
               const _rn = userRenameBlock(u.displayName, eu.displayName);
               if(_rn){ flash('⚠ '+_rn,false); return; }
-              const _pby = {...(u.primBaseByYear||{})};
-              if(_pv!=='' && Number(_pv)===0 && _pby[_pfy]!==0 && !confirm(eu.displayName+' için '+_pfy+' Tam Prim 0 € kaydedilecek: bu kişiye prim hesaplanmaz.\n\nDepartman tutarı geçerli olsun istiyorsanız İptal deyip kutuyu boş bırakın.')) return;
-              if(_pv==='' ) delete _pby[_pfy]; else _pby[_pfy] = Number(_pv);
+              const _pr = primYilUygula(u.primBaseByYear, eu._primGir);
+              if(_pr.hata){ flash('⚠ '+_pr.hata,false); showToast('⚠ '+_pr.hata,'#dc2626'); return; }
+              if(_pr.sifir.length && !confirm(eu.displayName+' için '+_pr.sifir.join(' ve ')+' Tam Prim 0 € kaydedilecek: bu kişiye prim hesaplanmaz.\n\nDepartman tutarı geçerli olsun istiyorsanız İptal deyip kutuyu boş bırakın.')) return;
+              const _pby = _pr.pby;
               const _pay = payKutu.sonuc();
               if(_pay.hata){ flash('⚠ '+_pay.hata,false); showToast('⚠ '+_pay.hata,'#dc2626'); return; }
               const list=users.map(x=>x.email===u.email?{...x,displayName:eu.displayName,isAdmin:eu.isAdmin,hasTarget:eu.hasTarget!==false,department:eu.department||'',extraDepts:(eu.extraDepts||[]).filter(d=>d!==eu.department),depo:!!eu.depo,kartvizitErisim:!!eu.kartvizitErisim,primBaseByYear:_pby,primPay:_pay.primPay}:x);

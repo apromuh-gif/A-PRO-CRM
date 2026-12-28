@@ -17,7 +17,7 @@ assert(/deneme yılı/.test(d({yil:2026}).yilNotu) && !d({yil:2027}).yilNotu);
 assert.strictEqual(d({anaDept:''}).tur,'deptyok');
 // ekran bağlantıları
 assert(/primKisiKutusu\(eu/.test(fn('buildAdminModal')),'düzenleme paneli');
-assert(/confirm\([^)]*0 €/.test(fn('buildAdminModal')),'0 kaydederken onay');
+assert(/confirm\([\s\S]{0,120}?0 €/.test(fn('buildAdminModal')),'0 kaydederken onay');
 assert(/editEmail/.test(fn('buildAdminModal')),'karttan doğrudan açma');
 assert(/type:'admin',item:\{editEmail:u\.email\}/.test(html),'prim kartında düğme');
 console.log('✅ kişiye özel prim ekranı testleri geçti');
@@ -27,3 +27,13 @@ assert(/_mod\.kul\b/.test(m),'taslak pencere nesnesinde');
 assert(/delete _mod\.item\.editEmail|_mod\.item\s*=\s*null/.test(m),'kısayol tüketilir');
 assert(/pr\.year===activeFiscalYear\(\)/.test(html),'düğme yalnız girişin yazıldığı yılda');
 console.log('✅ taslak koruma denetimleri geçti');
+// Yıl seçimi: 2026'dayken 2027 tutarı da girilebilir; yalnız dokunulan yıllar değişir.
+vm.runInContext(fn('primYilSecenek')+fn('primYilUygula'),c);
+const J=x=>JSON.parse(JSON.stringify(x));
+assert.deepStrictEqual(J(c.primYilSecenek(2026)),[2026,2027]); assert.deepStrictEqual(J(c.primYilSecenek(2027)),[2027]); assert.deepStrictEqual(J(c.primYilSecenek(2028)),[2028]);
+assert.deepStrictEqual(J(c.primYilUygula({2026:500},{2027:'3000'})),{pby:{2026:500,2027:3000},sifir:[]});
+assert.deepStrictEqual(J(c.primYilUygula({2026:500,2027:3000},{2026:'',2027:'3000'})),{pby:{2027:3000},sifir:[]});
+assert.deepStrictEqual(J(c.primYilUygula({2027:0},{2027:'0',2026:'0'})).sifir,['2026'],'yalnız yeni 0 onay ister');
+assert(/2027/.test(c.primYilUygula({},{2027:'-1'}).hata)); assert(c.primYilUygula({},{2026:'x'}).hata);
+assert(/primYilUygula\(/.test(fn('buildAdminModal')),'kaydetmede kullanılır');
+console.log('✅ yıl seçimi testleri geçti');
