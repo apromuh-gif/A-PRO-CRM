@@ -159,6 +159,124 @@ try{
   gun('2026-12-28'); state.yearCloses=[]; state.primLedger={}; state.users=[ADMIN,MUH];
   const pk=renderPersonelPrim('2026-12');
   eq('13 kapanmamış 2026 çeyreğinde deneme yılı notu', true, pk.textContent.indexOf('2026 deneme yılıdır')>=0);
+  // 14–17) Bordro/rapor deneme yılı ve test modu çıkışı
+  {
+    const S={email:'s@t.local',displayName:'S',department:'satis',active:true};
+    const kur=y=>{ state.users=[ADMIN,S]; state.yearCloses=[]; state.primLedger={}; state.testMode=false; state.sandbox=false;
+      state.evalConfig=JSON.parse(JSON.stringify(DEFAULT_EVAL_CONFIG)); state.evalConfig.satis.primBase=2000;
+      state.strategy=JSON.parse(JSON.stringify(DEFAULT_STRATEGY));
+      state.targetsByYear={[y]:{company:1000,serviceCompany:0,reps:{S:1000},serviceReps:{},profitReps:{S:20},activityReps:{}}};
+      state.profitByRep={S:{[y+'-02']:200}}; state.revenueByRep={S:{[y+'-02']:1000}}; state.profitStatus='ok'; state.perfKpiStatus={[y]:'ok'};
+      state.opportunities=[{id:'o1',assignedTo:'S',stage:'KAZANILDI',value:1000,wonAt:y+'-02-10',createdAt:y+'-01-10',sector:DEFAULT_STRATEGY.targetSectors[0]}];
+      state.proposals=[]; state.tasks=[]; state.appointments=[];
+      state.visits=Array.from({length:240},(_,i)=>({id:'v'+i,assignedTo:'S',date:y+'-01-15'}));
+      state.evaluations=[{id:'e1',personName:'S',personEmail:S.email,period:y+'-02',managerScore:5,criteria:{}}]; };
+    const bas=(fn,period)=>{ const p=docPaginate, o=docShowOverlay; let cap=[];
+      window.docPaginate=b=>{cap=b;return [];}; window.docShowOverlay=()=>{};
+      try{ fn(S,period,true); } finally { window.docPaginate=p; window.docShowOverlay=o; }
+      const d=document.createElement('div');
+      d.innerHTML=cap.map(b=>(b.title||'')+' '+(b.html||'')+' <table>'+(b.rows||[]).join('')+'</table>').join(' | ');
+      return {txt:d.textContent, rows:[...d.querySelectorAll('tr')].map(r=>r.textContent)}; };
+
+    kur(2026); gun('2026-12-28');
+    let pr=personelPrim(S,'2026-12'), tutar=eur(pr.thisQuarterPayable);
+    eq('14 örnek veri kapıyı geçiyor', true, pr.pass && pr.thisQuarterPayable>0);
+    let b=bas(printPrimBordro,'2026-12');
+    eq('14 2026 bordroda deneme yılı yazar', true, b.txt.indexOf('deneme yılı')>=0);
+    eq('14 2026 bordroda ödenecek tutar yok', false, b.rows.some(r=>r.indexOf('ödenecek')>=0 && r.indexOf(tutar)>=0));
+    eq('14 2026 bordroda "prim hak edildi" yok', false, b.txt.indexOf('prim hak edildi')>=0);
+    let r=bas(printPersonelReport,'2026-12');
+    eq('15 2026 raporda deneme yılı yazar', true, r.txt.indexOf('deneme yılı')>=0);
+    eq('15 2026 raporda ödenecek tutar yok', false, r.txt.indexOf('ödenecek prim')>=0 || r.txt.indexOf('Yıl başından hak edilen '+eur(pr.earnedToDate))>=0);
+
+    kur(2027); gun('2027-03-10'); b=bas(printPrimBordro,'2027-03'); r=bas(printPersonelReport,'2027-03');
+    eq('16 kapanmamış çeyrek bordroda tahmin', true, b.rows.some(x=>x.indexOf('Bu çeyrek tahmini')>=0) && !b.rows.some(x=>x.indexOf('ödenecek')>=0));
+    eq('16 kapanmamış çeyrek raporda tahmin', true, r.txt.indexOf('tahmini prim')>=0 && r.txt.indexOf('ödenecek prim')<0);
+    kur(2027); gun('2027-04-02'); pr=personelPrim(S,'2027-03'); b=bas(printPrimBordro,'2027-03'); r=bas(printPersonelReport,'2027-03');
+    eq('17 kapanmış 2027 çeyreğinde ödenecek tutar basılır', true, b.rows.some(x=>x.indexOf('Bu çeyrek ödenecek')>=0 && x.indexOf(eur(pr.thisQuarterPayable))>=0) && pr.thisQuarterPayable>0);
+    eq('17 kapanmış 2027 çeyreğinde raporda ödenecek', true, r.txt.indexOf('ödenecek prim')>=0);
+
+    kur(2027); gun('2027-04-02'); state.personelPeriod='2027-03';
+    state.primLedger={2027:{'s@t.local':{quarters:{},paid:0}}};
+    window.__yukle=window.loadAllData; window.loadAllData=async()=>{};
+    personelTestModeToggle('2027-03');
+    await savePrimLedger({2027:{'s@t.local':{quarters:{1:{amount:999,date:'2027-04-02'}},paid:999}}});
+    await setEvalNA(S,'2027-03','aktivite','deneme');
+    await personelTestModeExit(); window.loadAllData=window.__yukle;
+    eq('18 test modundan çıkınca sahte prim kaydı kalmaz', 0, state.primLedger[2027]['s@t.local'].paid);
+    eq('18 test modundan çıkınca N/A işareti kalmaz', false, !!((state.users.find(u=>u.email===S.email).evalNA||{})[2027]||{}).aktivite);
+  }
+  // 19–22) Test modunda hiçbir şey yazılmaz (ağ kapalıyken: engellenen yazma hemen döner, engellenmeyen bekler)
+  {
+    const gercekYukle=window.loadAllData; let yuklendi=0; window.loadAllData=async()=>{ yuklendi++; };
+    await db.disableNetwork();
+    const hemen=pr=>Promise.race([Promise.resolve(pr).then(()=>'engellendi',()=>'hata'), new Promise(r=>setTimeout(()=>r('yazmaya gitti'),600))]);
+    try{
+      state.users=[ADMIN,MUH]; state.sandbox=false; state.testMode=false; state.yearCloses=[];
+      state.evalConfig=JSON.parse(JSON.stringify(DEFAULT_EVAL_CONFIG)); state.evalConfig.satis.primBase=2000;
+      state.strategy=JSON.parse(JSON.stringify(DEFAULT_STRATEGY)); const hedefBoy=state.strategy.minProjectSize;
+      personelTestModeToggle('2027-03');
+      const ref=Object.getPrototypeOf(db).collection.call(db,'zz_test').doc('t');   // test dosyası db.collection'ı taklit eder; gerçek nesne gerekli
+      eq('19 test modunda set engellenir','engellendi', await hemen(ref.set({a:1})));
+      eq('19 test modunda update engellenir','engellendi', await hemen(ref.update({a:1})));
+      eq('19 test modunda delete engellenir','engellendi', await hemen(ref.delete()));
+      const b=db.batch(); b.set(ref,{a:1});
+      eq('19 test modunda toplu yazma engellenir','engellendi', await hemen(b.commit()));
+      const yanit=await real.fetch.call(window,TEKLIF_APP_URL+'/api/v1/crm/zz-test',{method:'POST'}).then(r=>r.status,()=>0);
+      eq('20 test modunda Teklif Programı yazması engellenir', 503, yanit);
+      const cfg=JSON.parse(JSON.stringify(state.evalConfig)); cfg.satis.primBase=9999;
+      eq('21 ayar kaydı bellekte uygulanır', true, (await Promise.race([saveEvalConfig(cfg), new Promise(r=>setTimeout(()=>r(false),600))])) && state.evalConfig.satis.primBase===9999);
+      await Promise.race([saveStrategy(Object.assign({},state.strategy,{minProjectSize:777})), new Promise(r=>setTimeout(r,600))]);
+      eq('21 strateji kaydı bellekte uygulanır', 777, state.strategy.minProjectSize);
+      state.users=state.users.map(u=>Object.assign({},u,{displayName:'DEGISTI'}));
+      await personelTestModeExit();
+      eq('22 çıkışta Tam Prim geri döner', 2000, state.evalConfig.satis.primBase);
+      eq('22 çıkışta strateji geri döner', hedefBoy, state.strategy.minProjectSize);
+      eq('22 çıkışta kullanıcılar geri döner', ADMIN.displayName, state.users[0].displayName);
+      eq('22 çıkışta veriler sunucudan yeniden yüklenir', 1, yuklendi);
+    } finally { window.loadAllData=gercekYukle; if(state.testMode) await personelTestModeExit(); }
+  }
+  // 23) Deneme modundan çıkınca ayar, prim defteri, N/A, strateji ve kullanıcılar geri döner
+  {
+    const gercekYukle=window.loadAllData; window.loadAllData=async()=>{};
+    try{
+      state.users=[ADMIN,MUH]; state.currentUser=ADMIN; state.sandbox=false; state.testMode=false; state.yearCloses=[]; state.primLedger={};
+      state.evalConfig=JSON.parse(JSON.stringify(DEFAULT_EVAL_CONFIG)); state.evalConfig.satis.primBase=2000;
+      state.strategy=JSON.parse(JSON.stringify(DEFAULT_STRATEGY)); const boy=state.strategy.minProjectSize;
+      sandboxEnter();
+      const cfg=JSON.parse(JSON.stringify(state.evalConfig)); cfg.satis.primBase=9999; await saveEvalConfig(cfg);
+      await saveStrategy(Object.assign({},state.strategy,{minProjectSize:777}));
+      await savePrimLedger({2027:{'x@t.local':{quarters:{1:{amount:5,date:'2027-04-02'}},paid:5}}});
+      await setEvalNA(MUH,'2027-03','aktivite','deneme');
+      await sandboxExit();
+      eq('23 deneme çıkışında Tam Prim', 2000, state.evalConfig.satis.primBase);
+      eq('23 deneme çıkışında strateji', boy, state.strategy.minProjectSize);
+      eq('23 deneme çıkışında prim defteri', '{}', JSON.stringify(state.primLedger));
+      eq('23 deneme çıkışında N/A', false, !!((state.users.find(u=>u.email===MUH.email).evalNA||{})[2027]||{}).aktivite);
+    } finally { window.loadAllData=gercekYukle; state.sandbox=false; state.testMode=false; }
+  }
+  // 24) Kullanıcılar penceresi: test modunda değişiklik yazılmaz, şifre e-postası gitmez, çıkışta geri döner
+  {
+    const gercekYukle=window.loadAllData; window.loadAllData=async()=>{};
+    const yazilan=[]; const oncekiColl=db.collection, oncekiReset=auth.sendPasswordResetEmail; let posta=0;
+    db.collection=n=>({doc:id=>({set:async()=>{yazilan.push(n);},delete:async()=>{yazilan.push(n);},get:async()=>({exists:false,data:()=>null})})});
+    auth.sendPasswordResetEmail=async()=>{ posta++; };
+    try{
+      state.users=[ADMIN,MUH]; state.currentUser=ADMIN; state.sandbox=false; state.testMode=false; state.yearCloses=[];
+      personelTestModeToggle('2027-03');
+      const pencere=buildAdminModal(); const dugmeler=()=>[...pencere.querySelectorAll('button')];
+      dugmeler().filter(b=>b.textContent==='Pasif').pop().click();   // ilk satır yöneticinin kendisi await new Promise(r=>setTimeout(r,100));
+      eq('24 test modunda kullanıcı bellekte değişir', true, state.users.some(u=>u.active===false));
+      eq('24 test modunda kullanıcı yazılmaz', 0, yazilan.length);
+      const anahtar=dugmeler().filter(b=>b.textContent==='🔑').pop(); anahtar.click();
+      const gonder=dugmeler().find(b=>/Sıfırlama|sıfırlama|Gönder/.test(b.textContent));
+      if(gonder){ gonder.click(); await new Promise(r=>setTimeout(r,100)); }
+      eq('24 şifre sıfırlama düğmesi bulundu', true, !!gonder);
+      eq('24 test modunda şifre e-postası gitmez', 0, posta);
+      await personelTestModeExit();
+      eq('24 çıkışta kullanıcı geri döner', false, state.users.some(u=>u.active===false));
+    } finally { db.collection=oncekiColl; auth.sendPasswordResetEmail=oncekiReset; window.loadAllData=gercekYukle; if(state.testMode) await personelTestModeExit(); }
+  }
 }catch(e){ fail++; res.push('ÇALIŞMA HATASI: '+e.message+' '+String(e.stack||'').split('\n').slice(1,3).join(' | ')); }
 finally{
   window.Date=RD; window._archiveLock=false;

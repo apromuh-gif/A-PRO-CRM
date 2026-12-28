@@ -2286,6 +2286,7 @@ async function saveStrategy(strategy) {
       targetSegment: strategy.targetSegment||'',
       minProjectSize: Number(strategy.minProjectSize)||0,
     };
+    if(state.testMode){ state.strategy = clean; showToast('🧪 Test modu — strateji kaydedilmedi'); return; }
     await db.collection('settings').doc('strategy').set(clean);
     state.strategy = clean;
     showToast('✅ Strateji kaydedildi!');
@@ -2323,6 +2324,10 @@ async function saveEvalConfig(cfg) {
       const c = cfg[dep]||{};
       out[dep] = { primBase:Number(c.primBase)||0, threshold:Number(c.threshold)||0, overCap:Math.max(1,Number(c.overCap)||1.5), overAccel:Number(c.overAccel)||1 };
     });
+    if(state.testMode){
+      Object.keys(out).forEach(dep=>{ state.evalConfig[dep] = Object.assign({}, state.evalConfig[dep]||DEFAULT_EVAL_CONFIG[dep], out[dep]); });
+      showToast('🧪 Test modu — prim ayarları kaydedilmedi'); return true;
+    }
     await db.collection('settings').doc('evalConfig').set(out);
     state.evalConfig = await loadEvalConfig();
     showToast('✅ Prim ayarları kaydedildi!');
@@ -6089,6 +6094,8 @@ function buildAdminModal() {
   }
 
   async function persistUsers(list) {
+    // Test modunda yalnız bellekte; çıkışta yedekten geri döner.
+    if(state.testMode){ users = list; state.users = list; rerender(); return; }
     try {
       // Kalan kullanıcıları kaydet (şifre Firestore'a YAZILMAZ — Firebase Auth tutar)
       for(const u of list) { const {password, ...rest} = u; await db.collection('users').doc(u.email).set(rest); }
@@ -6233,6 +6240,8 @@ function buildAdminModal() {
       if(editingId===u.email) {
         const isSelf = state.currentUser && state.currentUser.email===u.email;
         const savePw = async()=>{
+          // Şifre işlemleri Firebase Auth'a gider; Firestore engelinin dışındadır.
+          if(state.testMode||state.sandbox){ flash('🧪 Test/deneme modunda şifre değiştirilmez, e-posta gönderilmez.',false); return; }
           if(isSelf){
             if(!editPw||editPw.length<6){flash('⚠ Şifre en az 6 karakter olmalı.',false);return;}
             try{ await auth.currentUser.updatePassword(editPw); editingId=null; editPw=''; flash('✅ Şifreniz güncellendi.'); }
@@ -6299,6 +6308,8 @@ function buildAdminModal() {
             if(newU.password.length<6){flash('⚠ Şifre en az 6 karakter olmalı.',false);return;}
             if(!newU.department){flash('⚠ Departman seçimi zorunludur.',false);return;}
             if(users.find(u=>u.email.toLowerCase()===newU.email.toLowerCase())){flash('⚠ E-posta zaten kayıtlı.',false);return;}
+            // Auth hesabı Firestore engelinin dışındadır: test/deneme modunda gerçek hesap açılmaz.
+            if(state.testMode||state.sandbox){ flash('🧪 Test/deneme modunda kullanıcı hesabı açılmaz.',false); return; }
             // Firebase Auth hesabını ikincil app üzerinden oluştur — admin oturumu bozulmaz.
             try{
               const secApp = firebase.apps.find(a=>a.name==='secondary') || firebase.initializeApp(firebaseConfig,'secondary');
@@ -11099,6 +11110,8 @@ function printPrimBordro(person, period){
     : `<span style="background:#fee2e2;color:#991b1b;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:700">✕ Eşik altı — prim oluşmadı</span>`;
 
   const _rows = function(h){ return String(h).match(/<tr[\s\S]*?<\/tr>/g)||[]; };
+  // 28 Aralık 2026: deneme yılında ödeme tutarı basılmaz; çeyrek kapanmadan basılan tutar "tahmini"dir.
+  const _deneme = primDenemeYili(pr.year), _kapali = _quarterClosed(pr.year, pr.quarter);
   const _sum = function(lbl,val,o){ o=o||{}; const st='font-weight:'+(o.bold?'800':'700')+';'+(o.color?('color:'+o.color+';'):'')+(o.bg?('background:'+o.bg+';'):''); return '<tr><td colspan="2" style="text-align:right;'+st+'">'+lbl+'</td><td style="text-align:right;'+st+'">'+_ipEsc(eur(val))+'</td></tr>'; };
   const cu=(state.currentUser&&state.currentUser.displayName)||'-';
   const blocks=[
@@ -11106,7 +11119,7 @@ function printPrimBordro(person, period){
     {k:'html', html:docInfoTable([
       ['Personel','<b>'+_ipEsc(nm)+'</b>','Dönem',_ipEsc(period)+' ('+pr.year+'-Q'+pr.quarter+')'],
       ['Departman',_ipEsc(dept)+(person.email?(' · '+_ipEsc(person.email)):''),'Eşik skoru / eşik · kapsam','<b>%'+Math.round((pr.skorGate||0)*100)+'</b> / %'+thrPct+' · kapsam %'+Math.round((pr.coverage||0)*100)+' (ham skor %'+skorPct+')'],
-      ['Durum',pr.pass?'<b style="color:#15803d">✔ Prim kapısı açık — prim hak edildi</b>':('<b style="color:#b91c1c">✕ Prim kapısı kapalı</b><div style="font-size:8px;color:#b91c1c">'+_ipEsc(pr.failReason||'')+'</div>'),'Q'+pr.quarter+' ödenecek','<b style="font-size:12px;color:'+(pr.pass&&pr.thisQuarterPayable>0?'#15803d':'#666')+'">'+_ipEsc(eur(pr.pass?pr.thisQuarterPayable:0))+'</b>'],
+      ['Durum',_deneme?'<b>'+pr.year+' deneme yılı — formülle prim ödenmez</b><div style="font-size:8px">Kriter tutarları yalnız bilgi içindir.</div>':pr.pass?'<b style="color:#15803d">✔ Prim kapısı açık — prim hak edildi</b>':('<b style="color:#b91c1c">✕ Prim kapısı kapalı</b><div style="font-size:8px;color:#b91c1c">'+_ipEsc(pr.failReason||'')+'</div>'),'Q'+pr.quarter+(_deneme||_kapali?' ödenecek':' tahmini'),_deneme?'<b>Ödeme yok (deneme yılı)</b>':'<b style="font-size:12px;color:'+(pr.pass&&pr.thisQuarterPayable>0?'#15803d':'#666')+'">'+_ipEsc(eur(pr.pass?pr.thisQuarterPayable:0))+'</b>'],
       ['Tam Prim (%100)',_ipEsc(eur(pr.base||0))+' /yıl · '+(pr.baseSource==='kisi'?'kişiye özel':'departman tutarı'),'',''],
       ['Hazırlayan',_ipEsc(cu),'Yazdırma tarihi',_ipEsc(new Date().toLocaleString('tr-TR'))] ])},
     {k:'sec', title:'Kriter kırılımı (yıl başından hak edilen €)'},
@@ -11117,7 +11130,8 @@ function printPrimBordro(person, period){
         .concat(pr.overForecast>0?[ _sum('≈ Aşım tahmini (Aralık\'ta kesinleşir — ödemeye girmez)', pr.overForecast, {color:'#888'}) ]:[])
         .concat([ _sum('Yıl başından hak edilen', pr.earnedToDate, {bg:'#f5f5f5', bold:true}), _sum('Önceki çeyreklerde ödenen', pr.paidBefore) ])
         .concat(pr.carry>0?[ _sum('Fazla avans → devir', pr.carry, {color:'#b91c1c'}) ]:[])
-        .concat([ _sum('Bu çeyrek ödenecek', pr.pass?pr.thisQuarterPayable:0, {bg:'#f5f5f5', bold:true, color:'#c00000'}) ])},
+        .concat([ _deneme ? '<tr style="background:#f5f5f5"><td colspan="3" style="text-align:right;font-weight:800;color:#c00000">'+pr.year+' deneme yılı — ödeme yoktur</td></tr>'
+          : _sum(_kapali?'Bu çeyrek ödenecek':'Bu çeyrek tahmini (çeyrek kapanmadı, kesin değil)', pr.pass?pr.thisQuarterPayable:0, {bg:'#f5f5f5', bold:true, color:'#c00000'}) ])},
     {k:'html', html:'<div class="dc-p" style="font-size:9px;color:#555">Primler <b>çeyreklik</b> ödenir; hak ediş <b>yıllık</b> hedefe göre kümülatiftir. “Bu çeyrek ödenecek” = yıl başından hak edilen − önceki çeyreklerde ödenen (negatif olmaz, fazlası sonraki çeyreğe devreder). Aşım primi yalnızca ARALIK ayında (yıl kapanışında) hak edilir; Ekim–Kasım ayında tahmin olarak gösterilir, ödemeye girmez. Prim kapısı: kriter başına %100 tavanlı eşik skoru ≥ eşik VE veri kapsamı ≥ %70. Çeyrek primi ancak çeyrek kapandıktan sonra kaydedilir.</div>'},
     {k:'html', html:docSignBoxes({title:'Personel',name:nm,unvan:dept,sign:{}},{title:'Yönetici',name:'',unvan:'Yönetici',sign:{}})+'<div class="rpg-std">Gizli — yalnızca ilgili personel ve yönetim içindir.</div>'}
   ];
@@ -11300,8 +11314,11 @@ function printPersonelReport(person, period, isAdmin){
       ['Değerlendiren',_ipEsc(cu),'Yazdırma tarihi',_ipEsc(new Date().toLocaleString('tr-TR'))] ])},
     {k:'html', html:'<div class="dc-p" style="font-weight:700;color:'+vColor+'">'+verdict+'</div>'}
   ];
-  if(isAdmin && primInfo){
-    blocks.push({k:'sec', title:'Q'+primInfo.quarter+' ödenecek prim'});
+  if(isAdmin && primInfo && primDenemeYili(primInfo.year)){
+    blocks.push({k:'sec', title:'Prim'});
+    blocks.push({k:'html', html:'<div class="dc-p"><b>'+primInfo.year+' deneme yılı — formülle prim ödenmez.</b></div>'});
+  } else if(isAdmin && primInfo){
+    blocks.push({k:'sec', title:'Q'+primInfo.quarter+(_quarterClosed(primInfo.year, primInfo.quarter)?' ödenecek prim':' tahmini prim (çeyrek kapanmadı, kesin değil)')});
     blocks.push({k:'html', html:'<div class="dc-p"><b style="font-size:12px;color:'+(primInfo.pass?'#15803d':'#b91c1c')+'">'+_ipEsc(eur(primInfo.pass?primInfo.thisQuarterPayable:0))+'</b> &nbsp; '
       +(primInfo.pass?('Yıl başından hak edilen '+_ipEsc(eur(primInfo.earnedToDate))+(primInfo.overAmount>0?(' · Aşım '+_ipEsc(eur(primInfo.overAmount))):'')+' · Önceki ödenen '+_ipEsc(eur(primInfo.paidBefore))+(primInfo.carry>0?(' · Devir '+_ipEsc(eur(primInfo.carry))):'')):'Eşik altı — prim oluşmadı')+'</div>'});
   }
@@ -11347,7 +11364,8 @@ function printPersonelReport(person, period, isAdmin){
 // (2) Teklif Programı'na giden tüm yazma isteklerini (POST...) engeller (okuma/GET serbest); (3) e-posta gönderimi (EmailJS) kapalıdır.
 // Ekrandaki işlemler yalnız bellekte yapılır; Çıkış'ta (veya F5'te) gerçek veriler yeniden yüklenir. Kullanıcı olarak deneme: alt çubuktan.
 (function(){
-  function on(){ try{ return typeof state!=='undefined' && state.sandbox===true; }catch(e){ return false; } }
+  // 28 Aralık 2026: personel test modu da aynı engeli kullanır ("hiçbir şey kaydedilmez" sözü gerçek olsun).
+  function on(){ try{ return typeof state!=='undefined' && (state.sandbox===true || state.testMode===true); }catch(e){ return false; } }
   try{
     const FS = firebase.firestore;
     ['set','update','delete'].forEach(function(n){
@@ -11367,7 +11385,12 @@ function printPersonelReport(person, period, isAdmin){
         // Deneme modunda yalnız teklif akışının gerektirdiği Teklif Programı uçlarına (demo kurumuna) yazılabilir.
         const _okTP = (function(){ try{ const us=String(typeof u==='string'?u:(u&&u.url)||''); if(typeof TEKLIF_APP_URL==='undefined' || us.indexOf(TEKLIF_APP_URL)!==0) return false;
           return ['/api/v1/crm/auth','/api/v1/crm/open-quotation','/api/v1/crm/rename-quotation','/api/v1/crm/convert-quotation','/api/v1/crm/approve-quotation','/api/v1/crm/maintenance-scope','/api/v1/crm/maintenance-cost','/api/v1/crm/breakdown-cost','/api/v1/crm/rates-date'].some(function(e){ return us.indexOf(TEKLIF_APP_URL+e)===0; }); }catch(e){ return false; } })();
-        if(on() && m!=='GET' && m!=='HEAD' && !_okTP){
+        // Test modunda (deneme değil) Teklif Programı'nın GERÇEK kurumuna yazılır: oturum ucu dışında tümü kapalı.
+        // Diğer adresler (Firebase oturum yenileme vb.) test modunda serbesttir.
+        const _us=String(typeof u==='string'?u:(u&&u.url)||'');
+        const _engel = state.sandbox===true ? !_okTP
+          : (typeof TEKLIF_APP_URL!=='undefined' && _us.indexOf(TEKLIF_APP_URL)===0 && _us.indexOf('/api/v1/crm/auth')<0);
+        if(on() && m!=='GET' && m!=='HEAD' && _engel){
           console.warn('[DENEME] dış yazma isteği engellendi: '+m+' '+u);
           return Promise.resolve(new Response(JSON.stringify({ error:{ message:'Deneme modu açık: Teklif Programı\'na yazma kapalı.' } }), { status:503, headers:{'Content-Type':'application/json'} }));
         }
@@ -11424,8 +11447,20 @@ function sandboxBar(){
   b.appendChild(chip);
 }
 function sandboxToggle(){ if(state.sandbox) sandboxExit(); else sandboxEnter(); }
+// 28 Aralık 2026: deneme ve test modunda "kaydedilen" ayarlar yalnız bellektedir. loadAllData bunların çoğunu yeniden okumaz;
+// moddan çıkarken geri yüklenmezse sonraki gerçek kayıtla veritabanına gider.
+const MEM_KEYS = ['users','targetsByYear','primLedger','strategy','evalConfig','activeFiscalYear','fiscalYear'];
+function _memSnapshot(){ const s={}; MEM_KEYS.forEach(k=>{ s[k]= state[k]===undefined ? undefined : JSON.parse(JSON.stringify(state[k])); }); return s; }
+function _memRestore(s){
+  if(!s) return;
+  MEM_KEYS.forEach(k=>{ state[k]=s[k]; });
+  state.targets = targetsForYear(activeFiscalYear());
+  PMOD._cfgDraft=null; PMOD._stratDraft=null;
+}
 function sandboxEnter(){
+  if(state.testMode && !state.sandbox){ showToast('🧪 Personel test modu açık — önce onu kapatın.','#d97706'); return; }
   if(!confirm('DENEME MODU açılsın mı?\n\n• Yaptığınız hiçbir işlem veritabanına kaydedilmez.\n• Teklif Programı\'na yazılmaz (teklif oluşturma/kopyalama çalışmaz), e-posta gönderilmez.\n• Çıkışta veya sayfa yenilenince tüm deneme kayıtları kaybolur.\n\nDevam edilsin mi?')) return;
+  state._sbxMem = _memSnapshot();
   state._sbxUser = state.currentUser; state.sandbox = true; state.testMode = true; state._sbxOpen = true;
   sandboxBar(); showToast('🧪 Deneme modu açık — hiçbir şey kaydedilmez','#7f1d1d'); render();
   try{ projectScheduleSync(); planSync(); }catch(e){}   // iş programı görevleri deneme verisinde de (yalnız bellekte) açılsın
@@ -11439,6 +11474,7 @@ async function sandboxExit(){
   // 23.12.2026: yükleme sürerken bildirim/senkron turları durur (loading); yüklenemezse deneme kayıtları bellekte
   // KALMASIN diye sayfa yenilenir (eskiden "geri yüklendi" deyip deneme verisiyle canlı moda geçiyordu).
   state.loading = true;
+  _memRestore(state._sbxMem); state._sbxMem = null;
   try{ await loadAllData(); }
   catch(e){ alert('Gerçek veriler sunucudan alınamadı (bağlantı). Sayfa yenilenecek; yeniden giriş yapın.'); location.reload(); return; }
   state.loading = false;
@@ -11454,6 +11490,7 @@ function personelTestModeToggle(period){
     targetsByYear: JSON.parse(JSON.stringify(state.targetsByYear||{})),
     profitByRep: JSON.parse(JSON.stringify(state.profitByRep||{})),
     revenueByRep: JSON.parse(JSON.stringify(state.revenueByRep||{})),
+    mem: _memSnapshot(),
   };
   const P = period || (state.personelPeriod || today().slice(0,7));
   const year = _periodYear(P) || new Date().getFullYear();
@@ -11493,14 +11530,23 @@ function personelTestModeToggle(period){
   showToast('🧪 TEST MODU AÇIK — örnek veriler yüklendi, hiçbir şey kaydedilmez');
   render(); testModeBar();
 }
-function personelTestModeExit(){
+async function personelTestModeExit(){
   const b = state._testBackup;
   if(b){ state.evaluations=b.evaluations; state.targetsByYear=b.targetsByYear; state.profitByRep=b.profitByRep; state.revenueByRep=b.revenueByRep;
+    // Test modunda "kaydedilenler" yalnız bellektedir; geri alınmazsa sonraki gerçek kayıtla veritabanına gider.
+    _memRestore(b.mem);
     state.targets = targetsForYear(activeFiscalYear()); }
   state._testBackup = null;
+  state.loading = true;
   state.testMode = false;
-  showToast('✅ Test modu kapatıldı — gerçek veriler geri yüklendi');
+  _notifPurgeSandbox();   // test sırasında üretilen bildirimler gerçek geçmişte kalmasın
   render(); testModeBar();
+  // Test sırasında ekrana eklenen kayıtlar (müşteri, görev vb.) bellekte kalmasın: deneme modundaki gibi sunucudan yeniden yüklenir.
+  try{ await loadAllData(); }
+  catch(e){ alert('Gerçek veriler sunucudan alınamadı (bağlantı). Sayfa yenilenecek; yeniden giriş yapın.'); location.reload(); return; }
+  state.loading = false;
+  render();
+  showToast('✅ Test modu kapatıldı — gerçek veriler geri yüklendi');
 }
 function testModeBar(){
   let b = document.getElementById('test-mode-bar');
@@ -18258,7 +18304,7 @@ function maybeSyncQuotationRefs(minGap) {
     var last = Number(localStorage.getItem('_qrefLastSync')) || 0;
     if(now - last < (minGap || QREF_MIN_GAP_MS)) return;
     // Önce damgala: aynı anda açık diğer sekmeler tekrar çalıştırmasın.
-    if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(now));
+    if(!(state.sandbox===true||state.testMode===true)) localStorage.setItem('_qrefLastSync', String(now));
   } catch(e) { /* localStorage yoksa (gizli mod vb.) yine de çalıştır */ }
   syncQuotationRefs();
 }
@@ -18266,7 +18312,7 @@ function maybeSyncQuotationRefs(minGap) {
 // Araçlar menüsünden "Teklifleri şimdi eşitle": beklemeden hemen eşitler.
 async function syncQuotationRefsNow() {
   showToast('🔄 Teklifler eşitleniyor…', '#0369a1');
-  try { if(!(state.sandbox===true)) localStorage.setItem('_qrefLastSync', String(Date.now())); } catch(e) {}
+  try { if(!(state.sandbox===true||state.testMode===true)) localStorage.setItem('_qrefLastSync', String(Date.now())); } catch(e) {}
   window._qrefError = '';
   await syncQuotationRefs(true);
   if(window._qrefError) showToast('⚠ Eşitleme tamamlanamadı: '+window._qrefError, '#dc2626');

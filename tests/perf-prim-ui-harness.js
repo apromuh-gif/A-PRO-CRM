@@ -140,7 +140,8 @@ function checkBordro(per){
     const ov=document.getElementById('ip-print-overlay'); const t=txt(ov);
     if(!ov){ fail++; res.push(tag+' açılmadı'); return; }
     has(tag,t,'ÇEYREKLİK PRİM BORDROSU'); has(tag,t,u.displayName); has(tag,t,pr.year+'-Q'+pr.quarter);
-    has(tag,t,pr.pass?'Prim kapısı açık':'Prim kapısı kapalı');
+    const deneme=primDenemeYili(pr.year), etiket=_quarterClosed(pr.year,pr.quarter)?'Bu çeyrek ödenecek':'Bu çeyrek tahmini';
+    has(tag,t,deneme?'deneme yılı — formülle prim ödenmez':(pr.pass?'Prim kapısı açık':'Prim kapısı kapalı'));
     has(tag,t,'%'+Math.round((pr.skorGate||0)*100)+' / %'+Math.round((pr.cfg.threshold||0)*100)+' · kapsam %'+Math.round((pr.coverage||0)*100));
     has(tag,t,(pr.baseSource==='kisi'?'kişiye özel':'departman tutarı'));
     pr.avail.forEach(r=>{ has(tag+' '+r.kod,t,r.label); });
@@ -150,7 +151,8 @@ function checkBordro(per){
     has(tag,sumRow('Taban (kümülatif)'),eur(pr.baseAmount));
     has(tag,sumRow('Yıl başından hak edilen'),eur(pr.earnedToDate));
     has(tag,sumRow('Önceki çeyreklerde ödenen'),eur(pr.paidBefore));
-    has(tag,sumRow('Bu çeyrek ödenecek'),eur(pr.pass?pr.thisQuarterPayable:0));
+    if(deneme){ has(tag,sumRow('ödeme yoktur'),'deneme yılı'); if(sumRow(etiket)){fail++;res.push(tag+' deneme yılında ödeme satırı var');} else pass++; }
+    else has(tag,sumRow(etiket),eur(pr.pass?pr.thisQuarterPayable:0));
     if(pr.carry>0) has(tag,sumRow('Fazla avans'),eur(pr.carry));
     if(pr.overAmount>0) has(tag,sumRow('Aşım (Aralık)'),eur(pr.overAmount)); else hasNot(tag,t,'Aşım (Aralık)');
     if(pr.overForecast>0) has(tag,sumRow('Aşım tahmini'),eur(pr.overForecast));
