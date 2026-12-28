@@ -15305,7 +15305,7 @@ async function hkFaturaGorev(o, rec){
   }
   const cn=_custName(o.customerId);
   const desc='Müşteri hakedişi onayladı. Hakediş tutarı: '+(rec.currency ? hkMoney(rec.amount, rec.currency)+' (KDV hariç) · ödenecek '+hkMoney(rec.netPayable, rec.currency) : tl(rec.amount))+'. Faturayı kesin; fatura görevi kapanınca tahsilat takibi görevi açılır.';
-  if(!t) await autoCreateTask({ id:key, dedupeKey:key, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — Hakediş '+rec.no+' ('+hkPeriodLabel(rec.period)+')',
+  if(!t) await autoCreateTask({ id:key, dedupeKey:key, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — Hakediş '+(rec.tpNo||rec.no)+' ('+hkPeriodLabel(rec.period)+')',
     desc, dept:'fatura', context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:'hakedis', dueOffset:3, priority:'yuksek' });
   else if(t.status==='iptal' && t.hkAuto) await personelSaveDoc('tasks', Object.assign({}, t, { status:'yapilacak', hkAuto:false, desc,
     comments:(t.comments||[]).concat([{ by:'sistem', text:'↺ Hakediş yeniden onaylandı; görev yeniden açıldı.', at:today() }]), ...stamp() }));
@@ -15348,6 +15348,17 @@ function hkSumText(list){
   list.forEach(r=>{ const c=r.currency||'TRY'; const g=by[c]||(by[c]={sum:0, doviz:c!=='TRY'}); g.sum+=Number(r.amount)||0; if(r.currency) g.doviz=true; });
   const keys=Object.keys(by).sort((a,b)=>(a==='TRY'?-1:b==='TRY'?1:a.localeCompare(b)));
   return keys.length ? keys.map(c=>hkMoney(Math.round(by[c].sum*100)/100, by[c].doviz?c:'')).join(' · ') : tl(0);
+}
+// Bağlı kaydın kümülatifi takipteki satırlardan DEĞİL, Teklif Programı'nın tüm dönemlerinden toplanır
+// (1. hakediş takibe bağlanmamış olsa da 2.'nin kümülatifi sözleşme kümülatifidir).
+function hkKumText(o, list, r){
+  const p=r.tpId && hkTpPeriod(o, r.tpId);
+  if(p){
+    const sum=hkTpPeriods(o).filter(x=>x.no<=p.no).reduce((a,x)=>a+(Number(x.amount)||0), 0);
+    return hkMoney(Math.round(sum*100)/100, p.currency||'TRY');
+  }
+  const i=list.indexOf(r), c=r.currency||'TRY';
+  return hkSumText(list.slice(0,i+1).filter(x=>(x.currency||'TRY')===c));
 }
 function hkSummary(list){
   // Toplam hakediş KDV hariç; tahsilat bağlı kayıtta ödenecek tutar (KDV dahil, kesintiler sonrası) üzerinden.
@@ -16482,9 +16493,9 @@ function buildHakedisTpList(o, closed){
 }
 function buildHakedisBlock(o, isAdmin, closed){
   const list=hkList(o).map(r=>hkView(o,r)), S=hkSummary(list);
-  const rows=list.map((r,idx)=>{
+  const rows=list.map(r=>{
     const cur=r.currency||'';
-    const kum=hkSumText(list.slice(0,idx+1).filter(x=>(x.currency||'TRY')===(cur||'TRY')));
+    const kum=hkKumText(o, list, r);
     const st=HAKEDIS_ST.find(x=>x.v===r.status)||HAKEDIS_ST[0];
     const editable = !closed && r.status==='hazirlaniyor' && !r.yok && !r.tpId;
     const amtEl = editable
@@ -16501,7 +16512,7 @@ function buildHakedisBlock(o, isAdmin, closed){
       (!closed && (!_HK_FATURA_SONRASI[r.status] || r.kayip)) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkUnlink(o.id,r.id);}},'bağlantıyı kaldır') : h('span')) : h('span');
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'9px 11px',marginBottom:'6px'}},
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
-        h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},'Hakediş '+r.no+' · '+hkPeriodLabel(r.period)),
+        h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},'Hakediş '+(r.tpNo||r.no)+' · '+hkPeriodLabel(r.period)),
         h('span',{style:{background:st.c+'18',color:st.c,border:'1px solid '+st.c+'55',borderRadius:'20px',padding:'2px 9px',fontSize:'11px',fontWeight:'700'}},r.yok?'Bu ay hakediş yok':st.l),
         h('span',{style:{marginLeft:'auto',display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}, amtEl, nextBtn)
       ),
@@ -16523,6 +16534,7 @@ function buildHakedisBlock(o, isAdmin, closed){
         closed ? h('span') : btn('+ Hakediş ekle', ()=>hkAddManual(o.id), '#f5f3ff','#6d28d9','5px 11px',{fontSize:'12px',border:'1px solid #c4b5fd'})),
       list.length ? h('div',{}, ...rows) : h('div',{style:{fontSize:'12px',color:T4,padding:'6px 0'}},'Henüz hakediş kaydı yok. '+(hkDay(o)?('Hakediş günü gelince (her ayın '+hkDay(o)+'\'i) o ayın kaydı ve görevi otomatik açılır; '):'Önce yukarıdan hakediş gününü seçin; ')+'geçmiş dönemler için "+ Hakediş ekle" kullanın.'),
       list.length ? h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f1f35',marginTop:'6px'}},'Toplam hakediş (KDV hariç): '+S.total+' · Tahsil edilen: '+S.paid+' · Bekleyen: '+S.pending+(list.some(r=>r.currency)?' (bağlı hakedişte ödenecek tutar: KDV dahil, kesinti sonrası)':'')) : h('span'),
+      (function(){ const n=hkTpPeriods(o).filter(p=>!list.some(r=>r.tpId===p.id)).length; return n ? h('div',{style:{fontSize:'12px',color:'#b45309',fontWeight:'700',marginTop:'4px'}},'⚠️ Teklif Programı\'ndaki '+n+' hakediş takipte değil; toplamlara girmiyor (aşağıdan bağlayın).') : h('span'); })(),
       buildHakedisTpList(o, closed))
   );
 }

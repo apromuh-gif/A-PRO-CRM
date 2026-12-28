@@ -102,6 +102,17 @@ function mk({ recs=[], periods=[], ok=true, status=200, sandbox=false, q='q1', d
   await c.load(); await c.hkTpApply('o1');
   assert.strictEqual(JSON.stringify(c.server.hakedisler.map(x=>[x.status,x.amount])),'[["gonderildi",1000.5],["hazirlaniyor",42]]');
 
+  // 2. hakediş: yalnız o bağlıyken de kümülatif 1.'yi içerir; sonradan 1. bağlanınca bilgileri korunur
+  c=mk({ periods:[P('p1',1,'2026-10-31',{amount:'2500.00',status:'APPROVED',approvedAt:'2026-11-05'}), P('p2',2,'2026-11-30',{amount:'4500.00'}), P('p3',3,'2026-12-31',{amount:'-100.00'})] }); await c.load();
+  await c.hkLink('o1','p2','2026-11');
+  let l=c.hkList(c.o()).map(x=>c.hkView(c.o(),x));
+  assert(/^€\s?7\.000,00$/.test(c.hkKumText(c.o(), l, l[0])), c.hkKumText(c.o(), l, l[0]));
+  c.evet=false; await c.hkLink('o1','p1','2026-10');
+  l=c.hkList(c.o()).map(x=>c.hkView(c.o(),x));
+  assert.strictEqual(l.map(x=>[x.period,x.tpNo,x.amount,x.status].join()).join('|'),'2026-10,1,2500,onaylandi|2026-11,2,4500,hazirlaniyor');
+  assert(/2\.500,00/.test(c.hkKumText(c.o(), l, l[0])) && /7\.000,00/.test(c.hkKumText(c.o(), l, l[1])));
+  assert(/7\.000,00/.test(c.hkSummary(l).total));
+
   // Uç hatasında eşitleme hiçbir şeye dokunmaz
   c=mk({ recs:[bagli()], ok:false, status:500 }); await c.load(); await c.hkTpApply('o1'); assert.strictEqual(c.log.writes,0);
 
