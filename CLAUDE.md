@@ -159,3 +159,11 @@ Kullanıcı kararı (18 Kasım 2026): **yazdırılabilen ve/veya müşteriye gö
 6. **Firestore kuralı testi:** kural değişince `tests/talep-onay-test.js` kalıbıyla test yazılır (kural metni `firestore.rules`'tan okunup çalıştırılır; Java yok → emülatör yok). Test, kuralı bilerek gevşetince düşmelidir. **Yayın sırası:** önce CRM (`git push` + canlı doğrulama), SONRA kural Console'a; ters sıra eski ekranın yazmalarını reddeder.
 7. **Canlı veriye elle kayıt** (silinmiş fırsatı geri açma vb.) yalnız kullanıcı onayıyla: aynı kimlikle yazılır (bağlı teklif kaydı `opportunityId` ile kendiliğinden bağlanır), arayüz kaydı KULLANILMAZ çünkü `applyWonFlow` bitmiş işe sipariş/sevk/fatura görevi açar; nota neden yazılır, `progress.md`'ye işlenir, geri okunarak ve ekranda doğrulanır.
 8. **Canlı A-PRO'ya deneme kaydı girilmez** (stok hareketi, görev, fırsat). Süreç denemeleri yerelde izole kurumla (Teklif Programı `scripts/e2e-stok-local.mjs`) ya da `demo-org`'da yapılır; canlıda yalnız okunur.
+
+## HAKEDİŞ KURALLARI (ZORUNLU — 28 Aralık 2026, kullanıcı kararları)
+1. **Mükerrer iş yok:** hakediş Teklif Programı'nda hazırlanır; tutar, gönderim ve onay oradan okunur. CRM'de yalnız fatura ve tahsilat işaretlenir; bağlı projede elle tutar ya da ikinci kayıt istenmez.
+2. **Eşleştirme kimlikle:** CRM kaydı ↔ Teklif Programı dönemi `tpId` ile, CRM satırları `id` ile eşlenir (`no` ile değil). Faturalanmış / tahsil edilmiş kayıt eşitlemede değişmez.
+3. **Kendiliğinden bağlama** ekran açılmasına bağlı kalmaz; kapanmış ya da tümü tahsil edilmiş projeleri de atlamaz (`080bb88`'de yaşanan hata).
+4. **Açma:** kullanıcı dönemi seçerek açar (`openHakedisWithSSO(oppId, periodId)` → `/hakedis/<dosyaId>/<dönemId>`); dönem yoksa dosya açılır. Teklif Programı adres biçimiyle birlikte değiştirilir.
+5. Hakediş değişikliğinde `node tests/hakedis-tp-test.js` çalıştırılır.
+6. **Ortak klasör:** başka oturumun commit edilmemiş ya da yayınlanmamış parçaları alınmaz (`git apply --cached` ile yalnız kendi parçaları); push öncesi `git log origin/main..HEAD` yalnız kendi commit'ini göstermelidir.
