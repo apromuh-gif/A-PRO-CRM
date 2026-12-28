@@ -91,5 +91,8 @@ assert.strictEqual(R.canUpdate('Mehmet', false, auto, up(auto,{status:'tamamland
 assert.strictEqual(R.canUpdate('Servet', false, D(base), up(base,{deletedAt:'2026-12-23', deletedBy:'Servet', deleteReason:'x'})), false, 'atanan silemez');
 assert.strictEqual(R.canUpdate('Erkan', false, D(base), up(base,{deletedAt:'2026-12-23', deletedBy:'Erkan', deleteReason:'x'})), true, 'veren gerekçeyle siler');
 
-assert(/allow create: if signedIn\(\) && taskCreateOk\(\);/.test(rules) && /&& taskApproveOk\(\);/.test(rules), 'kurallar match bloğuna bağlı');
+assert(/allow create: if isMember\(\) && taskCreateOk\(\);/.test(rules) && /&& taskApproveOk\(\);/.test(rules), 'kurallar match bloğuna bağlı');
+// Erişim şartı (28.12.2026): oturum tek başına hiçbir veriye izin vermez; tek istisna kendi users kaydını okumak.
+const allows=rules.replace(/\/\/[^\n]*/g,'').match(/allow [^;]*signedIn\(\)[^;]*;/g)||[];
+assert.strictEqual(JSON.stringify(allows), JSON.stringify(['allow get:    if isMember() || (signedIn() && request.auth.token.email == email);']), 'aktif kayıt şartı olmayan izin var');
 console.log('✅ talep görevi + yönetici onayı testleri geçti');

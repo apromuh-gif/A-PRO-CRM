@@ -9,9 +9,12 @@ rules_version = '2';
 // Önceki kural ("allow read, write: if request.auth != null") her oturum açmış
 // kullanıcıya TÜM verilere yazma + kullanıcı rolü (isAdmin) değiştirme izni
 // veriyordu. Bu kurallar:
-//   • İş verisi  → oturum açmış kullanıcı okur/yazar (normal kullanım korunur)
-//   • users      → herkes okur; yalnız admin başkasının rolünü değiştirir
-//   • settings   → config/targets herkes okur; geri kalanı (prim defteri, AI anahtarı vb.) yalnız admin; yazma yalnız admin
+//   • ERİŞİM ŞARTI (28.12.2026): oturum yetmez; yöneticinin açtığı AKTİF users/{e-posta} kaydı gerekir (isMember).
+//     Firebase'de dışarıdan hesap açılabildiği için kaydı olmayan ya da pasif hesap hiçbir veriyi okuyamaz/yazamaz.
+//     (Teklif Programı src/lib/org.ts ve web sitesi kartvizit girişi de aynı şartı arar.)
+//   • İş verisi  → aktif kullanıcı okur/yazar
+//   • users      → aktif kullanıcılar okur; herkes yalnız KENDİ kaydını okuyabilir; yalnız admin rol değiştirir
+//   • settings   → config/targets aktif kullanıcılar okur; geri kalanı (prim defteri, AI anahtarı vb.) yalnız admin; yazma yalnız admin
 // ============================================================================
 
 service cloud.firestore {
@@ -21,11 +24,17 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Kullanıcının kendi rol dokümanını okuyup admin mi diye bakar.
-    function isAdmin() {
+    // Yöneticinin açtığı, pasife alınmamış kullanıcı kaydı. `active` alanı olmayan eski kayıtlar aktiftir.
+    function isMember() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.token.email))
-        && get(/databases/$(database)/documents/users/$(request.auth.token.email)).data.isAdmin == true;
+        && get(/databases/$(database)/documents/users/$(request.auth.token.email)).data.get('active', true) != false;
+    }
+
+    // Kullanıcının kendi rol dokümanını okuyup admin mi diye bakar.
+    function isAdmin() {
+      return isMember()
+        && get(/databases/$(database)/documents/users/$(request.auth.token.email)).data.get('isAdmin', false) == true;
     }
 
     // İlk kurulum admini (yalnız bu e-posta kendi rol dokümanını oluşturabilir).
@@ -33,16 +42,16 @@ service cloud.firestore {
       return signedIn() && request.auth.token.email == 'apromuh@gmail.com';
     }
 
-    // --- İş verileri: oturum açmış kullanıcı okur/yazar ---
-    match /customers/{id}     { allow read, write: if signedIn(); }
-    match /suppliers/{id}     { allow read, write: if signedIn(); }
+    // --- İş verileri: aktif kullanıcı okur/yazar ---
+    match /customers/{id}     { allow read, write: if isMember(); }
+    match /suppliers/{id}     { allow read, write: if isMember(); }
     // Fırsatlar: OLUŞTURMA yalnız yönetici (elle) ya da gönderilen teklif talebinden otomatik (kimlik 'opp_'+talepId ve talep durumu 'Gönderildi').
-    // Okuma/güncelleme/silme: oturum açmış herkes (mevcut kullanım korunur).
+    // Okuma/güncelleme/silme: aktif kullanıcılar (mevcut kullanım korunur).
     // Silme: yumuşak silme (deletedAt) yalnız yönetici yazabilir; kalıcı silme yalnız yönetici (30 gün sonra otomatik temizlik de yönetici oturumundadır).
     match /opportunities/{id} {
-      allow read: if signedIn();
+      allow read: if isMember();
       // Silme işareti (deletedAt) ve teklifsiz KAZANILDI geçişi yalnız yönetici: bağlı teklifi (quotationId) olmayan fırsat KAZANILDI'ya ancak yönetici ile alınır.
-      allow update: if signedIn() && (isAdmin() || (
+      allow update: if isMember() && (isAdmin() || (
         request.resource.data.get('deletedAt', '') == ''
         && (request.resource.data.get('stage', '') != 'KAZANILDI'
             || resource.data.get('stage', '') == 'KAZANILDI'
@@ -50,7 +59,7 @@ service cloud.firestore {
       ));
       allow delete: if isAdmin();
       allow create: if isAdmin() || (
-        signedIn()
+        isMember()
         && request.resource.data.get('proposalId', '') != ''
         && id == 'opp_' + request.resource.data.proposalId
         && exists(/databases/$(database)/documents/proposals/$(request.resource.data.proposalId))
@@ -60,8 +69,8 @@ service cloud.firestore {
     // Teklif talebi: silme (deletedAt) yönetici ya da — yalnız "Hazırlanıyor", fırsatsız taslağı için — talebi giren/hazırlayan/satış temsilcisi.
     // Kalıcı silme yalnız yönetici.
     match /proposals/{id} {
-      allow read, create: if signedIn();
-      allow update: if signedIn() && (
+      allow read, create: if isMember();
+      allow update: if isMember() && (
         request.resource.data.get('deletedAt', '') == ''
         || isAdmin()
         || (resource.data.get('status', '') == 'Hazırlanıyor' && resource.data.get('opportunityId', '') == ''
@@ -71,23 +80,23 @@ service cloud.firestore {
     }
     // Potansiyeller (erken aşama takip; fırsat/prim/hedefe girmez): herkes okur/yazar. Silme: yönetici veya kaydı açan.
     match /leads/{id} {
-      allow read, create, update: if signedIn();
+      allow read, create, update: if isMember();
       allow delete: if isAdmin() || resource.data.get('createdBy', '') == myName();
     }
     // Servis/fırsat silme: yalnız admin (imzalı belge bağlı olabilir).
     match /services/{id} {
-      allow read: if signedIn();
-      allow create, update: if signedIn();
+      allow read: if isMember();
+      allow create, update: if isMember();
       allow delete: if isAdmin();
     }
     match /serviceOpps/{id} {
-      allow read: if signedIn();
-      allow create, update: if signedIn();
+      allow read: if isMember();
+      allow create, update: if isMember();
       allow delete: if isAdmin();
     }
-    match /maintenances/{id}  { allow read, write: if signedIn(); }
-    match /visits/{id}        { allow read, write: if signedIn(); }
-    match /appointments/{id}  { allow read, write: if signedIn(); }
+    match /maintenances/{id}  { allow read, write: if isMember(); }
+    match /visits/{id}        { allow read, write: if isMember(); }
+    match /appointments/{id}  { allow read, write: if isMember(); }
     // İmzalı (status=='tamam') checklist/servis formu yasal delildir.
     // Silme: yalnız admin. Güncelleme: tamam olan belge değiştirilemez (admin hariç).
     // Oluşturma / 'tamam'a geçiş: sahte imzalı belgeyi önlemek için CRM'in kayıt öncesi kontrolleri burada da ZORUNLU
@@ -117,19 +126,19 @@ service cloud.firestore {
         && d.get('_editedBy', '') == myName();
     }
     match /checklists/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn()
+      allow read: if isMember();
+      allow create: if isMember()
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || clTamamOk(request.resource.data));
-      allow update: if signedIn()
+      allow update: if isMember()
         && (resource.data.status != 'tamam' || isAdmin())
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || clTamamOk(request.resource.data));
       allow delete: if isAdmin();
     }
     match /serviceForms/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn()
+      allow read: if isMember();
+      allow create: if isMember()
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || sfTamamOk(request.resource.data));
-      allow update: if signedIn()
+      allow update: if isMember()
         && (resource.data.status != 'tamam' || isAdmin())
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || sfTamamOk(request.resource.data));
       allow delete: if isAdmin();
@@ -137,10 +146,10 @@ service cloud.firestore {
     // Saha raporu fotoğrafları (küçültülmüş JPEG, rapordan ayrı doküman). Değiştirilemez; oluşturma boyut sınırlı.
     // Silme: yönetici veya fotoğrafı yükleyen (rapor düzenlerken kaldırma); kapanıştan 3 ay sonra toplu temizlik admin'dedir.
     match /fieldPhotos/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.dataURL.size() < 700000;
+      allow read: if isMember();
+      allow create: if isMember() && request.resource.data.dataURL.size() < 700000;
       allow update: if false;
-      allow delete: if signedIn() && (isAdmin() || resource.data.get('createdBy', '') == myName());
+      allow delete: if isMember() && (isAdmin() || resource.data.get('createdBy', '') == myName());
     }
     // Saha raporu 'tamam': proje seçili, kaydeden = oturumdaki kullanıcı, imza tarihi dolu; çalışılmayan gün değilse en az 1 iş kalemi + imza.
     function frTamamOk(d) {
@@ -173,10 +182,10 @@ service cloud.firestore {
         && lead == myName();
     }
     match /fieldReports/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn()
+      allow read: if isMember();
+      allow create: if isMember()
         && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || frTamamOk(request.resource.data));
-      allow update: if signedIn() && (
+      allow update: if isMember() && (
         ((resource.data.status != 'tamam' || isAdmin())
           && (request.resource.data.get('status', '') != 'tamam' || isAdmin() || frTamamOk(request.resource.data)))
         || frClosureOk()
@@ -185,7 +194,7 @@ service cloud.firestore {
     }
 
     // --- Personel modülü (Görev / Performans / Prim) ---
-    // Görevler & değerlendirmeler: oturum açmış kullanıcı okur/yazar
+    // Görevler & değerlendirmeler: aktif kullanıcı okur/yazar
     // Görevler: okuma/oluşturma herkese. Güncelleme: yönetici, görevin tarafları (atanan/veren/oluşturan)
     // veya sistemin otomatik görevi (bakım/vergi/şablon — başkası bakım kaydını düzenleyince senkron yazar).
     // Silme: yönetici, otomatik görev, veren/oluşturan veya bir kayda BAĞLI görev (kayıt silinirken
@@ -243,13 +252,13 @@ service cloud.firestore {
       );
     }
     match /tasks/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn() && taskCreateOk();
-      allow update: if signedIn() && (isAdmin() || resource.data.get('autoGenerated', false) == true || taskParty(resource.data))
+      allow read: if isMember();
+      allow create: if isMember() && taskCreateOk();
+      allow update: if isMember() && (isAdmin() || resource.data.get('autoGenerated', false) == true || taskParty(resource.data))
                     && (resource.data.get('deletedAt', '') == '' || isAdmin())
                     && taskDelMarkOk()
                     && taskApproveOk();
-      allow delete: if signedIn() && (isAdmin() || resource.data.get('autoGenerated', false) == true);
+      allow delete: if isMember() && (isAdmin() || resource.data.get('autoGenerated', false) == true);
     }
     // Değerlendirmeler (prim/performans puanları, yönetici notları): yalnız yönetici — Personel ekranı zaten admin'e kilitli.
     // Değerlendirmeler: yazma yalnız yönetici. Okuma → yönetici TÜMÜNÜ; çalışan YALNIZ KENDİ
@@ -258,8 +267,8 @@ service cloud.firestore {
     match /evaluations/{id}   {
       // 9 Ara 2026: e-posta anahtarı — kayıttaki personEmail giriş e-postasıyla eşleşirse de okunur (ad değişse de).
       allow read: if isAdmin()
-        || (signedIn() && resource.data.personEmail == request.auth.token.email)
-        || (signedIn()
+        || (isMember() && resource.data.personEmail == request.auth.token.email)
+        || (isMember()
             && exists(/databases/$(database)/documents/users/$(request.auth.token.email))
             && get(/databases/$(database)/documents/users/$(request.auth.token.email)).data.displayName == resource.data.personName);
       allow write: if isAdmin();
@@ -271,33 +280,34 @@ service cloud.firestore {
     match /reports/{id}       { allow read, write: if isAdmin(); }
 
     // --- Kullanıcı/rol dokümanları ---
-    // Okuma: tüm oturum açmış kullanıcılar (atama listeleri vb.)
+    // Okuma: aktif kullanıcılar (atama listeleri vb.); ayrıca herkes yalnız kendi kaydını (giriş ekranı "pasif/kayıtsız" diyebilsin).
     // Oluşturma: admin; ya da bootstrap admini yalnız kendi dokümanını
     // Güncelle/Sil: yalnız admin (yetki yükseltme engellenir)
     match /users/{email} {
-      allow read:   if signedIn();
+      allow get:    if isMember() || (signedIn() && request.auth.token.email == email);
+      allow list:   if isMember();
       allow create: if isAdmin() || (isBootstrapAdmin() && email == request.auth.token.email);
       allow update, delete: if isAdmin();
     }
 
     // --- Ayarlar ---
-    // config (aktif mali yıl) ve targets (yıllık hedefler; dashboard herkese gösterir): oturum açmış herkes okur.
+    // config (aktif mali yıl) ve targets (yıllık hedefler; dashboard herkese gösterir): aktif kullanıcılar okur.
     // Geri kalanı (primLedger = ödenen prim tutarları, evalConfig = prim parametreleri, strategy, ai = API anahtarı): yalnız yönetici.
     // Yazma: her zaman yalnız yönetici.
     match /settings/{doc} {
-      allow read:  if signedIn() && (doc in ['config', 'targets'] || isAdmin());
+      allow read:  if isMember() && (doc in ['config', 'targets'] || isAdmin());
       allow write: if isAdmin();
     }
 
     // --- Yıl kapanışı: kapanan yılın DEĞİŞTİRİLEMEZ kopyası (26.12.2026) ---
-    // Okuma: oturum açmış herkes (kopyalanan koleksiyonların tümü zaten herkese okunur; değerlendirme ve prim defteri kopyalanmaz).
+    // Okuma: aktif kullanıcılar (kopyalanan koleksiyonların tümü zaten herkese okunur; değerlendirme ve prim defteri kopyalanmaz).
     // Yazma: yalnız yönetici ve yalnız YENİ kayıt. Güncelleme/silme kimseye açık değildir; düzeltme = yeni kapanış.
     match /yearCloses/{closeId} {
-      allow read: if signedIn();
+      allow read: if isMember();
       allow create: if isAdmin();
       allow update, delete: if false;
       match /items/{itemId} {
-        allow read: if signedIn();
+        allow read: if isMember();
         allow create: if isAdmin()
           && !exists(/databases/$(database)/documents/yearCloses/$(closeId));   // tamamlanmış kopyaya kayıt eklenemez
         allow update, delete: if false;
