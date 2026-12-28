@@ -113,6 +113,26 @@ function mk({ recs=[], periods=[], ok=true, status=200, sandbox=false, q='q1', d
   assert(/2\.500,00/.test(c.hkKumText(c.o(), l, l[0])) && /7\.000,00/.test(c.hkKumText(c.o(), l, l[1])));
   assert(/7\.000,00/.test(c.hkSummary(l).total));
 
+  // Otomatik bağlama: TP'de dosya varsa dönemler bitiş ayına kendiliğinden bağlanır
+  c=mk({ recs:[R('2026-12',{id:'hk_2026-12'})], periods:[P('p1',1,'2026-11-30',{amount:'2500.00',status:'APPROVED',approvedAt:'2026-12-02'}), P('p2',2,'2026-12-31',{amount:'4500.00'})] }); await c.load();
+  assert.strictEqual(c.hkTpManaged(c.o()), true);
+  await c.hkTpOto('o1');
+  assert.strictEqual(c.hkList(c.o()).map(x=>[x.period,x.tpNo,x.amount,x.status,x.no].join()).join('|'),'2026-11,1,2500,onaylandi,1|2026-12,2,4500,hazirlaniyor,2');
+  assert.strictEqual(c.log.tasks.length,1,'onaylı döneme fatura görevi açılır'); assert.strictEqual(c.log.confirms.length,0);
+  let yazma=c.log.writes; await c.hkTpOto('o1'); assert.strictEqual(c.log.writes,yazma,'ikinci kez yazmaz');
+  // Gönderilmiş / elle tutarlı kayıtlara dokunmaz; aynı ayın ikinci dönemi elle bağlanmak üzere kalır
+  c=mk({ recs:[R('2026-10',{status:'tahsil',amount:100}), R('2026-11',{amount:999})], periods:[P('a',1,'2026-10-31'), P('b',2,'2026-11-15'), P('d',3,'2026-12-10'), P('e',4,'2026-12-31')] }); await c.load(); await c.hkTpOto('o1');
+  assert.strictEqual(c.hkList(c.o()).map(x=>[x.period,x.tpId||'-',x.amount].join()).join('|'),'2026-10,-,100|2026-11,-,999|2026-12,d,1000.5');
+  // Kapanmış projede, dosyası olmayan teklifte ve okuma hatasında bağlamaz
+  c=mk({ periods:[P('p1',1,'2026-11-30')] }); c.state.opportunities[0].execClosedAt='2026-12-01'; await c.load(); await c.hkTpOto('o1'); assert.strictEqual(c.hkList(c.o()).length,0);
+  c=mk({ periods:[] }); c.fetch=async()=>({ ok:true, status:200, json:async()=>({ data:{ url:'https://tp/hakedis?quotationId=q1', periods:[] } }) }); await c.load(); assert.strictEqual(c.hkTpManaged(c.o()), false);
+  c=mk({ ok:false, status:500, periods:[P('p1',1,'2026-11-30')] }); await c.load(); await c.hkTpOto('o1'); assert.strictEqual(c.log.writes,0);
+  // Elle giriş yalnız dosyasız projede ya da ilk TP döneminden önceki aylarda
+  c=mk({ periods:[P('p1',1,'2026-11-30')] }); await c.load();
+  assert.deepStrictEqual([c.hkElle(c.o(),R('2026-10')), c.hkElle(c.o(),R('2026-11')), c.hkElle(c.o(),R('2026-12'))].join(),'true,false,false');
+  c=mk({ periods:[] }); await c.load(); assert.strictEqual(c.hkElle(c.o(),R('2026-12')), false);
+  c=mk({ q:'' }); assert.strictEqual(c.hkElle(c.o(),R('2026-12')), true);
+
   // Uç hatasında eşitleme hiçbir şeye dokunmaz
   c=mk({ recs:[bagli()], ok:false, status:500 }); await c.load(); await c.hkTpApply('o1'); assert.strictEqual(c.log.writes,0);
 
