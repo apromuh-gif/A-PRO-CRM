@@ -10790,8 +10790,10 @@ function personelAutoMetric(kod, name, period, dept){
       // Faz 3: onaylı sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç). Depo bölümü ortak ölçüsü.
       const K=perfKpiFor(_periodYear(period)); if(!K) return null;
       const endS=_pEndISO(period); let ln=0, ex=0;
+      // 2027+: sayım 6 ayda bir zorunlu → çeyrek değil yarıyıl başından itibaren onaylananlar sayılır.
+      const bas=_QW ? _QW.from.slice(0,5)+(_QW.from.slice(5)<'07'?'01':'07') : '';
       // 9 Ara 2026: yalnız bu kişinin oluşturduğu sayımlar (başkasının — örn. yöneticinin deneme — sayımı sayılmaz).
-      ((K.stock||{}).counts||[]).forEach(c=>{ if(c.approvedAt && _ymd(new Date(c.approvedAt))<=endS && (!_QW || _ymd(new Date(c.approvedAt))>=_QW.from) && _pIsMine(c.by, name)){ ln+=Number(c.lines)||0; ex+=Number(c.exact)||0; } });
+      ((K.stock||{}).counts||[]).forEach(c=>{ if(c.approvedAt && _ymd(new Date(c.approvedAt))<=endS && (!bas || _ymd(new Date(c.approvedAt))>=bas) && _pIsMine(c.by, name)){ ln+=Number(c.lines)||0; ex+=Number(c.exact)||0; } });
       return ln ? ex/ln : null;
     }
     case 'sevk_sure': {
@@ -11093,7 +11095,7 @@ const CRIT_METRIC_NOTE = {
   isg_disiplin:   'Bildirilen İSG uygunsuzluklarının rapor tarihinden itibaren 7 gün içinde kapatılma oranı (saha sorumlusu proje → Saha Raporu → İSG Uygunsuzlukları\'ndan notla kapatır; tarih kayıt günüdür). Bildirmek puan düşürmez; uygunsuzluk yoksa %100.',
   termin_uyum:    'İş Programı İLK PROGRAMINA göre termin: süren projede gerçek ilerleme ÷ planlanan ilerleme, kapanan projede planlanan süre ÷ gerçekleşen süre (en çok %100).',
   yasal_takvim:   'Beyanname / vergi / rapor takvimi görevlerinin vadesinde kapatılma oranı.',
-  sayim_dogruluk: 'Kişinin oluşturduğu, Teklif Programı\'nda onaylanan sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç).',
+  sayim_dogruluk: 'Kişinin oluşturduğu, Teklif Programı\'nda onaylanan sayımlarda sistem miktarıyla birebir tutan satır oranı (açılış sayımı hariç). 2027’den itibaren 6 ayda bir sayım zorunlu; yapılmazsa 2. ve 4. çeyrekte sıfır.',
   sevk_sure:      'Saha sorumlusunun açtığı sevk taleplerinden istenen tarihe kadar hazırlananların oranı (tarihi geçmiş açık talep = geç).',
   mal_kabul:      'Kişinin girdiği mal kabul kayıtlarından malın geliş tarihinden en geç 2 gün içinde girilenlerin oranı (Teklif Programı).',
 };
@@ -11143,7 +11145,7 @@ const GAP_INFO = {
   faturalama:     {kim:'Y', go:'gorevler',      neden:'Başlığında "Fatura" geçen görev yok.', yap:'Fatura işini görev olarak açın (müşteri onayı / hakedişte otomatik açılır).'},
   siparis_takip:  {kim:'Y', go:'gorevler',      neden:'Başlığında "Sipariş" geçen görev yok.', yap:'Sipariş onay / PO işini görev olarak açın.'},
   yasal_takvim:   {kim:'Y', go:'gorevler',      neden:'Vergi / beyanname takvimi görevi yok.', yap:'Vergi takvimi görevlerini oluşturup kişiye atayın.'},
-  sayim_dogruluk: {kim:'P',                      neden:'Bu yıl SENİN oluşturduğun onaylı sayım yok (açılış sayımı hariç).', yap:'Teklif Programı → Stok → Sayım: ayda en az bir sayım yapıp onaylatın (onayı başka biri verir).'},
+  sayim_dogruluk: {kim:'P',                      neden:'Bu dönemde SENİN oluşturduğun onaylı sayım yok (açılış sayımı hariç).', yap:'Teklif Programı → Stok → Sayım: 6 ayda en az bir sayım (30 Haziran ve 31 Aralık’a kadar) yapıp onaylatın (onayı başka biri verir).'},
   sevk_sure:      {kim:'TP',                     neden:'Saha sorumlusunun açtığı, tarihi gelmiş sevk talebi yok.', yap:'Saha sorumlusu Proje → "+ Sevk talebi aç"; depo Teklif Programı\'nda sevki hazırlar.'},
   mal_kabul:      {kim:'P',                      neden:'Bu yıl SENİN girdiğin mal kabul kaydı yok.', yap:'Mal geldiğinde en geç 2 gün içinde Teklif Programı → Stok → Mal kabul girin.'},
   yonetici:       {kim:'Y', go:'eval',          neden:'Yönetici Puanı (1–5) hiç girilmemiş.', yap:'Personel → Performans → kişinin kartında Yönetici Puanı girin (2027+: çeyrekte bir, iki satır gerekçeyle).'},
@@ -11504,6 +11506,36 @@ function _teklifHedef(year, name){
   const n=Number(T.teklifKisi)||(state.users||[]).filter(u=>u.active!==false&&u.department==='proje').length;
   return n ? (Number(T.company)||0)*(Number(T.teklifOran)||0.8)/n : 0;
 }
+// Prim almayan yönetici (o yıl kişiye özel Tam Prim açıkça 0 €): yönetici puanı istenmez, yıl kapanışını bekletmez.
+function _puanMuaf(person, year){
+  const u=((state.users||[]).find(x=>x.email===person.email))||person, v=(u.primBaseByYear||person.primBaseByYear||{})[String(year)];
+  return Number(year)>=PRIM_ODEME_ILK_YIL && !!u.isAdmin && v!=null && v!=='' && Number(v)===0;
+}
+// 6 aylık sayım hatırlatması: Haziran ve Aralık başında depo personeline görev (performansa sayılmaz).
+async function p27SayimHatirlat(){
+  const gun=today(), year=Number(gun.slice(0,4)), ay=gun.slice(5,7);
+  if(year<PRIM_ODEME_ILK_YIL || (ay!=='06' && ay!=='12')) return;
+  // Muafiyet ve departman payları yalnız yönetici oturumunda okunabilir.
+  if(!(state.currentUser||{}).isAdmin) return;
+  // Ölçüm verisi olmadan "sayım yok" denmez: önce yüklenir, alınamazsa görev açılmaz (sonraki açılışta yeniden denenir).
+  if((state.perfKpiStatus||{})[year]!=='ok') await loadPerfKpi(year);
+  if((state.perfKpiStatus||{})[year]!=='ok') return;
+  const K=perfKpiFor(year), h=ay==='06'?1:2, bas=year+(h===1?'-01':'-07'), son=year+(h===1?'-06-30':'-12-31');
+  for(const u of personelPeople()){
+    const pay=payPartsAt(u, year, h*2);
+    if(!(pay ? pay.stok : u.department==='stok') || _puanMuaf(u, year)) continue;
+    const key='sayim_'+(u.email||u.displayName)+'_'+year+'H'+h;
+    const sayildi=(((K||{}).stock||{}).counts||[]).some(c=>c.approvedAt && _ymd(new Date(c.approvedAt))>=bas && _pIsMine(c.by, u.displayName));
+    if(sayildi){   // sayım onaylandı: sistemin açtığı hatırlatma kapanır
+      const t=(state.tasks||[]).find(x=>x.dedupeKey===key && x.autoGenerated && !x.deletedAt && ['onaylandi','iptal'].indexOf(x.status)<0);
+      if(t){ const d={status:'onaylandi', completedAt:gun, sayimAuto:true, updatedAt:gun}; if(state.testMode) Object.assign(t,d); else await db.collection('tasks').doc(t.id).set(d,{merge:true}); }
+      continue;
+    }
+    await autoCreateTask({ id:key, dedupeKey:key, title:'📋 6 aylık stok sayımı — '+_toTR(son)+' tarihine kadar onaylatın',
+      desc:'Teklif Programı → Stok → Sayım. Sayım bu tarihe kadar onaylanmazsa sayım doğruluğu (depo kalite puanının %25’i) sıfır sayılır.',
+      assignedTo:u.displayName, dept:'stok', dueDate:son, extra:{perfDisi:true} });
+  }
+}
 // Eksik veri uyarısı (görev) verildiyse 10 günlük sürenin son günü; verilmediyse ''.
 function _p27Kesim(who, year, k){
   const t=(state.tasks||[]).find(x=>x.dedupeKey==='veri_uyari_'+(who.email||who.displayName)+'_'+year+'Q'+k);
@@ -11551,6 +11583,7 @@ function _p27Dept(person, dept, year, k, period){
   try{
     krit.forEach(c=>{
       if(P27_CIRO_KODS.indexOf(c.kod)>=0 || na[c.kod]) return;
+      if(c.kod==='yonetici' && _puanMuaf(person, year)) return;
       const x={kod:c.kod, label:c.label, w:c.weight, oran:null, durum:'ok'};
       if(c.kod==='yonetici'){ const e=_p27PuanKaydi(person, year, k);
         if(e) x.oran=p27PuanOran(e.qScore);
@@ -11559,7 +11592,12 @@ function _p27Dept(person, dept, year, k, period){
       else {
         x.oran=personelCritOran(c, name, period, dept, ev, p);
         if(c.kod==='teknik_dogruluk') x.label+=' (yıllık veri)';
-        if(x.oran==null){
+        if(x.oran==null && c.kod==='sayim_dogruluk'){
+          if(!perfKpiFor(year)){ x.durum='bekliyor'; x.not='Teklif Programı sayım verisi alınamadı'; }
+          else if(kapali && k%2===0){ x.durum='sifir'; x.not='6 aylık dönemde onaylı sayım yok'; }
+          else { x.durum='yok'; x.not='6 aylık sayımın vadesi henüz gelmedi'; }
+        }
+        else if(x.oran==null){
           const tur = !kapali ? '' : !c.auto ? 'Y' : _p27EksikTur(c.kod, name, year, period);
           if(tur==='Y'){ x.durum='bekliyor'; x.not='yönetici eksiği: '+((GAP_INFO[c.kod]||{}).yap||'yönetici girişi yok'); }
           else if(tur==='P'){   // uyarı + 10 gün sonra sıfır
@@ -13124,6 +13162,7 @@ function planSync(){
     }
     try{ await projRaporGorevSync(); }catch(e){ console.warn('projRaporGorevSync', e); }   // eski plandaki projeler dahil
     try{ await shipReqTaskSync(); }catch(e){ console.warn('shipReqTaskSync', e); }         // hazırlanan sevkin depo görevi kapansın
+    try{ await p27SayimHatirlat(); }catch(e){ console.warn('p27SayimHatirlat', e); }
     try{ await hkTpSync(); }catch(e){ console.warn('hkTpSync', e); }                       // Teklif Programı'nda gönderilen / onaylanan hakediş
     planRemind();
     ipRemindApproval();
@@ -14956,12 +14995,13 @@ async function yearCloseReport(year){
     if(!sc || !pr) return;
     const needsMgr=(sc.rows||[]).some(r=>r.kod==='yonetici' && !r.na);
     const q4= year>=PRIM_ODEME_ILK_YIL ? !!_p27PuanKaydi(u, year, 4) : ['10','11','12'].some(m=>Number((personelEvalFor(u, year+'-'+m)||{}).managerScore)>0);   // yılın başındaki puan yetmez
-    if(needsMgr && !q4) problems.push(u.displayName+': 4. çeyrek yönetici puanı girilmemiş.');
+    const muaf=_puanMuaf(u, year);
+    if(needsMgr && !q4 && !muaf) problems.push(u.displayName+': 4. çeyrek yönetici puanı girilmemiş.');
     const saved=((_ledgerRec(year,u)||{}).quarters||{})[4];
-    if(!deneme && !(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
+    if(!deneme && !muaf && !(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
     const q=(_ledgerRec(year,u).quarters)||{}, eksik=[1,2,3].filter(k=>!q[k]);
     if(!deneme && Number(pr.base)>0 && !(saved&&saved.date) && eksik.length) problems.push(u.displayName+': '+eksik.map(k=>k+'.').join(', ')+' çeyrek primi kaydedilmemiş (ödeme yoksa 0 € olarak kaydedin).');
-    if(!deneme && !(saved&&saved.date) && pr.kural===2027){
+    if(!deneme && !muaf && !(saved&&saved.date) && pr.kural===2027){
       if(pr.bekliyor.length) problems.push(u.displayName+': 4. çeyrek bekliyor — '+pr.bekliyor.join(' · '));
       else if(pr.kararGerekli) problems.push(u.displayName+': kalite ölçümü %70 altı — yönetim kararı için 4. çeyreği Prim ekranından kaydedin.');
     }
@@ -17980,7 +18020,7 @@ function renderPerfMe(){
 
 const P27_KURAL_METNI = 'Her ciro hedefi ayrı ölçülür: çeyrek diliminin %85’i ve üstü tam, %80–85’i yarım, altı 0 (yıl başından birikimli; kârlılık, bireysel satış %80 ise ödenir). '
   + 'Kalite yalnız o çeyreğin verisiyle: puan %70 ve üstü orantılı tam, %60–70 yarım, altı 0; ölçülen ağırlık %70 altıysa yönetim kararı gerekir. '
-  + 'Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. Aşım yalnız yıl sonunda, en çok %150. Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir.';
+  + 'Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. Aşım yalnız yıl sonunda, en çok %150. Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
 function renderPersonelPrim(period){
   const people = personelPeople();
   if(!people.length){
