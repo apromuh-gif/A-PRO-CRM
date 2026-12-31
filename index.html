@@ -19662,6 +19662,13 @@ async function cancelObsoleteQuoteTasks(){
   }
 }
 
+// Teklifteki müşteri → CRM firması. tpCustomerId = teklifte en son görülen firma: yalnız teklifte DEĞİŞİNCE yazılır,
+// böylece CRM'de sonradan elle seçilen firma her eşitlemede geri alınmaz. CRM'de bulunmayan firma atlanır.
+function tpCustomerPatch(rec, d) {
+  const cid = d && d.customerCrmId;
+  if (!cid || cid === rec.tpCustomerId || !(state.customers || []).some(c => c.id === cid && !c.deletedAt)) return null;
+  return { customerId: cid, tpCustomerId: cid };
+}
 // Teklif programındaki bağlı tekliflerin durum/numara/tutarını arka planda çekip
 // fırsatların REF. (tenderRef), durum, değer ve satış temsilcisi alanlarını günceller.
 // Atanan teklif numarası (number, örn. A-Pro-T-26-0036) REF.'e otomatik yazılır.
@@ -19772,6 +19779,22 @@ async function syncQuotationRefs(interactive) {
           updatedOpps = updatedOpps.map(x => x.id === o.id ? no : x);
           changed = true;
         }
+      }
+      // Firma: teklifte müşteri değiştiyse fırsat ve talep aynı firmaya geçer. Kazanılmış iş (ve talebi) kilitlidir, dokunulmaz.
+      const wonIds = new Set(updatedOpps.filter(o => o.stage === 'KAZANILDI').map(o => o.id));
+      for (const o of updatedOpps.filter(x => x.quotationId === qid && !wonIds.has(x.id))) {
+        const cp = tpCustomerPatch(o, d);
+        if (!cp) continue;
+        await db.collection('opportunities').doc(String(o.id)).set(cp, { merge: true });   // yalnız firma alanları yazılır
+        updatedOpps = updatedOpps.map(x => x.id === o.id ? { ...x, ...cp } : x);
+        changed = true;
+      }
+      for (const p of updatedProps.filter(x => x.quotationId === qid && !wonIds.has(x.opportunityId))) {
+        const cp = tpCustomerPatch(p, d);
+        if (!cp) continue;
+        await db.collection('proposals').doc(String(p.id)).set(cp, { merge: true });
+        updatedProps = updatedProps.map(x => x.id === p.id ? { ...x, ...cp } : x);
+        changed = true;
       }
       const ref   = tpRefWithRev(d);     // revizyon ≥2 → "...-R2"  (aktif revizyon)
       const total = tpValueEur(d);       // daima EUR (aktif revizyon)

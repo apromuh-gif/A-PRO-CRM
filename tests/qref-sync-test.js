@@ -18,7 +18,7 @@ function fn(name){
       return {ok:true, json:async()=>({data: url.includes('?ids=') ? {items:[{...d,requestedId:'q1'}]} : d})}; },
   };
   vm.createContext(ctx);
-  vm.runInContext(fn('syncQuotationRefs')+fn('fetchQuotationStatuses'), ctx);
+  vm.runInContext(fn('tpCustomerPatch')+fn('syncQuotationRefs')+fn('fetchQuotationStatuses'), ctx);
   await ctx.syncQuotationRefs();
   assert.strictEqual(calls.length,2,'toplu + değişen teklifin ayrıntısı');
   assert(calls[1].includes('fresh=1'));
