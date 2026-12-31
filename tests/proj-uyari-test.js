@@ -18,7 +18,7 @@ function mk({opp={}, reports=[], tasks=[], now='2027-01-13', confirmAns=true}={}
     state:{opportunities:[o], fieldReports:reports, tasks, currentUser:{displayName:'Servet'}},
     ipZorunlu:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='urun'&&x.salesType!=='sistem', ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
     ipList:x=>x.isProgramiRevs||[], ipHasApproved:x=>(x.isProgramiRevs||[]).some(r=>r.st==='onayli'),
-    hkList:x=>x.hakedisler||[], hkDay:x=>x.hakedisGunu||0, hkPeriodLabel:p=>p,
+    hkList:x=>x.hakedisler||[], hkDay:x=>x.hakedisGunu||0, hkPeriodLabel:p=>p, hkAyAd:x=>x.period+' '+(x.dosya||'')+'hakedişi',
     normTask:t=>t, taskIsClosed:t=>t.status==='onaylandi',
     showNotification:(...a)=>log.notes.push(a), confirm:m=>{ log.confirms.push(m); return confirmAns; },
     ensureSiteLead:async x=>x.execSiteLead, _custName:()=>'', hkSummary:()=>({count:0,total:0,paid:0,pending:0}), tl:v=>v, _hkCur:()=>ctx.state.opportunities[0],
@@ -81,6 +81,9 @@ const plan=rows=>({start:'2027-01-04', end:'2027-02-28', rows});
   r=mk({opp:{hakedisler:[hk('2027-01',{status:'gonderildi',amount:5})], isProgramiRevs:[{no:0,st:'onayli',date:'2027-01-10'}]},
     reports:['04','05','06','07','08','11','12'].map(d=>rapor('2027-01-'+d))});
   assert.strictEqual(r.ctx.projGorevUyarilari(hkTask).length,0);
+  // Malzeme ve işçilik ayrıysa: yalnız açık kalan kayıt sorulur (ilk kayıt gönderilmiş olsa da)
+  r=mk({opp:{hakedisler:[hk('2027-01',{status:'gonderildi',amount:5,dosya:'M-',tpId:'m'}), hk('2027-01',{id:'h2',dosya:'I-',tpId:'i'})]}});
+  assert(r.ctx.projGorevUyarilari(hkTask).join('|').includes('2027-01 I-hakedişi') && !r.ctx.projGorevUyarilari(hkTask).join('|').includes('M-hakedişi'));
   const montaj={planKey:'montaj', linkType:'opportunity', linkId:'p'};
   r=mk({opp:{isProgramiPlan:plan(rows)}}); assert(r.ctx.projGorevUyarilari(montaj).join('|').includes('2 saha montaj'));
   r=mk({opp:{isProgramiPlan:plan([{phase:'C',name:'Kazı',sel:[0],pct:100},{phase:'D',name:'Test',sel:[6],pct:0}])}});

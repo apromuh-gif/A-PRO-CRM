@@ -13504,7 +13504,7 @@ function _projHkVadeGecti(o, period){
 function projHakedisUyari(o){
   if(!_projKapsamda(o)) return [];
   return hkList(o).filter(r=>r.period>=PROJ_UYARI_BASLANGIC.slice(0,7) && _projHkAcik(r) && _projHkVadeGecti(o,r.period))
-    .map(r=>hkPeriodLabel(r.period)+' hakedişi müşteriye gönderilmedi.');
+    .map(r=>hkAyAd(r)+' müşteriye gönderilmedi.');
 }
 function _projRaporMetni(o){
   const e=projRaporEksik(o); if(!e.length) return '';
@@ -13530,8 +13530,9 @@ function projGorevUyarilari(t){
   const o=_projOpp(t); if(!o || !_projKapsamda(o)) return [];
   const out=[], hk=/^hakedis_(.+)_(\d{4})_(\d{2})$/.exec(t.dedupeKey||'');
   if(hk){
-    const per=hk[2]+'-'+hk[3], rec=hkList(o).find(r=>r.period===per);
-    if(!rec || _projHkAcik(rec)) out.push(hkPeriodLabel(per)+' hakedişi müşteriye gönderilmedi ('+(rec&&rec.tpId?'Teklif Programı\'nda hakedişi "Gönderildi" yapın':'Hakediş sekmesi: tutarı girip "Müşteriye gönderildi" ya da "Bu ay hakediş yok"')+').');
+    const per=hk[2]+'-'+hk[3], kayit=hkList(o).filter(r=>r.period===per);
+    // Malzeme ve işçilik ayrıysa ayda iki kayıt olabilir; açık olan her biri sorulur.
+    (kayit.length ? kayit.filter(_projHkAcik) : [null]).forEach(rec=>out.push((rec?hkAyAd(rec):hkPeriodLabel(per)+' hakedişi')+' müşteriye gönderilmedi ('+(rec&&rec.tpId?'Teklif Programı\'nda hakedişi "Gönderildi" yapın':'Hakediş sekmesi: tutarı girip "Müşteriye gönderildi" ya da "Bu ay hakediş yok"')+').'));
     const r=_projRaporMetni(o); if(r) out.push(r);
     out.push(...projProgramUyari(o));
   }
@@ -13553,7 +13554,7 @@ function projKapanisUyarilari(o){
   const isg=projAcikIsg(o); if(isg) out.push(isg+' İSG uygunsuzluğu açık.');
   const hks=hkList(o);
   if(!hks.some(x=>x.status!=='hazirlaniyor')) out.push('Müşteriye gönderilmiş hakediş yok.');
-  hks.filter(_projHkAcik).forEach(x=>out.push(hkPeriodLabel(x.period)+' hakedişi açık.'));
+  hks.filter(_projHkAcik).forEach(x=>out.push(hkAyAd(x)+' açık.'));
   const kesin=(state.tasks||[]).map(normTask).find(t=>t.dedupeKey==='hakedis_kapanis_'+o.id);
   if(kesin && !taskIsClosed(kesin)) out.push('Kesin hakediş görevi açık.');
   return out;
@@ -16029,7 +16030,12 @@ const HAKEDIS_ST = [
 ];
 const HAKEDIS_NEXT_BTN = { hazirlaniyor:'📤 Müşteriye gönderildi', gonderildi:'✅ Müşteri onayladı', onaylandi:'🧾 Faturalandı', faturalandi:'💰 Tahsil edildi' };
 function _hkCur(oppId){ return (state.opportunities||[]).find(x=>x.id===oppId) || null; }
-function hkList(o){ return (Array.isArray(o&&o.hakedisler)?o.hakedisler:[]).slice().sort((a,b)=>String(a.period).localeCompare(String(b.period))); }
+const _hkSira=(a,b)=>String(a.period).localeCompare(String(b.period)) || (String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0);
+function hkList(o){ return (Array.isArray(o&&o.hakedisler)?o.hakedisler:[]).slice().sort(_hkSira); }
+// Malzeme ve işçilik ayrı hakediş dosyasıysa kayıt ve dönem `dosya` (tür) taşır; tek dosyada alan yoktur.
+const HK_DOSYA = { MATERIAL_ONLY:{ l:'Malzeme hakedişi', ek:'malzeme' }, LABOR_ONLY:{ l:'İşçilik hakedişi', ek:'iscilik' } };
+function hkDosyaAd(x){ const d=HK_DOSYA[x&&x.dosya]; return d ? d.l : 'Hakediş'; }
+function hkAyAd(r){ return hkPeriodLabel(r.period)+' '+(HK_DOSYA[r.dosya] ? HK_DOSYA[r.dosya].l.replace('İ','i').toLowerCase() : 'hakedişi'); }
 function hkPeriodLabel(p){ const y=String(p).slice(0,4), m=Number(String(p).slice(5,7))-1; return (_TR_AYLAR[m]||p)+' '+y; }
 async function hkSave(oppId, list, extra){
   const o=_hkCur(oppId); if(!o) return;
@@ -16042,7 +16048,7 @@ async function hkEnsure(oppId, period, amount){
   const list=hkList(o);
   if(list.some(r=>r.period===period)) return list.find(r=>r.period===period);
   const rec={ id:'hk_'+period, period, no:list.length+1, amount:Number(amount)||0, status:'hazirlaniyor', createdAt:today(), createdBy:(state.currentUser&&state.currentUser.displayName)||'sistem', note:'' };
-  const all=list.concat([rec]).sort((a,b)=>String(a.period).localeCompare(String(b.period))).map((r,i)=>Object.assign({}, r, {no:i+1}));
+  const all=list.concat([rec]).sort(_hkSira).map((r,i)=>Object.assign({}, r, {no:i+1}));
   await hkSave(oppId, all);
   return rec;
 }
@@ -16089,7 +16095,8 @@ async function hkAdvance(oppId, id){
 // Onaylı hakedişin fatura görevi: onaylıysa açık durur; Teklif Programı'nda onay geri alınırsa iptal edilir, yeniden onayda açılır.
 async function hkFaturaGorev(o, rec){
   if(_HK_FATURA_SONRASI[rec.status]) return;
-  const key='fatura_hakedis_'+o.id+'_'+rec.period;
+  // Aynı ayın ikinci kaydı (öbür dosya: hk_2026-10_iscilik) kendi görevini açar; ayın ilk kaydında anahtar hep aydır.
+  const key='fatura_hakedis_'+o.id+'_'+(/^hk_\d{4}-\d{2}_/.test(rec.id||'') ? rec.id.slice(3) : rec.period);
   const t=(state.tasks||[]).map(normTask).find(x=>x.dedupeKey===key);
   const gerek = rec.status==='onaylandi' && Number(rec.amount)>0 && !rec.gorevYok;
   if(!gerek){
@@ -16098,8 +16105,8 @@ async function hkFaturaGorev(o, rec){
     return;
   }
   const cn=_custName(o.customerId);
-  const desc='Müşteri hakedişi onayladı. Hakediş tutarı: '+(rec.currency ? hkMoney(rec.amount, rec.currency)+' (KDV hariç) · ödenecek '+hkMoney(rec.netPayable, rec.currency) : tl(rec.amount))+'. Faturayı kesin; fatura görevi kapanınca tahsilat takibi görevi açılır.';
-  if(!t) await autoCreateTask({ id:key, dedupeKey:key, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — Hakediş '+(rec.tpNo||rec.no)+' ('+hkPeriodLabel(rec.period)+')',
+  const desc='Müşteri hakedişi onayladı. '+hkDosyaAd(rec)+' tutarı: '+(rec.currency ? hkMoney(rec.amount, rec.currency)+' (KDV hariç) · ödenecek '+hkMoney(rec.netPayable, rec.currency) : tl(rec.amount))+'. Faturayı kesin; fatura görevi kapanınca tahsilat takibi görevi açılır.';
+  if(!t) await autoCreateTask({ id:key, dedupeKey:key, title:'\u{1F9FE} Fatura kesimi — '+(o.title||'Proje')+(cn?' — '+cn:'')+' — '+hkDosyaAd(rec)+' '+(rec.tpNo||rec.no)+' ('+hkPeriodLabel(rec.period)+')',
     desc, dept:'fatura', context:'proje', linkType:'opportunity', linkId:o.id, linkLabel:o.title||'Proje', execStage:'hakedis', dueOffset:3, priority:'yuksek' });
   else if(t.status==='iptal' && t.hkAuto) await personelSaveDoc('tasks', Object.assign({}, t, { status:'yapilacak', hkAuto:false, desc,
     comments:(t.comments||[]).concat([{ by:'sistem', text:'↺ Hakediş yeniden onaylandı; görev yeniden açıldı.', at:today() }]), ...stamp() }));
@@ -16148,11 +16155,11 @@ function hkSumText(list){
 function hkKumText(o, list, r){
   const p=r.tpId && hkTpPeriod(o, r.tpId);
   if(p){
-    const sum=hkTpPeriods(o).filter(x=>x.no<=p.no).reduce((a,x)=>a+(Number(x.amount)||0), 0);
+    const sum=hkTpPeriods(o).filter(x=>x.no<=p.no && x.dosya===p.dosya).reduce((a,x)=>a+(Number(x.amount)||0), 0);
     return hkMoney(Math.round(sum*100)/100, p.currency||'TRY');
   }
   const i=list.indexOf(r), c=r.currency||'TRY';
-  return hkSumText(list.slice(0,i+1).filter(x=>(x.currency||'TRY')===c));
+  return hkSumText(list.slice(0,i+1).filter(x=>(x.currency||'TRY')===c && x.dosya===r.dosya));
 }
 function hkSummary(list){
   // Toplam hakediş KDV hariç; tahsilat bağlı kayıtta ödenecek tutar (KDV dahil, kesintiler sonrası) üzerinden.
@@ -16178,33 +16185,39 @@ function _hkTpRedraw(oppId){
 // Dönemleri getirir. force değilse 60 sn'den taze veri yeniden istenmez.
 function hkTpLoad(o, force){
   const qid=hkTpQid(o); if(!qid) return Promise.resolve(null);
-  const key=_hkTpKey(o), e=_hkTp[key]||(_hkTp[key]={ at:0, periods:null, url:'', error:'' });
+  const key=_hkTpKey(o), e=_hkTp[key]||(_hkTp[key]={ at:0, periods:null, files:[], url:'', error:'' });
   if(e.busy) return force ? e.busy.then(()=>hkTpLoad(o, true)) : e.busy;
   if(!force && e.at && Date.now()-e.at<60000) return Promise.resolve(e);
-  const once=JSON.stringify([e.periods, e.error]);
+  const once=JSON.stringify([e.periods, e.files, e.error]);
   e.busy=(async()=>{
     const ac=(typeof AbortController!=='undefined') ? new AbortController() : null;
     const to=ac ? setTimeout(()=>{ try{ ac.abort(); }catch(_){} }, 12000) : null;
     try{
       const res=await fetch(TEKLIF_APP_URL+'/api/v1/crm/hakedis?quotationId='+encodeURIComponent(qid), ac?{signal:ac.signal}:{});
       const body=await res.json().catch(()=>null);
-      if(res.ok && body && body.data && Array.isArray(body.data.periods)){ e.periods=body.data.periods; e.url=body.data.url||''; e.error=''; }
+      if(res.ok && body && body.data && Array.isArray(body.data.periods)){
+        // İki dosyada (`files`) dönemler tek listede toplanır; her dönem kendi dosyasının türünü ve adresini taşır.
+        e.files=(Array.isArray(body.data.files) && body.data.files.length>1) ? body.data.files : [];
+        e.periods=e.files.length ? e.files.reduce((a,f)=>a.concat((f.periods||[]).map(p=>Object.assign({}, p, {dosya:f.mode, fileUrl:f.url}))), []) : body.data.periods;
+        e.url=body.data.url||''; e.error='';
+      }
       else e.error = res.status===404 ? 'Bağlı teklif Teklif Programı\'nda bulunamadı.' : 'Teklif Programı\'ndan hakediş bilgisi alınamadı.';
     }catch(err){ e.error='Teklif Programı\'na ulaşılamadı.'; }
     finally{ if(to) clearTimeout(to); }
     e.at=Date.now(); e.busy=null;
-    if(JSON.stringify([e.periods, e.error])!==once) _hkTpRedraw(o.id);
+    if(JSON.stringify([e.periods, e.files, e.error])!==once) _hkTpRedraw(o.id);
     return e;
   })();
   return e.busy;
 }
-function _hkSnap(p){ return { tpNo:p.no, currency:p.currency||'TRY', amount:Number(p.amount)||0, netPayable:Number(p.netPayable)||0 }; }
+function _hkSnap(p){ return Object.assign({ tpNo:p.no, currency:p.currency||'TRY', amount:Number(p.amount)||0, netPayable:Number(p.netPayable)||0 }, p.dosya?{dosya:p.dosya}:{}); }
 const _hkGun=x=>{ const s=String(x||''); return s.length>10 ? _ymd(new Date(s)) : s; };
 // Bağlı kaydın Teklif Programı'na göre olması gereken hali. Faturalanmış / tahsil edilmiş kayıt değişmez.
 function _hkTpDerive(r, p){
   if(_HK_FATURA_SONRASI[r.status]) return r;
   const st = p.status==='APPROVED' ? 'onaylandi' : (p.status==='SENT' ? 'gonderildi' : 'hazirlaniyor');
   const x=Object.assign({}, r, _hkSnap(p), {status:st});
+  if(!p.dosya) delete x.dosya;
   if(st==='hazirlaniyor') delete x.sentAt; else { const d=_hkGun(p.sentAt)||r.sentAt; if(d) x.sentAt=d; }
   if(st!=='onaylandi') delete x.approvedAt; else { const d=_hkGun(p.approvedAt)||r.approvedAt; if(d) x.approvedAt=d; }
   return x;
@@ -16217,7 +16230,7 @@ function hkView(o, r){
   if(!p) return (e && e.periods && !e.error) ? Object.assign({}, r, {kayip:true}) : r;
   if(!_HK_FATURA_SONRASI[r.status]) return Object.assign({}, _hkTpDerive(r, p), {tpStatus:p.status});
   const s=_hkSnap(p), fark=s.amount!==Number(r.amount) || s.currency!==(r.currency||'TRY');
-  return Object.assign({}, r, {tpStatus:p.status}, fark?{farkli:{amount:s.amount, currency:s.currency}}:{});
+  return Object.assign({}, r, p.dosya?{dosya:p.dosya}:{}, {tpStatus:p.status}, fark?{farkli:{amount:s.amount, currency:s.currency}}:{});
 }
 // Kayıt listesini SUNUCUDAKİ halinden türetip yazar; döner: yeni liste, yazılamadıysa null.
 async function _hkTpYaz(oppId, turet){
@@ -16254,18 +16267,29 @@ function hkElle(o, r){
   const ilk=hkTpPeriods(o).map(p=>String(p.periodEnd).slice(0,7)).sort()[0] || today().slice(0,7);
   return r.period < ilk;
 }
+// Dönemin `ay`daki yeri: ayda dosya başına tek bağlı kayıt. Döner: { bagli } dolu, ya da { eski, id } (devralınacak boş kayıt / yeni kimlik).
+// Türü bilinmeyen (Teklif Programı'nda artık bulunmayan) bağlı kayıt ayı dolu tutar.
+function _hkYuva(list, periods, p, ay){
+  const ayin=list.filter(r=>r.period===ay);
+  const tur=r=>{ const x=periods.find(q=>q.id===r.tpId); return (x && x.dosya) || r.dosya || ''; };
+  const bagli=ayin.find(r=>r.tpId && !(p.dosya && tur(r) && tur(r)!==p.dosya));
+  if(bagli) return { bagli };
+  const eski=ayin.find(r=>!r.tpId);
+  const id=eski ? eski.id : 'hk_'+ay+(list.some(r=>r.id==='hk_'+ay) ? '_'+((HK_DOSYA[p.dosya]||{}).ek||'2') : '');
+  return { eski, id };
+}
 // Bağlanmamış dönemleri bitiş ayına bağlar. O ayda bağlı, gönderilmiş ya da elle tutarlı kayıt varsa dokunmaz.
 function _hkOtoBagla(kayitlar, periods){
   let list=kayitlar.slice(), degisti=false;
   periods.slice().sort((a,b)=>a.no-b.no).forEach(p=>{
     const ay=String(p.periodEnd).slice(0,7);
     if(!/^\d{4}-\d{2}$/.test(ay) || list.some(r=>r.tpId===p.id)) return;
-    const eski=list.find(r=>r.period===ay);
-    if(eski && (eski.tpId || eski.status!=='hazirlaniyor' || Number(eski.amount)>0)) return;
-    const rec=Object.assign({ id:'hk_'+ay, period:ay, status:'hazirlaniyor', createdAt:today(), createdBy:'sistem', note:'' }, eski||{}, _hkSnap(p), { tpId:p.id, yok:false, yokNeden:'', yokBy:'' });
-    list=list.filter(r=>r.period!==ay).concat([rec]); degisti=true;
+    const { bagli, eski, id }=_hkYuva(list, periods, p, ay);
+    if(bagli || (eski && (eski.status!=='hazirlaniyor' || Number(eski.amount)>0))) return;
+    const rec=Object.assign({ id, period:ay, status:'hazirlaniyor', createdAt:today(), createdBy:'sistem', note:'' }, eski||{}, _hkSnap(p), { tpId:p.id, yok:false, yokNeden:'', yokBy:'' });
+    list=list.filter(r=>r!==eski).concat([rec]); degisti=true;
   });
-  if(degisti) list=list.sort((a,b)=>String(a.period).localeCompare(String(b.period))).map((r,i)=>Object.assign({}, r, {no:i+1}));
+  if(degisti) list=list.sort(_hkSira).map((r,i)=>Object.assign({}, r, {no:i+1}));
   return { list, degisti };
 }
 const _hkOtoBusy={};
@@ -16314,33 +16338,33 @@ async function hkTpSync(force){
   }
 }
 function _hkAyEkle(period, n){ const d=new Date(Number(period.slice(0,4)), Number(period.slice(5,7))-1+n, 1); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
-// Bir TP dönemi için seçilebilir aylar (ayda tek kayıt). Varsayılan: bitiş ayı; doluysa sonraki boş ay.
+// Bir TP dönemi için seçilebilir aylar (ayda dosya başına tek kayıt). Varsayılan: bitiş ayı; doluysa sonraki boş ay.
 function hkMonthOptions(o, p){
   const end=String(p.periodEnd).slice(0,7), list=hkList(o);
-  const dolu=new Set(list.filter(r=>r.tpId || r.status!=='hazirlaniyor').map(r=>r.period));   // gönderilmiş kaydın tutarı sabittir
+  const dolu=x=>{ const y=_hkYuva(list, hkTpPeriods(o), p, x); return !!y.bagli || !!(y.eski && y.eski.status!=='hazirlaniyor'); };   // gönderilmiş kaydın tutarı sabittir
   const all=new Set(list.map(r=>r.period));
   for(let n=-6;n<=6;n++) all.add(_hkAyEkle(end,n));
-  const free=[...all].filter(x=>!dolu.has(x)).sort();
+  const free=[...all].filter(x=>!dolu(x)).sort();
   const def=free.find(x=>x>=end) || free[free.length-1] || '';
-  return { def, opts:free.map(x=>({ v:x, l:hkPeriodLabel(x)+(list.some(r=>r.period===x)?' (kayıt var)':'') })) };
+  return { def, opts:free.map(x=>({ v:x, l:hkPeriodLabel(x)+(list.some(r=>r.period===x && !r.tpId)?' (kayıt var)':'') })) };
 }
 async function hkLink(oppId, tpId, month){
   const o=_hkCur(oppId); if(!o || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')) return;
   const p=hkTpPeriod(o, tpId); if(!p){ showToast('⚠️ Hakediş bilgisi yenilenmeli.','#d97706'); return; }
   const list=hkList(o);
   if(list.some(r=>r.tpId===tpId)) return;
-  const eski=list.find(r=>r.period===month);
-  if(eski && eski.tpId){ showToast('⚠️ '+hkPeriodLabel(month)+' ayında bağlı bir hakediş var; başka ay seçin.','#d97706'); return; }
+  const { bagli, eski, id }=_hkYuva(list, hkTpPeriods(o), p, month);
+  if(bagli){ showToast('⚠️ '+hkPeriodLabel(month)+' ayında bağlı bir hakediş var; başka ay seçin.','#d97706'); return; }
   if(eski && eski.status!=='hazirlaniyor'){ showToast('⚠️ '+hkPeriodLabel(month)+' hakedişi müşteriye gönderilmiş; önce geri alın ya da başka ay seçin.','#d97706'); return; }
   const s=_hkSnap(p);
   if(eski && Number(eski.amount)>0 && !confirm(hkPeriodLabel(month)+' kaydındaki '+tl(eski.amount)+' yerine Teklif Programı tutarı '+hkMoney(s.amount, s.currency)+' yazılacak. Bağlansın mı?')) return;
-  const rec=Object.assign({ id:'hk_'+month, period:month, status:'hazirlaniyor', createdAt:today(), createdBy:(state.currentUser&&state.currentUser.displayName)||'', note:'' }, eski||{}, s, { tpId, yok:false, yokNeden:'', yokBy:'' });
+  const rec=Object.assign({ id, period:month, status:'hazirlaniyor', createdAt:today(), createdBy:(state.currentUser&&state.currentUser.displayName)||'', note:'' }, eski||{}, s, { tpId, yok:false, yokNeden:'', yokBy:'' });
   // Geçmişte onaylanmış (faturası belki çoktan kesilmiş) dönem bağlanırken görev sorulur.
   if(p.status==='APPROVED' && s.amount>0 && !confirm('Bu hakediş Teklif Programı\'nda onaylı. Fatura görevi açılsın mı? (Faturası zaten kesildiyse İptal deyin, sonra "Faturalandı" işaretleyin.)')) rec.gorevYok=true;
-  const all=list.filter(r=>r.period!==month).concat([rec]).sort((a,b)=>String(a.period).localeCompare(String(b.period))).map((r,i)=>Object.assign({}, r, {no:i+1}));
+  const all=list.filter(r=>r!==eski).concat([rec]).sort(_hkSira).map((r,i)=>Object.assign({}, r, {no:i+1}));
   await hkSave(oppId, all);
   await hkTpApply(oppId);
-  showToast('🔗 '+hkPeriodLabel(month)+' hakedişi bağlandı.');
+  showToast('🔗 '+hkAyAd(rec)+' bağlandı.');
 }
 // Faturalanmamış kayıt elle girişe döner; faturalanmış kayıtta tutar korunur.
 async function hkUnlink(oppId, id){
@@ -16349,7 +16373,7 @@ async function hkUnlink(oppId, id){
   let bos=null;
   await hkSave(oppId, hkList(o).map(r=>{
     if(r.id!==id) return r;
-    const x=Object.assign({}, r); delete x.tpId; delete x.tpNo; delete x.gorevYok;
+    const x=Object.assign({}, r); delete x.tpId; delete x.tpNo; delete x.dosya; delete x.gorevYok;
     if(!_HK_FATURA_SONRASI[x.status]){ delete x.currency; delete x.netPayable; delete x.sentAt; delete x.approvedAt; x.amount=0; x.status='hazirlaniyor'; bos=x; }
     return x;
   }));
@@ -16357,14 +16381,17 @@ async function hkUnlink(oppId, id){
 }
 // Teklif Programı'nda bu projenin hakediş ekranı (proje kurulmamışsa kurulum).
 // `periodId` verilirse o hakediş dönemi doğrudan açılır; dönem artık yoksa hakediş dosyası açılır.
-async function openHakedisWithSSO(oppId, periodId){
+// İki dosyada dönem kendi dosyasında açılır; `fileId` verilirse o dosya açılır.
+async function openHakedisWithSSO(oppId, periodId, fileId){
   const o=_hkCur(oppId), qid=hkTpQid(o);
   if(!qid){ showToast('⚠️ Bu projede açılabilecek bağlı teklif yok.','#d97706'); return; }
   const _win=openLoadingTab();
   const e=await hkTpLoad(o);
   let path='/hakedis?quotationId='+encodeURIComponent(qid);
-  if(e && e.url && !e.error){ try{ const u=new URL(e.url, TEKLIF_APP_URL); path=u.pathname+u.search; }catch(_){} }
-  if(periodId && /^\/hakedis\/[^\/?]+$/.test(path) && (e&&e.periods||[]).some(p=>p.id===periodId)) path+='/'+encodeURIComponent(periodId);
+  const donem=periodId && (e&&e.periods||[]).find(p=>p.id===periodId), dosya=fileId && (e&&e.files||[]).find(f=>f.id===fileId);
+  const adres=(donem && donem.fileUrl) || (dosya && dosya.url) || (e && e.url);
+  if(adres && !e.error){ try{ const u=new URL(adres, TEKLIF_APP_URL); path=u.pathname+u.search; }catch(_){} }
+  if(donem && /^\/hakedis\/[^\/?]+$/.test(path)) path+='/'+encodeURIComponent(periodId);
   const token=await getCrmSessionToken();
   if(!token){ try{ _win&&_win.close(); }catch(_){} showToast('⚠️ Oturum alınamadı, tekrar deneyin.'+(window._crmAuthErr?' ['+window._crmAuthErr+']':'')+' · '+CRM_BUILD); return; }
   _openTeklifUrl(_win, TEKLIF_APP_URL+'/crm-login?token='+encodeURIComponent(token)+'&redirect='+encodeURIComponent(path));
@@ -17312,10 +17339,14 @@ function buildHakedisTpBar(o){
   hkTpLoad(o).then(()=>{ const c=_hkCur(o.id)||o; if(!c.execClosedAt && hkTpManaged(c) && _hkOtoBagla(hkList(c), hkTpPeriods(c)).degisti) hkTpOto(o.id); });
   const e=hkTpState(o);
   const durum = !e || (!e.at) ? 'Teklif Programı\'ndan okunuyor…' : (e.error ? '⚠️ '+e.error : (e.periods.length ? e.periods.length+' hakediş dönemi' : 'Teklif Programı\'nda henüz hakediş yok.'));
+  const iki=!!(e && e.files && e.files.length);
+  const ac=ps=>ps.slice().sort((a,b)=>a.no-b.no).map(p=>btn('📑 HK'+p.no+' aç',()=>openHakedisWithSSO(o.id, p.id),'#7c3aed','#fff','8px 13px',{fontSize:'13px',fontWeight:'800'}));
   return h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginTop:'14px',background:'#f5f3ff',border:'1px solid #ddd6fe',borderRadius:'10px',padding:'10px 12px'}},
     // Dönem varsa her biri için ayrı düğme: seçilen hakediş doğrudan açılır.
-    ...hkTpPeriods(o).slice().sort((a,b)=>a.no-b.no).map(p=>btn('📑 HK'+p.no+' aç',()=>openHakedisWithSSO(o.id, p.id),'#7c3aed','#fff','8px 13px',{fontSize:'13px',fontWeight:'800'})),
-    hkTpPeriods(o).length ? btn('Hakediş dosyası',()=>openHakedisWithSSO(o.id),'#fff','#6d28d9','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #c4b5fd'})
+    ...(iki ? e.files.map(f=>h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap',width:'100%'}},
+      h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#5b21b6',width:'130px'}}, hkDosyaAd({dosya:f.mode})), ...ac(hkTpPeriods(o).filter(p=>p.dosya===f.mode)),
+      btn('Hakediş dosyası',()=>openHakedisWithSSO(o.id,'',f.id),'#fff','#6d28d9','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #c4b5fd'}))) : ac(hkTpPeriods(o))),
+    iki ? null : hkTpPeriods(o).length ? btn('Hakediş dosyası',()=>openHakedisWithSSO(o.id),'#fff','#6d28d9','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #c4b5fd'})
       : btn('📑 Hakedişi aç',()=>openHakedisWithSSO(o.id),'#7c3aed','#fff','8px 15px',{fontSize:'13px',fontWeight:'800'}),
     h('span',{style:{fontSize:'12px',color:e&&e.error?'#b91c1c':'#5b21b6',flex:'1',minWidth:'160px'}}, durum),
     h('a',{href:'#',style:{fontSize:'12px',color:'#6d28d9'},onclick:ev=>{ev.preventDefault();hkTpLoad(o,true).then(()=>hkTpOto(o.id));}},'↻ Yenile'),
@@ -17333,7 +17364,7 @@ function buildHakedisTpList(o, closed){
       PMOD.hkPick=PMOD.hkPick||{};
       const secili=m.opts.some(x=>x.v===PMOD.hkPick[p.id]) ? PMOD.hkPick[p.id] : m.def;
       return h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap',background:'#faf5ff',border:'1px dashed #c4b5fd',borderRadius:'10px',padding:'8px 11px',marginBottom:'6px',fontSize:'12px'}},
-        h('span',{style:{fontWeight:'800',color:'#0f2040'}},'HK-'+p.no+' · '+_toTR(p.periodStart)+' – '+_toTR(p.periodEnd)),
+        h('span',{style:{fontWeight:'800',color:'#0f2040'}},(p.dosya?hkDosyaAd(p)+' ':'')+'HK-'+p.no+' · '+_toTR(p.periodStart)+' – '+_toTR(p.periodEnd)),
         h('span',{style:{color:'#6d28d9'}},HAKEDIS_TP_ST[p.status]||p.status),
         h('span',{style:{fontWeight:'800'}},hkMoney(p.amount, p.currency)),
         closed ? h('span') : h('span',{style:{marginLeft:'auto',display:'flex',gap:'6px',alignItems:'center'}},
@@ -17366,13 +17397,13 @@ function buildHakedisBlock(o, isAdmin, closed){
       (!closed && r.kayip) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkUnlink(o.id,r.id);}},'bağlantıyı kaldır') : h('span')) : h('span');
     return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'10px',padding:'9px 11px',marginBottom:'6px'}},
       h('div',{style:{display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}},
-        h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},'Hakediş '+(r.tpNo||r.no)+' · '+hkPeriodLabel(r.period)),
+        h('span',{style:{fontWeight:'800',color:'#0f2040',fontSize:'13px'}},hkDosyaAd(r)+' '+(r.tpNo||r.no)+' · '+hkPeriodLabel(r.period)),
         h('span',{style:{background:st.c+'18',color:st.c,border:'1px solid '+st.c+'55',borderRadius:'20px',padding:'2px 9px',fontSize:'11px',fontWeight:'700'}},r.yok?'Bu ay hakediş yok':st.l),
         h('span',{style:{marginLeft:'auto',display:'flex',alignItems:'center',gap:'8px',flexWrap:'wrap'}}, amtEl, nextBtn)
       ),
       tpSatir,
       h('div',{style:{fontSize:'11px',color:T4,marginTop:'4px',display:'flex',gap:'10px',flexWrap:'wrap',alignItems:'center'}},
-        h('span',{},'Kümülatif: '+kum), dates?h('span',{},dates):h('span'),
+        h('span',{},(r.dosya?hkDosyaAd(r)+' kümülatifi: ':'Kümülatif: ')+kum), dates?h('span',{},dates):h('span'),
         r.yok ? h('span',{},'Neden: '+(r.yokNeden||'')+(r.yokBy?' ('+r.yokBy+')':'')) : h('span'),
         (!closed && !r.tpId && r.status==='hazirlaniyor' && (r.yok || !(Number(r.amount)>0))) ? h('a',{href:'#',style:{color:'#6d28d9'},onclick:e=>{e.preventDefault();hkSetYok(o.id,r.id,!r.yok);}}, r.yok?'↩ hakediş var':'Bu ay hakediş yok') : h('span'),
         (isAdmin && !closed && r.status!=='hazirlaniyor' && !tpBekler && !(r.tpId && r.status==='onaylandi')) ? h('a',{href:'#',style:{color:'#b45309'},onclick:e=>{e.preventDefault();hkBack(o.id,r.id);}},'↩ geri al') : h('span'),
