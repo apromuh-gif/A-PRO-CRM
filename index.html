@@ -16032,7 +16032,7 @@ const HAKEDIS_NEXT_BTN = { hazirlaniyor:'📤 Müşteriye gönderildi', gonderil
 function _hkCur(oppId){ return (state.opportunities||[]).find(x=>x.id===oppId) || null; }
 const _hkSira=(a,b)=>String(a.period).localeCompare(String(b.period)) || (String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0);
 function hkList(o){ return (Array.isArray(o&&o.hakedisler)?o.hakedisler:[]).slice().sort(_hkSira); }
-// Malzeme ve işçilik ayrı hakediş dosyasıysa kayıt ve dönem `dosya` (tür) taşır; tek dosyada alan yoktur.
+// Hakediş dosyası yalnız malzeme ya da yalnız işçilikse kayıt ve dönem `dosya` (tür) taşır; malzeme + işçilik dosyasında alan yoktur.
 const HK_DOSYA = { MATERIAL_ONLY:{ l:'Malzeme hakedişi', ek:'malzeme' }, LABOR_ONLY:{ l:'İşçilik hakedişi', ek:'iscilik' } };
 function hkDosyaAd(x){ const d=HK_DOSYA[x&&x.dosya]; return d ? d.l : 'Hakediş'; }
 function hkAyAd(r){ return hkPeriodLabel(r.period)+' '+(HK_DOSYA[r.dosya] ? HK_DOSYA[r.dosya].l.replace('İ','i').toLowerCase() : 'hakedişi'); }
@@ -16159,7 +16159,7 @@ function hkKumText(o, list, r){
     return hkMoney(Math.round(sum*100)/100, p.currency||'TRY');
   }
   const i=list.indexOf(r), c=r.currency||'TRY';
-  return hkSumText(list.slice(0,i+1).filter(x=>(x.currency||'TRY')===c && x.dosya===r.dosya));
+  return hkSumText(list.slice(0,i+1).filter(x=>(x.currency||'TRY')===c && !(x.dosya && r.dosya && x.dosya!==r.dosya)));   // türsüz eski kayıt da sayılır
 }
 function hkSummary(list){
   // Toplam hakediş KDV hariç; tahsilat bağlı kayıtta ödenecek tutar (KDV dahil, kesintiler sonrası) üzerinden.
@@ -16198,7 +16198,9 @@ function hkTpLoad(o, force){
       if(res.ok && body && body.data && Array.isArray(body.data.periods)){
         // İki dosyada (`files`) dönemler tek listede toplanır; her dönem kendi dosyasının türünü ve adresini taşır.
         e.files=(Array.isArray(body.data.files) && body.data.files.length>1) ? body.data.files : [];
-        e.periods=e.files.length ? e.files.reduce((a,f)=>a.concat((f.periods||[]).map(p=>Object.assign({}, p, {dosya:f.mode, fileUrl:f.url}))), []) : body.data.periods;
+        // Tek dosya yalnız malzeme ya da yalnız işçilikse (`mode`) dönemler türünü yine taşır.
+        e.periods=e.files.length ? e.files.reduce((a,f)=>a.concat((f.periods||[]).map(p=>Object.assign({}, p, {dosya:f.mode, fileUrl:f.url}))), [])
+          : HK_DOSYA[body.data.mode] ? body.data.periods.map(p=>Object.assign({}, p, {dosya:body.data.mode})) : body.data.periods;
         e.url=body.data.url||''; e.error='';
       }
       else e.error = res.status===404 ? 'Bağlı teklif Teklif Programı\'nda bulunamadı.' : 'Teklif Programı\'ndan hakediş bilgisi alınamadı.';
