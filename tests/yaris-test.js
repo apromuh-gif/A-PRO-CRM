@@ -14,13 +14,13 @@ const ctx={ state:{currentUser:{isAdmin:true,displayName:'Erkan'}, userPrivateRe
   _isSalesOpp:()=>true, _pWonYtd:()=>true, recFY:()=>2027, _yazildi:()=>false, _pYtdInPeriod:()=>true, _maintWonEntries:()=>[], PRIM_ODEME_ILK_YIL:2027, SK_KODS:['isg_disiplin','iscilik_kalite','proje_butce'],
   _quarterClosed:(y,q)=>ctx.today()>[y+'-03-31',y+'-06-30',y+'-09-30',y+'-12-31'][q-1],
   personelPeople:()=>ctx.state.users,
-  personelScore:u=>{ const R=(kod,weightEff,oran)=>({kod,weightEff,oran});
-    return u.displayName==='Servet' ? {rows:[R('gorev_disiplin',0.1,1),R('termin_uyum',0.2,null),R('saha_rapor',0.1,null),R('yonetici',0.25,null),R('isg_disiplin',0.35,null)]}
-      : {rows:[R('gorev_disiplin',0.2,u.displayName==='Ahsen'?0.75:0.5), R('termin_uyum',0.2,u.displayName==='Ahsen'?0.75:0.5), R('saha_rapor',0.1,null), R('yonetici',0.5,null)]}; } };
+  personelScore:u=>({skor:{Ahsen:0.6,Ilgin:0.4,Servet:0.2}[u.displayName]}) };
 vm.createContext(ctx); vm.runInContext(src+'\nthis.YB=YARIS_BOLUM;', ctx);
 const s=ctx.yarisHesapla('2027-03'), ad=l=>l.map(x=>x.n).join(',');
-assert.strictEqual(ad(s.genel),'Ahsen,Ilgin,Servet','yönetici genel sıralamada yok; verisi az olan sonda'); assert.strictEqual(s.genel[2].v,null); assert(Math.abs(s.genel[0].v-0.75)<1e-9,'ilk çeyrekte yönetici puanı paydada değil; tek ölçütlü sırada değil');
-ctx.today=()=>'2027-04-20'; assert.strictEqual(ctx.yarisGenelPuan(ctx.state.users[1],'2027-04'),null,'çeyrek kapandıktan sonra yönetici puanı beklenir'); ctx.today=()=>'2027-03-10';
+assert.strictEqual(s.genel.length,0,'1. çeyrek bitmeden genel sıralama yok');
+ctx.today=()=>'2027-04-05'; assert.strictEqual(ctx.yarisGenelAcik('2027-03'),false);
+ctx.today=()=>'2027-04-06'; assert.strictEqual(ctx.yarisGenelAcik('2027-02'),false);
+const g=ctx.yarisHesapla('2027-04').genel; assert.strictEqual(ad(g),'Ahsen,Ilgin,Servet','yönetici genel sıralamada yok'); assert.strictEqual(g[0].v,0.6,'Personel ekranındaki Toplam Skor ile aynı sayı'); ctx.today=()=>'2027-03-10';
 assert.strictEqual(ad(s.satis),'Erkan,Ahsen,Ilgin','satış hedefi olan herkes (0 hedef hariç)'); assert.strictEqual(s.satis[0].v,0.2); assert.strictEqual(s.satis[1].v,0.1);
 assert.strictEqual(s.ciro[0].v,0.75); assert.strictEqual(ad(s.servis),'Ahsen,Servet'); assert.strictEqual(s.sirket,0.4);
 assert(!/300000|1500000|value/.test(JSON.stringify(s)),'özette tutar yok');

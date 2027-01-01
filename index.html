@@ -18211,21 +18211,14 @@ function _primKutusu(pr, me){ const v=(me.primVar||{})[pr.year]; return v===unde
 // ═══ YARIŞ EKRANI (2 Ocak 2027) ═══
 // Açık sıralama: yalnız ad ve YÜZDE (euro, kârlılık, prim ve notlar görünmez). Başkasının puanını personel okuyamadığı için
 // özeti yöneticinin CRM'i hesaplar ve settings/config.yaris'e yazar (herkes okur, yalnız yönetici yazar).
-const YARIS_KAPSAM_ESIK = 0.5;
 const YARIS_BOLUM = [
-  ['genel',  '🎯 Genel performans', 'Şu an ölçülebilen ölçütlerin puanı; yönetici puanı ve saha formu ilk çeyrek bitince eklenir. Bu yüzden Performansım’daki skordan farklıdır.'],
+  ['genel',  '🎯 Genel performans', 'Personel / Performansım ekranındaki toplam skorun aynısı. İlk sonuç 1. çeyrek sonunda.'],
   ['satis',  '💼 Satış',             'Kendi yıllık satış hedefinin yüzde kaçı yapıldı.'],
   ['ciro',   '💰 Ciro katkısı',     'Kazanılan toplam cironun yüzde kaçı kimden.'],
   ['servis', '🔧 Servis',            'Kendi yıllık servis hedefinin yüzde kaçı yapıldı.']];
 function yarisDonem(){ const fy=activeFiscalYear(), t=today(); return Number(t.slice(0,4))===fy ? t.slice(0,7) : fy+'-12'; }
-// Genel puan: o an ÖLÇÜLEBİLİR ölçütlere göre. İlk çeyrek kapanana kadar yönetici puanı, saha formu ve sayım henüz oluşmaz → paydadan çıkar.
-function yarisGenelPuan(u, period){
-  const sc=personelScore(u, period); if(!sc) return null;
-  const erken=!_quarterClosed(_periodYear(period),1), bekleyen=k=>erken && (k==='yonetici' || k==='sayim_dogruluk' || SK_KODS.indexOf(k)>=0);
-  const rows=(sc.rows||[]).filter(r=>!r.na && !bekleyen(r.kod)), olculen=rows.filter(r=>r.oran!=null), w=l=>l.reduce((a,r)=>a+(r.weightEff||0),0);
-  if(new Set(olculen.map(r=>r.kod)).size<2 || !(w(rows)>0) || w(olculen)/w(rows)<YARIS_KAPSAM_ESIK) return null;
-  return olculen.reduce((a,r)=>a+r.weightEff*Math.min(Number(r.oran)||0,1),0)/w(olculen);
-}
+// Genel puan: Personel ekranındaki Toplam Skor'un AYNISI. İlk sonuç 1. çeyrek bitip yönetici puanı girildikten sonra (6 Nisan).
+function yarisGenelAcik(period){ const y=_periodYear(period); return today()>y+'-04-05' && period>=y+'-03'; }
 function yarisHesapla(period){
   const fy=_periodYear(period), T=targetsForYear(fy)||{}, people=(state.users||[]).filter(u=>u.active!==false && u.displayName);
   const won=(state.opportunities||[]).filter(o=>_isSalesOpp(o) && o.stage==='KAZANILDI' && _pWonYtd(o,period));
@@ -18236,7 +18229,7 @@ function yarisHesapla(period){
   const kisiCiro=n=>top(won.filter(o=>o.assignedTo===n));
   return {
     at: today(),
-    genel: sirala(personelPeople().filter(u=>!u.isAdmin).map(u=>({ n:u.displayName, v:yarisGenelPuan(u, period) }))),
+    genel: yarisGenelAcik(period) ? sirala(personelPeople().filter(u=>!u.isAdmin).map(u=>{ const sc=personelScore(u, period); return { n:u.displayName, v: sc ? sc.skor : null }; })) : [],
     satis: sirala(satisci.map(u=>({ n:u.displayName, v:kisiCiro(u.displayName)/Number(T.reps[u.displayName]) }))),
     ciro:  sirala(satisci.map(u=>({ n:u.displayName, v: toplam ? kisiCiro(u.displayName)/toplam : 0 }))),
     servis: servisci.length>=2 ? sirala(servisci.map(u=>({ n:u.displayName, v:_svcRepWonYtd(u.displayName, period)/Number(T.serviceReps[u.displayName]) }))) : [],
@@ -18334,7 +18327,7 @@ function renderYaris(){
   // Son biten ayın kesin sonucu (yönetici güncel veriden, personel yayınlanan kayıttan).
   const op = yarisOncekiAy();
   const opSnap = !op ? null : (canli ? yarisHesapla(op) : (((state.yaris||{})[op.slice(0,4)]||{})[op.slice(5,7)]));
-  const biten = op && (canli || yarisKesin(opSnap, op)) ? opSnap : null;
+  const biten = op && (canli || yarisKesin(opSnap, op)) ? (opSnap && !yarisGenelAcik(op) ? { ...opSnap, genel:[] } : opSnap) : null;
   // Personel: bu ay henüz yayınlanmadıysa son yayınlanan ay.
   const ayKodu = canli ? p.slice(5,7) : Object.keys(_yarisAylar()).filter(m=>m<=p.slice(5,7)).sort().pop();
   const snap = canli ? yarisHesapla(p) : _yarisAylar()[ayKodu];
@@ -18345,13 +18338,15 @@ function renderYaris(){
     h('div',{},
       h('h2',{style:{fontSize:mob?'18px':'22px',fontWeight:'800',color:'#fff',margin:'0'}},'Başarı Panosu — '+_yarisAyAdi(gp)),
       h('div',{style:{fontSize:'12px',color:'#cbd5e1',marginTop:'4px'}},'Yıl başından bugüne birikimli. Yalnız yüzdeler görünür; tutar, prim ve notlar gizlidir.'+(snap&&snap.at?' Son güncelleme: '+_toTR(snap.at):''))));
+  // 1. çeyrek bitmeden genel sıralama gösterilmez (eski kayıtta olsa bile).
+  const gorunen = snap && !yarisGenelAcik(gp) ? { ...snap, genel:[] } : snap;
   if(!snap) return h('div',{}, baslik, h('div',{style:{background:'#fff',borderRadius:'12px',padding:'22px',textAlign:'center',color:'#64748b'}}, state.yaris===undefined?'Yükleniyor…':'Bu ayın sonuçları henüz yayınlanmadı. Yönetici CRM’i açtığında kendiliğinden yayınlanır.'));
   const sirketKutu = snap.sirket!=null ? h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px 16px',marginBottom:'12px'}},
     h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#0f2040',marginBottom:'6px'}},'🏢 Ortak hedef: şirket satış hedefinin %'+_yarisYz(snap.sirket)+'’i tamam'),
     _yarisCubuk(snap.sirket, '#16a34a')) : h('span');
   let benimBirinci=false;
-  const kartlar=YARIS_BOLUM.filter(b=>(snap[b[0]]||[]).length).map(([k,ad,aciklama])=>{
-    const liste=snap[k], onde=yarisBirinciler(liste), ben=liste.find(x=>x.n===me), lider=liste[0];
+  const kartlar=YARIS_BOLUM.filter(b=>b[0]==='genel' || (gorunen[b[0]]||[]).length).map(([k,ad,aciklama])=>{
+    const liste=gorunen[k]||[], onde=yarisBirinciler(liste), ben=liste.find(x=>x.n===me), lider=liste[0];
     const ayListe=(biten&&biten[k])||[], ayIlk=yarisBirinciler(ayListe), seri=ayIlk.length===1?yarisSeri(k,ayIlk[0],op):0;
     if(ayIlk.indexOf(me)>=0) benimBirinci=true;
     // Taç yalnız BİTMİŞ ayda; süren ayda yalnız "şu an önde" bilgisi.
@@ -18361,7 +18356,7 @@ function renderYaris(){
         h('div',{style:{fontSize:'12px',color:'#78350f'}}, '%'+_yarisYz(ayListe[0].v)+' (yıl başından ay sonuna)'+(seri>1?' · 🔥 '+seri+' aydır birinci':''))) : h('span');
     const sampiyon = h('div',{}, ayKarti,
       h('div',{style:{fontSize:'12px',fontWeight:'700',color:onde.length?'#1e4a8a':'#64748b',background:'#f1f5f9',borderRadius:'8px',padding:'7px 10px',marginBottom:'8px'}},
-        onde.length ? '📈 Şu an önde: '+onde.join(' · ')+' — ay sürüyor, '+_yarisAyAdi(gp)+' birincisi ay bitince belli olur.' : 'Henüz sonuç yok.'));
+        onde.length ? '📈 Şu an önde: '+onde.join(' · ')+' — ay sürüyor, '+_yarisAyAdi(gp)+' birincisi ay bitince belli olur.' : k==='genel' && !liste.length ? '⏳ İlk sonuç 1. çeyrek sonunda (6 Nisan’dan itibaren) görünür.' : 'Henüz sonuç yok.'));
     const yukselen = liste.map(x=>({x, d:yarisFark(k,x)})).filter(y=>y.d>0).sort((a,b)=>b.d-a.d)[0];
     let sira=0, onceki=null;
     const satirlar=liste.map((x,i)=>{
