@@ -11,7 +11,7 @@ const src=[ one(/^const PROJECT_STAGES = .*$/m), between('const PROJECT_STAGE_ME
   between('// ================= PROJE UYARILARI','// ================= /PROJE UYARILARI'),
   between('// ================= SIRALI İCRA','// ================= /SIRALI İCRA'),
   between('// ================= PROJE SORUMLULARI','// ================= /PROJE SORUMLULARI'),
-  between('function ipRevSt','async function _ipSetRev'), ...['ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','ipZorunlu','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
+  between('function ipRevSt','async function _ipSetRev'), ...['taskDueLimit','ipNormPlan','ipNewRow','ipProgress','ipRowWeeks','ipWeeks','ipSaveRevision','_taskFormGate','_taskRevGate','taskApprove','ipRemindApproval','ipLabel','ipApplies','ipZorunlu','_ipSetRev','_ipTasks','ipApprove','ipReturn','ipList','ipNextDue','hkDay','_retiredStageTask','projAdvance','projClose','projStart','projSetSiteLead','autoCreateTask','_toDate','_addDays','_ymd','_isSaneISODate','normTask','_taskCtx','taskIsClosed','taskIsOverdue'].map(n=>n==='_ymd'?one(/^function _ymd\(.*$/m):n==='_addDays'?one(/^function _addDays\(.*$/m):fn(n)), fn('_toISO'),
   between('const TASK_STATUS_META','const TASK_KANBAN_COLUMNS'),
 ].join('\n')+'\nthis.PLAN_ITEMS=PLAN_ITEMS;'+'\n'+_onayDeps;
 

@@ -73,7 +73,7 @@ await test('2027: eksi marj puan düşürmez; iptal randevu sayılmaz; geçen y�
   const d=ctxOf(['_apptCounts'],{_periodYear:p=>Number(p.slice(0,4))});
   assert.strictEqual(d._apptCounts({status:'İptal'},'2027-01'),false); assert.strictEqual(d._apptCounts({status:'Ertelendi'},'2027-01'),false); assert.strictEqual(d._apptCounts({status:'İptal'},'2026-01'),true);
   assert(/_apptCounts\(/.test(src),'aktivite'); assert(/_openFaultCarried\(/.test(src),'arıza'); assert(/_missedMaint\(/.test(src),'bakım');
-  const m=ctxOf(['_missedMaint'],{_periodYear:p=>Number(p.slice(0,4)), _pEndISO:()=>'2027-06-30', today:()=>'2027-06-15', _maintWonEntries:x=>x.amount?[x]:[], _toDate:s=>new Date(s)});
+  const m=ctxOf(['_missedMaint'],{MAINT_WINDOW_DAYS:15, _periodYear:p=>Number(p.slice(0,4)), _pEndISO:()=>'2027-06-30', today:()=>'2027-06-15', _maintWonEntries:x=>x.amount?[x]:[], _toDate:s=>new Date(s)});
   const L=[{amount:1,serviceContact:'Ali',mtNextDue:'2027-03-01'},{amount:1,serviceContact:'Ali',mtNextDue:'2027-06-14'},{amount:1,serviceContact:'Veli',mtNextDue:'2027-03-01'},{serviceContact:'Ali',mtNextDue:'2027-03-01'}];
   assert.strictEqual(m._missedMaint(L,'Ali','2027-06'),1); assert.strictEqual(m._missedMaint(L,'Ali','2026-06'),0);
   const s=ctxOf(['_openFaultCarried'],{_periodYear:p=>Number(p.slice(0,4)), servIsOverdue:x=>x.over});

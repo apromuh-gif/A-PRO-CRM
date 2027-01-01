@@ -722,6 +722,7 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 | Teklif süresi | Gönderildiği yıl; gönderilmemişse teslim vadesinin yılı |
 | Saha raporu oranı | Yalnız o yılın iş günleri ve raporları |
 
+- **Periyodik bakım:** vade ±15 gün içinde yapılır; sıra İcrayı başlat → imzalı rapor → Tamamla (gerçek ziyaret tarihi sorulur). Plan sabittir, ileri tarih girilmez. Geçmiş kaydı yalnız yönetici ekler.
 - Saha raporu oranı: 2027'den itibaren resmî tatil ve arife günlerinde rapor beklenmez.
 - Dashboard ve raporlar: yalnız **KAÇTI** kayıptır; **NO GO, FIRSAT ÖLDÜ, ERTELENDİ** (ve teklifleri) hiçbir toplama girmez. **Fatura Edilmemiş İş** kartına tıklayınca iş listesi açılır.
 - Dashboard: **Açık Pipeline** devreden açık fırsatları da sayar; kayıp fırsat kapandığı yılda görünür; **Fatura Edilmemiş İş** kazanıldığı yıla bakmaz, bir kısmı faturalanan projeler ayrıca "kısmi fatura" olarak yazılır. Ciro, win rate ve hedef yalnız seçili yılındır.

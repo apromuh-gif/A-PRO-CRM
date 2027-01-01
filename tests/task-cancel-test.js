@@ -2,7 +2,7 @@
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
-const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_erkenBitti','taskPerfDate','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','personelTaskDogruluk','taskCancel','taskReopen'].map(fn).join('\n');
+const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_erkenBitti','taskDueLimit','taskPerfDate','_closedForPerf','_takenAwayCount','_selfDroppedCount','taskDueLimit','personelTaskStats','personelTaskPunctual','personelTaskDogruluk','taskCancel','taskReopen'].map(fn).join('\n');
 (async()=>{
   let answers=[]; const toasts=[];
   const ctx={ today:()=>'2026-12-18', stamp:()=>({}), prompt:()=>answers.shift(), showToast:m=>toasts.push(m), playBeep:()=>{},

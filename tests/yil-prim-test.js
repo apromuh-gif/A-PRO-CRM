@@ -15,7 +15,7 @@ vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
   'function taskIsClosed(t){return t.status==="onaylandi"||(t.status==="tamamlandi"&&!t.needsApproval);}',
   line('TR_SABIT_TATIL'), html.match(/^const TR_DINI_TATIL = \{[\s\S]*?\n\};/m)[0],
   ...['_ymd','_isWorkDay','_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
-      '_erkenBitti','taskPerfDate','taskPerfYear','taskVisibleInFY','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
+      '_erkenBitti','taskDueLimit','taskPerfDate','taskPerfYear','taskVisibleInFY','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','taskDueLimit','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
 let pass=0, fail=0;
 const eq=(ad,b,v)=>{ if(JSON.stringify(b)===JSON.stringify(v)) pass++; else { fail++; console.log('✗',ad,'beklenen',JSON.stringify(b),'bulunan',JSON.stringify(v)); } };
 const N='ZT', S=ctx.state;

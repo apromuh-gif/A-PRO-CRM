@@ -2204,7 +2204,7 @@ function tasksForFY(y){
 // Gecikmiş mi? Vade tarihi geçmişse; vadesi BUGÜN olup saati (dueTime) de girilmişse o saat geçince.
 function taskIsOverdue(t){
   if(!t || taskIsClosed(t) || !t.dueDate) return false;
-  const d = String(t.dueDate).slice(0,10), td = today();
+  const d = taskDueLimit(t), td = today();
   if(d < td) return true;
   if(d === td && t.dueTime){
     const n = new Date();
@@ -4784,7 +4784,7 @@ function buildMaintModal(item) {
   const mtIsAdmin = !!(state.currentUser && state.currentUser.isAdmin);
   const mtOccNum = item ? maintNextOccurrenceNumber(item) : null;
   const mtBtnLabel = '✅ '+(mtOccNum ? (mtOccNum+'. ') : '')+'Servis Hizmetini Tamamla';
-  const mtCaption = mtPremature ? ('Vade: '+_toTR(mtDue)+(mtIsAdmin?' — admin onayıyla erken tamamlanabilir':' — en erken '+_toTR(_addDay(String(mtDue).slice(0,10),-MAINT_TASK_LEAD_DAYS)))) : '';
+  const mtCaption = mtPremature ? ('Vade: '+_toTR(mtDue)+(mtIsAdmin?' — admin onayıyla erken tamamlanabilir':' — en erken '+_toTR(_addDay(String(mtDue).slice(0,10),-MAINT_WINDOW_DAYS)))) : '';
   const mtPrematureMsg = mtPremature ? maintEarlyMsg(mtDue) : '';
   const mtBlocked = mtPremature && !mtIsAdmin;
   const mtBtnColor = mtBlocked?'#cbd5e1':(mtPremature?'linear-gradient(135deg,#d97706,#b45309)':'linear-gradient(135deg,#16a34a,#15803d)');
@@ -4795,7 +4795,7 @@ function buildMaintModal(item) {
     : btn('🚀 İcrayı başlat',()=>maintStartIcra(item),'linear-gradient(135deg,#7c3aed,#6d28d9)','#fff','10px 14px',{width:'100%',fontSize:'13px',marginBottom:'8px',boxSizing:'border-box'}));
   const mtUtilRow = h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',marginBottom:'10px'}},
     btn('📅 Randevu Oluştur',()=>maintNewAppt(item),'#f5f3ff','#6d28d9','8px 12px',{fontSize:'12px',flex:'1 1 150px',border:'1px solid #c4b5fd'}),
-    btn('+ Geçmiş Kayıt Ekle',()=>maintAddManualHistory(item, f),'#fef9c3','#92400e','8px 12px',{fontSize:'12px',flex:'1 1 150px',border:'1px solid #fde68a'}),
+    mtIsAdmin ? btn('+ Geçmiş Kayıt Ekle',()=>maintAddManualHistory(item, f),'#fef9c3','#92400e','8px 12px',{fontSize:'12px',flex:'1 1 150px',border:'1px solid #fde68a'}) : h('span'),
     btn('🕘 Geçmiş'+(item&&maintHistory(item).length?(' ('+maintHistory(item).length+')'):''),()=>setState({modal:{type:'bakim',maintId:item.id}}),'#eff6ff','#1d4ed8','8px 12px',{fontSize:'12px',flex:'1 1 110px',border:'1px solid #bfdbfe'}),
     btn('📋 Bakım Raporları',()=>setState({modal:{type:'bakimformlar',maintId:item.id}}),'#f0fdf4','#15803d','8px 12px',{fontSize:'12px',flex:'1 1 150px',border:'1px solid #bbf7d0'})
   );
@@ -4814,12 +4814,12 @@ function buildMaintModal(item) {
     field('Notlar',fNotes),
     (item && maintHasSystems(f)) ? h('div',{style:{marginBottom:'4px'}},
       mtIcraEl,
-      btn(mtBtnLabel, mtBlocked ? ()=>showToast(mtPrematureMsg,'#d97706') : ()=>maintVisitDone(item), mtBtnColor, mtBtnFg,'10px 14px',{width:'100%',fontSize:'13px',opacity:mtBlocked?'0.75':'1',cursor:mtBlocked?'not-allowed':'pointer',marginBottom:'4px',boxSizing:'border-box'}),
+      maintIcraActive(item) ? btn(mtBtnLabel, ()=>maintVisitDone(item), mtBtnColor, mtBtnFg,'10px 14px',{width:'100%',fontSize:'13px',marginBottom:'4px',boxSizing:'border-box'}) : h('span'),
       mtCaptionEl,
       mtUtilRow
     ) : (item && maintIsTracked(f)) ? h('div',{style:{marginBottom:'4px'}},
       mtIcraEl,
-      btn(mtBtnLabel, mtBlocked ? ()=>showToast(mtPrematureMsg,'#d97706') : ()=>maintDone(item), mtBtnColor, mtBtnFg,'10px 14px',{width:'100%',fontSize:'13px',opacity:mtBlocked?'0.75':'1',cursor:mtBlocked?'not-allowed':'pointer',marginBottom:'4px',boxSizing:'border-box'}),
+      maintIcraActive(item) ? btn(mtBtnLabel, ()=>maintDone(item), mtBtnColor, mtBtnFg,'10px 14px',{width:'100%',fontSize:'13px',marginBottom:'4px',boxSizing:'border-box'}) : h('span'),
       mtCaptionEl,
       mtUtilRow
     ) : h('span'),
@@ -4889,7 +4889,7 @@ function maintSysSection(f){
     }, 'date', {padding:'6px 8px',fontSize:'12px',fontWeight:'700',color:'#15803d',border:'1.5px solid #bbf7d0',background:'#fff'}, 'change');
     const schedule = mtGenerateSchedule(f.mtBaseDate, f.mtEndDate, s.freq);
     const doneCount = s.doneCount||0;
-    const plannedNow = schedule[doneCount] || '';
+    const plannedNow = s.due ? (schedule.slice().sort((a,b)=>Math.abs(_toDate(a)-_toDate(s.due))-Math.abs(_toDate(b)-_toDate(s.due)))[0] || '') : '';
     let driftBadge = h('span');
     if(plannedNow && s.due && s.due!==plannedNow){
       const dd = Math.round((_toDate(s.due) - _toDate(plannedNow))/86400000);
@@ -4897,7 +4897,7 @@ function maintSysSection(f){
         driftBadge = h('span',{style:{fontSize:'10px',color:'#b45309',background:'#fef3c7',padding:'2px 6px',borderRadius:'8px',marginLeft:'6px',fontWeight:'700',whiteSpace:'nowrap'}}, '⚠️ Plandan '+Math.abs(dd)+' gün kaydı');
       }
     }
-    const scheduleItems = schedule.map((d,idx)=> idx>=doneCount ? h('span',{style:{marginRight:'10px',fontWeight:idx===doneCount?'800':'500',color:idx===doneCount?'#0f5132':'#166534'}}, (idx+1)+'. Bakım: '+_toTR(d)) : null).filter(Boolean);
+    const scheduleItems = mtRemainingDates(s, f.mtBaseDate, f.mtEndDate).map((d,i)=> h('span',{style:{marginRight:'10px',fontWeight:i===0?'800':'500',color:i===0?'#0f5132':'#166534'}}, (doneCount+i+1)+'. Bakım: '+_toTR(d)));
     const scheduleBlock = !schedule.length ? h('span')
       : (doneCount>=schedule.length ? h('div',{style:{fontSize:'11px',color:'#0f5132',marginTop:'3px',fontWeight:'700'}},'✅ Sözleşme kapsamındaki tüm bakımlar tamamlandı')
          : h('div',{style:{fontSize:'11px',color:'#166534',marginTop:'3px',paddingLeft:'2px'}}, ...scheduleItems));
@@ -4980,7 +4980,7 @@ function maintPlanEntries(days){
         if(!s.due || !s.freq) return;
         const sched = mtGenerateSchedule(m.mtBaseDate, m.mtEndDate, s.freq);
         let list = [];
-        if(sched.length) list = sched.slice(s.doneCount||0);
+        if(sched.length) list = mtRemainingDates(s, m.mtBaseDate, m.mtEndDate);
         else { let d=s.due, g=0; const mo=mtFreqMonths(s.freq); while(d && d<=endISO && g<12){ list.push(d); d=_addMonth(d,mo); g++; } }
         list.filter(d=>d<=endISO).forEach(d=>dates.push({date:d, sys:(SYS_META[s.sysKey]?SYS_META[s.sysKey].l:(s.sysKey||''))}));
       });
@@ -5076,6 +5076,12 @@ function maintProgressLabel(m){
   return {text: occ+'/'+total+'. Bakım · '+(nextDue?_toTR(nextDue):'-'), color:'#d97706', done:false};
 }
 const MAINT_TASK_LEAD_DAYS = 30;   // bakım görevi vadesine bu kadar gün kala açılır (listeyi erkenden kalabalıklaştırmasın)
+const MAINT_WINDOW_DAYS = 15;      // bakım vadenin ±15 günü içinde "zamanında"; daha erkeni yönetici onayı ister (1.1.2027)
+// Bakım görevinin son günü: 2027'den itibaren vade + pencere; diğer görevlerde vadenin kendisi.
+function taskDueLimit(t){
+  const d=String((t&&t.dueDate)||'').slice(0,10);
+  return (d && String(t.id||'').indexOf('auto_maint_')===0 && Number(d.slice(0,4))>=PUAN_DUZELTME_YIL) ? _addDay(d, MAINT_WINDOW_DAYS) : d;
+}
 // Periyodik bakım görevi — ZİYARET BAŞINA ayrı görev: id = auto_maint_<kayıt>_<vade>. (Eski kayıtlarda tek görev 'auto_maint_<kayıt>' idi; yine tanınır.)
 // Ziyaret tamamlanınca (opts.visitDone) açık görev TAMAMLANDI (bugünün tarihiyle) kapanır ve bir sonraki vade için YENİ görev açılır →
 // her ziyaretin "zamanında/geç" kaydı performansta kalır. Görev elle kapatılmışsa (aynı vade için görev varsa) yeniden açılmaz.
@@ -5088,7 +5094,7 @@ async function maintSyncTask(m, opts){
     let liveOpen = all.filter(t=>!taskIsClosed(t) && t.status!=='tamamlandi');   // tamamlanıp onay bekleyen eski ziyaret görevi yeni vadeye yeniden kullanılmaz
     if(opts.visitDone || !m.mtNextDue){
       for(const t of liveOpen){
-        await personelSaveDoc('tasks', Object.assign({}, t, {status:'tamamlandi', completedAt:today(), needsApproval:true}));   // yönetici onayına düşer
+        await personelSaveDoc('tasks', Object.assign({}, t, {status:'tamamlandi', completedAt:opts.visitDate||today(), needsApproval:true}));   // yönetici onayına düşer
       }
       liveOpen = [];
     }
@@ -5174,6 +5180,18 @@ async function persistMaint(data, opts){
   return data;
 }
 // Ziyareti tamamla: vadesi gelen sistemleri birlikte ileri sar (kendi periyodu kadar).
+// Tamamlarken gerçek ziyaret tarihi sorulur; ileri tarih ve pencereden erken tarih (yönetici hariç) kabul edilmez.
+function maintAskVisitDate(due){
+  const v = prompt('Ziyaretin yapıldığı tarih (GG.AA.YYYY):', _toTR(today()));
+  if(v===null) return null;
+  const iso = _toISO(String(v).trim());
+  if(!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)){ showToast('⚠️ Geçersiz tarih formatı. GG.AA.YYYY girin.','#d97706'); return null; }
+  if(iso>today()){ showToast('⚠️ İleri tarihli bakım girilemez.','#d97706'); return null; }
+  if(!(state.currentUser&&state.currentUser.isAdmin) && due && iso<_addDay(String(due).slice(0,10),-MAINT_WINDOW_DAYS)){ showToast(maintEarlyMsg(due),'#d97706'); return null; }
+  return iso;
+}
+// Tamamlama için kabul edilen raporun en eski tarihi: önceki ziyaret ya da bu icranın başlangıcı (hangisi yeniyse).
+function maintReportSince(m){ return [m.mtLastDone||'', (m.mtIcra&&m.mtIcra.at)||''].sort().pop(); }
 async function maintVisitDone(m){
   if(!maintHasSystems(m)){ showToast('⚠️ Önce sistem ve periyot ekleyin.','#d97706'); return; }
   const recordDue = mtRecordNextDue(m.mtSystems);
@@ -5183,19 +5201,22 @@ async function maintVisitDone(m){
     if(!isAdmin){ showToast(maintEarlyMsg(recordDue),'#d97706'); return; }
     if(!confirm('Bu ziyaretin vadesi '+_toTR(recordDue)+'. Erken tamamlanacak — admin onayıyla devam edilsin mi?')) return;
   }
-  if(!clHasFreshCompleted('maintenance', m.id, m.mtLastDone||'')){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
+  if(!maintIcraActive(m)){ showToast('⚠️ Önce 🚀 İcrayı başlat; bakım ancak icradayken tamamlanır.','#d97706'); return; }
+  if(!clHasFreshCompleted('maintenance', m.id, maintReportSince(m))){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
   const dueList = mtSystemsDueOn(m.mtSystems, recordDue);
   const names = dueList.map(s=>SYS_META[s.sysKey]?SYS_META[s.sysKey].l:s.sysKey).join(', ');
-  const note = prompt('Ziyaret tamamlandı ('+_toTR(recordDue)+')\nServis edilen sistemler: '+names+'\n\nYapılan işlem / not (opsiyonel):', '');
+  const visitISO = maintAskVisitDate(recordDue);
+  if(!visitISO) return;
+  const note = prompt('Ziyaret tamamlandı (vade '+_toTR(recordDue)+')\nServis edilen sistemler: '+names+'\n\nYapılan işlem / not (opsiyonel):', '');
   if(note===null) return;
   const me = (state.currentUser && state.currentUser.displayName) || '';
   const advanced = mtCompleteVisit(m.mtSystems, recordDue, m.mtBaseDate, m.mtEndDate);
   const nextDue = mtRecordNextDue(advanced);
-  const hist = [...maintHistory(m), {at:recordDue, dueAt:recordDue, completedOn:today(), by:me, note:note||'', systems:names}];
-  const data = {...m, mtSystems:advanced, mtHistory:hist, mtNextDue:nextDue, mtLastDone:recordDue, mtIcra:null, status:'Hizmet Henüz Verilmedi', ...stamp()};
+  const hist = [...maintHistory(m), {at:visitISO, dueAt:recordDue, completedOn:visitISO, by:me, note:note||'', systems:names}];
+  const data = {...m, mtSystems:advanced, mtHistory:hist, mtNextDue:nextDue, mtLastDone:visitISO, mtIcra:null, status:'Hizmet Henüz Verilmedi', ...stamp()};
   const _occLbl = maintOccurrenceLabel(m);   // tamamlanan ziyaretin etiketi (ilerletmeden ÖNCE) — fatura görevi başlığı için
   setState({saving:true});
-  await persistMaint(data, {visitDone:true});
+  await persistMaint(data, {visitDone:true, visitDate:visitISO});
   setState({modal:null, saving:false});
   showToast('✅ Ziyaret tamamlandı — sonraki vade: '+(nextDue?_toTR(nextDue):'-'));
   // Fatura: HER bakım ziyareti tamamlandığında o ziyaret için bir fatura görevi (4 bakımlık sözleşme → 4 fatura, 2 bakımlık → 2 fatura).
@@ -5204,8 +5225,9 @@ async function maintVisitDone(m){
   }
 }
 // Devam eden (zaten süregelen) bakım işleri için geçmişe dönük, elle tarihli kayıt ekler.
-// Vade/programı etkilemez — yalnızca geçmiş ziyaret logunu (mtHistory) besler.
+// Yalnız yönetici, yalnız geçmiş tarih; raporsuz işaretlenir. Vade ve bakım sayısı bir sonrakine ilerler.
 async function maintAddManualHistory(m, f){
+  if(!(state.currentUser&&state.currentUser.isAdmin)){ showToast('⚠️ Geçmiş kaydı yalnız yönetici ekleyebilir.','#d97706'); return; }
   const systems = (f&&f.mtSystems)||[];
   const namedSystems = systems.map((s,i)=>({idx:i, sys:s, label: SYS_META[s.sysKey]?SYS_META[s.sysKey].l:(s.sysKey||('Sistem '+(i+1)))}));
   let target = null;
@@ -5228,26 +5250,29 @@ async function maintAddManualHistory(m, f){
   if(sys && schedule.length){
     const doneCount = sys.doneCount||0;
     if(doneCount>=schedule.length){ showToast('⚠️ Bu sistemin tüm planlanan bakımları zaten tamamlanmış.','#d97706'); return; }
-    const optsStr = schedule.map((d,idx)=> idx>=doneCount ? (idx+1)+') '+_toTR(d) : null).filter(Boolean).join('\n');
+    const rem = mtRemainingDates(sys, f.mtBaseDate, f.mtEndDate);
+    var plan = rem.length ? rem : schedule.slice(doneCount);
+    const optsStr = plan.map((d,i)=> (doneCount+i+1)+') '+_toTR(d)).join('\n');
     const pickN = prompt('Kaçıncı bakım tamamlandı?\n'+optsStr+'\n\nNumara girin:', String(doneCount+1));
     if(pickN===null) return;
     occurrence = parseInt(pickN.trim(),10);
     if(!(occurrence>=doneCount+1 && occurrence<=schedule.length)){ showToast('⚠️ Geçersiz bakım numarası.','#d97706'); return; }
-    plannedDate = schedule[occurrence-1];
+    plannedDate = plan[occurrence-doneCount-1] || '';
   }
 
-  const dateStr = prompt('Gerçekleşen ziyaret tarihi (GG.AA.YYYY):', plannedDate ? _toTR(plannedDate) : _toTR(today()));
+  const dateStr = prompt('Gerçekleşen ziyaret tarihi (GG.AA.YYYY):', (plannedDate && plannedDate<=today()) ? _toTR(plannedDate) : _toTR(today()));
   if(dateStr===null) return;
   const iso = _toISO(dateStr.trim());
   if(!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)){ showToast('⚠️ Geçersiz tarih formatı. GG.AA.YYYY girin.','#d97706'); return; }
 
+  if(iso>today()){ showToast('⚠️ İleri tarihli bakım girilemez.','#d97706'); return; }
   const label = target ? target.label : '-';
   const note = prompt('Yapılan işlem / not (opsiyonel) — Sistem: '+label, '');
   if(note===null) return;
 
   const mtSystems = sys ? systems.map((s,i)=> i===target.idx ? Object.assign({}, s, {
     doneCount: occurrence!==null ? occurrence : (s.doneCount||0),
-    due: (occurrence!==null && schedule.length) ? (schedule[occurrence]||'') : s.due,
+    due: (occurrence!==null && schedule.length) ? (occurrence<schedule.length ? (plan[occurrence-(s.doneCount||0)]||'') : '') : s.due,
     lastDone: iso
   }) : s) : systems;
 
@@ -5256,7 +5281,7 @@ async function maintAddManualHistory(m, f){
   // periyodik_bakim kriteri (Teknik %20) geri dönük kayıtları DAİMA "zamanında" sayıyordu.
   // plannedDate yoksa (programsız kayıt) dueAt=iso → nötr, yani zamanında sayılır.
   const hist = [...maintHistory(m), {at:iso, dueAt: plannedDate||iso, completedOn: iso,
-                                     by:me, note:note||'', systems:label, occurrence: occurrence||null}];
+                                     by:me, note:note||'', systems:label, occurrence: occurrence||null, manual:true}];
   const data = {...m, mtSystems, mtHistory:hist, mtNextDue: sys ? mtRecordNextDue(mtSystems) : m.mtNextDue, ...stamp()};
   await persistMaint(data);
   setState({modal:null});
@@ -10521,7 +10546,7 @@ function personelTaskStats(name, period, ytd, excl){
   const takenAway = _takenAwayCount(name, period, s=>win(s,period), excl) + _selfDroppedCount(name, period, s=>win(s,period), excl);
   // Payda: kapanan + vadesi geçmiş açık görevler + performans sebebiyle alınanlar.
   // Vadesi henüz gelmemiş açık görevler oranı haksız düşürmesin (zamanında teslim ile aynı mantık).
-  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < today()).length;
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && taskDueLimit(t) < today()).length;
   const denom = done + openOverdue + takenAway;
   // 9 Ara 2026 — payda 0 ise (yalnız vadesi gelmemiş açık görevler) oran "veri yok" (null); eskiden %0 sayılıyordu.
   return { total, done, openOverdue, takenAway, denom, ratio: denom? done/denom : null };
@@ -10536,13 +10561,13 @@ function personelTaskPunctual(name, period, ytd, excl){
   // henüz gelmemiş, devam eden bir görev "geç teslim" sayılıp oranı haksız düşürüyordu.
   // Vadesi GEÇMİŞ ama hâlâ açık görevler paydaya dahil edilir (gerçekten geç kalınmıştır).
   const closed = ts.filter(t=>_closedForPerf(t,fy));
-  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < today());
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && taskDueLimit(t) < today());
   const denom = closed.length + openOverdue.length + _selfDroppedCount(name, period, s=>win(s,period), excl);
   if(!denom) return null;
   const onTime = closed.filter(t=>{
     if(!t.dueDate) return true;
     const doneD = String(t.completedAt||today()).slice(0,10);
-    const dueD = String(t.dueDate).slice(0,10);
+    const dueD = taskDueLimit(t);
     if(doneD !== dueD) return doneD < dueD;
     if(t.dueTime && t.completedAt && String(t.completedAt).length>10){
       return String(t.completedAt).slice(11,16) <= t.dueTime;
@@ -10576,10 +10601,10 @@ function _pTaskOnTimeBy(name, period, pick){
   const ts = _perfTasks().map(normTask).filter(t=>t.assignedTo===name && taskPerfYear(t)===fy && pick(t)
     && (_QW ? win(taskPerfDate(t)) : (win(t.dueDate) || win(t.completedAt))));
   const closed = ts.filter(t=>_closedForPerf(t,fy));
-  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < now);
+  const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && taskDueLimit(t) < now);
   const denom = closed.length + openOverdue.length + _selfDroppedCount(name, period, win, t=>!pick(t));
   if(!denom) return null;
-  const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)).length;
+  const onTime = closed.filter(t=>!t.dueDate || !t.completedAt || String(t.completedAt).slice(0,10)<=taskDueLimit(t)).length;
   return onTime/denom;
 }
 // 2027+ teklif zamanında gönderme oranı (teklif_takip / kesif_sure).
@@ -10643,12 +10668,12 @@ function _openFaultCarried(s, period){
   const y=_periodYear(period);
   return y>=PUAN_DUZELTME_YIL && !s.execClosedAt && String(s.execStartedAt||s.createdAt||'').slice(0,10)<(_QW?_QW.from+'-01':y+'-01-01') && servIsOverdue(s);
 }
-// Vadesi (3 gün toleransla) geçmiş, hâlâ yapılmamış periyodik bakımlar; programı bitmiş sözleşme sayılmaz.
+// Vadesi (15 gün pencereyle) geçmiş, hâlâ yapılmamış periyodik bakımlar; programı bitmiş sözleşme sayılmaz.
 function _missedMaint(M, name, period){
   if(_periodYear(period)<PUAN_DUZELTME_YIL) return 0;
   const now=today(), end=_pEndISO(period), lim=_toDate(end<now?end:now);
   return M.filter(m=>m.serviceContact===name && m.mtNextDue && !(m.mtEndDate && m.mtEndDate<now) && _maintWonEntries(m).length
-    && Math.round((lim-_toDate(m.mtNextDue))/86400000)>3).length;
+    && Math.round((lim-_toDate(m.mtNextDue))/86400000)>MAINT_WINDOW_DAYS).length;
 }
 // 2027+: yıl içinde kapanan projenin eksik raporları kapanışla puandan silinmez.
 function _sahaProjesi(o, period){ return _periodYear(period)<PUAN_DUZELTME_YIL ? projIsActive(o) : o.execActive===true; }
@@ -10752,7 +10777,7 @@ function personelAutoMetric(kod, name, period, dept){
         if(!h.completedOn || !h.dueAt) return true;
         const d1=_toDate(h.completedOn), d2=_toDate(h.dueAt);
         if(!d1||!d2) return true;
-        return Math.round((d1-d2)/86400000) <= 3;
+        return Math.round((d1-d2)/86400000) <= (_periodYear(period)>=PUAN_DUZELTME_YIL ? MAINT_WINDOW_DAYS : 3);
       }).length;
       return onTime/(visits.length+missed);
     }
@@ -11126,7 +11151,7 @@ const CRIT_METRIC_NOTE = {
   zamaninda_teslim:'Zamanında teslim: tamamlanan görevlerin vadesinde kapatılma oranı (tamamlamak yetmez, vadesinde olmalı).',
   km_tasi:        'Kilometre taşı: tamamlanan görevlerin vadesinde kapatılma oranı.',
   raporlama:      'Raporlama: tamamlanan görevlerin vadesinde kapatılma oranı.',
-  periyodik_bakim:'Periyodik bakım ziyaretlerinin vadesinde (≤3 gün toleransla) tamamlanma oranı.',
+  periyodik_bakim:'Periyodik bakım ziyaretlerinin vadesinde (vadeden en geç 15 gün sonrasına kadar) tamamlanma oranı.',
   acik_servis:    'Açık arıza kayıtlarından vadesi (SLA) geçmemiş olanların oranı.',
   cozum_suresi:   'Kapanan arızaların SLA vadesinde kapatılma oranı (acil 1 / normal 3 / düşük 7 gün).',
   tahsilat:       'Başlığında "Tahsilat" geçen görevlerin vadesinde kapatılma oranı.',
@@ -14040,9 +14065,9 @@ function _addMonth(iso, n){ const dt=_toDate(iso); if(!dt) return ''; const d0=d
 function maintPeriod(m){ return (m && m.mtPeriod) || ''; }
 function maintPeriodDays(m){ return (m && Number(m.mtPeriodDays)) || 0; }
 function maintNextDue(m){ return (m && m.mtNextDue) || ''; }
-// Erken bakım penceresi: vadeye MAINT_TASK_LEAD_DAYS (30) gün kala herkes icrayı açıp tamamlayabilir; daha erkeni admin onayı ister.
-function maintTooEarly(due){ return !!due && _diffDays(String(due).slice(0,10)) > MAINT_TASK_LEAD_DAYS; }
-function maintEarlyMsg(due){ const d=String(due).slice(0,10); return '⚠️ Bu ziyaretin vadesi '+_toTR(d)+'. Bakım en erken '+_toTR(_addDay(d,-MAINT_TASK_LEAD_DAYS))+' tarihinde açılabilir; daha erkeni için admin onayı gerekir.'; }
+// Erken bakım penceresi: vadeye MAINT_WINDOW_DAYS (15) gün kala herkes icrayı açıp tamamlayabilir; daha erkeni admin onayı ister.
+function maintTooEarly(due){ return !!due && _diffDays(String(due).slice(0,10)) > MAINT_WINDOW_DAYS; }
+function maintEarlyMsg(due){ const d=String(due).slice(0,10); return '⚠️ Bu ziyaretin vadesi '+_toTR(d)+'. Bakım en erken '+_toTR(_addDay(d,-MAINT_WINDOW_DAYS))+' tarihinde açılabilir; daha erkeni için admin onayı gerekir.'; }
 // PERİYODİK BAKIM İCRASI: ziyaret akışı Planlı → Randevulu → İcrada → Tamamlandı. "İcrada" = bu ziyaretin (güncel vadenin) icrası başlatıldı;
 // ziyaret tamamlanınca vade ilerler ve işaret kendiliğinden düşer (mtIcra.due artık güncel vadeye eşit olmaz).
 function maintIcraActive(m){ const d=maintNextDue(m); return !!(m && m.mtIcra && d && String(m.mtIcra.due).slice(0,10)===String(d).slice(0,10)); }
@@ -14055,7 +14080,7 @@ async function maintStartIcra(m){
     if(!confirm('Bu ziyaretin vadesi '+_toTR(due)+'. İcra erken başlatılacak — admin onayıyla devam edilsin mi?')) return;
   }
   const me=(state.currentUser && state.currentUser.displayName) || '';
-  if(!maintIcraActive(m)) await persistMaint({...m, mtIcra:{due:due, at:today(), by:me}, ...stamp()});
+  if(!maintIcraActive(m)){ m={...m, mtIcra:{due:due, at:today(), by:me}, ...stamp()}; await persistMaint(m); }
   maintOpenVisitReport(m);
   showToast('🚀 İcra başlatıldı — NFPA maddelerini işaretleyin, raporu imzalayın; sonra ziyareti tamamlayın.');
 }
@@ -14121,9 +14146,18 @@ function mtAdvanceSystem(sys, base, end){
   var schedule = mtGenerateSchedule(base, end, sys.freq);
   if(schedule.length){
     var doneCount = (sys.doneCount||0) + 1;
-    return Object.assign({}, sys, {doneCount:doneCount, due:schedule[doneCount]||'', lastDone:sys.due});
+    // Sıradaki = yapılan vadeden SONRAKİ plan tarihi (sıra numarası değil): ilk bakım sözleşme başında yapılınca ara ziyaret atlanmaz.
+    var next = doneCount < schedule.length ? (mtRemainingDates(sys, base, end)[1] || '') : '';
+    return Object.assign({}, sys, {doneCount:doneCount, due:next, lastDone:sys.due});
   }
   return Object.assign({}, sys, {due:_addMonth(sys.due, mo), lastDone:sys.due});
+}
+// Güncel vadeden başlayarak kalan plan tarihleri (yarım periyottan yakın plan tarihi aynı ziyaret sayılır).
+function mtRemainingDates(sys, base, end){
+  var sch = mtGenerateSchedule(base, end, sys.freq), half = mtFreqMonths(sys.freq)*15;
+  if(!sch.length || !sys.due) return [];
+  var later = sch.filter(function(d){ return Math.round((_toDate(d)-_toDate(sys.due))/86400000) > half; });
+  return [sys.due].concat(later).slice(0, Math.max(0, sch.length-(sys.doneCount||0)));
 }
 function mtCompleteVisit(systems, visitISO, base, end){
   return (systems||[]).map(function(s){ return (s.due && visitISO && s.due <= visitISO) ? mtAdvanceSystem(s, base, end) : s; });
@@ -14774,17 +14808,19 @@ async function maintDone(m){
     if(!isAdmin){ showToast(maintEarlyMsg(maintNextDue(m)),'#d97706'); return; }
     if(!confirm('Bu ziyaretin vadesi '+_toTR(maintNextDue(m))+'. Erken tamamlanacak — admin onayıyla devam edilsin mi?')) return;
   }
-  if(!clHasFreshCompleted('maintenance', m.id, m.mtLastDone||'')){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
+  if(!maintIcraActive(m)){ showToast('⚠️ Önce 🚀 İcrayı başlat; bakım ancak icradayken tamamlanır.','#d97706'); return; }
+  if(!clHasFreshCompleted('maintenance', m.id, maintReportSince(m))){ showToast('⚠️ Bu ziyaret için önce Periyodik Bakım Raporu doldurulup teknik servis ilgilisi + müşteri imzasıyla tamamlanmalı (🚀 İcrayı başlat ile raporu açın).','#d97706'); return; }
+  const now = maintAskVisitDate(maintNextDue(m));
+  if(!now) return;
   const note = prompt('Bakım tamamlandı — yapılan işlem / not (opsiyonel):', '');
   if(note === null) return;
   const me = (state.currentUser && state.currentUser.displayName) || '';
-  const now = today();
   const hist = [...maintHistory(m), {at:now, dueAt:(m.mtNextDue||''), completedOn:now, by:me, note:note||''}];
   const due = String(maintNextDue(m)).slice(0,10);
-  const nextDue = computeNextDue(now < due ? due : now, maintPeriod(m), maintPeriodDays(m));   // erken bakım takvimi öne çekmez
+  const nextDue = computeNextDue(due, maintPeriod(m), maintPeriodDays(m));   // sabit plan: erken / geç bakım takvimi kaydırmaz
   const data = {...m, mtLastDone:now, mtHistory:hist, mtNextDue: nextDue || m.mtNextDue, mtIcra:null, status:'Hizmet Henüz Verilmedi', ...stamp()};
   setState({saving:true});
-  await persistMaint(data, {visitDone:true});
+  await persistMaint(data, {visitDone:true, visitDate:now});
   setState({modal:null, saving:false});
   showToast('✅ Bakım tamamlandı — sonraki vade: ' + (nextDue ? _toTR(nextDue) : '-'));
   // Fatura: HER bakım ziyaretinden sonra (sözleşme kapsamından bağımsız).
@@ -14799,7 +14835,8 @@ function buildBakimModal(maintId){
   const cust=(state.customers||[]).find(c=>c.id===m.customerId)||null;
   const hist=[...maintHistory(m)].reverse();
   const rows = hist.length ? hist.map(hx=>h('div',{style:{background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:'9px',padding:'10px 12px',marginBottom:'7px'}},
-      h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f2040'}},'✅ '+(hx.at?_toTR(hx.at):'-')+(hx.by?' · '+hx.by:'')),
+      h('div',{style:{fontSize:'12px',fontWeight:'700',color:'#0f2040'}},'✅ Yapıldı: '+_toTR(hx.completedOn||hx.at||'')+(hx.by?' · '+hx.by:'')),
+      hx.dueAt?(()=>{ const g=Math.round((_toDate(hx.completedOn||hx.at)-_toDate(hx.dueAt))/86400000); const d=g>MAINT_WINDOW_DAYS?'geç':g<-MAINT_WINDOW_DAYS?'erken':'zamanında'; return h('div',{style:{fontSize:'12px',color:d==='zamanında'?'#15803d':'#b45309',marginTop:'3px'}},'Planlanan: '+_toTR(hx.dueAt)+' · '+d+(hx.manual?' · elle girildi, raporsuz':'')); })():h('span'),
       hx.systems?h('div',{style:{fontSize:'12px',color:'#15803d',marginTop:'3px',fontWeight:'600'}},'🔧 '+hx.systems):h('span'),
       hx.note?h('div',{style:{fontSize:'12px',color:'#475569',marginTop:'3px'}},hx.note):h('span')
     )) : [h('div',{style:{padding:'16px',textAlign:'center',color:'#94a3b8'}},'Henüz tamamlanmış bakım yok.')];
@@ -17151,7 +17188,8 @@ function maintOpenVisitReport(m){
   const since=m.mtLastDone||'';
   const mine=(state.checklists||[]).filter(function(x){ return x.linkType==='maintenance' && x.linkId===m.id && x.formType==='bakim' && String(x.createdAt||'')>=since; })
     .sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); });
-  const draft=mine.find(function(x){ return x.status!=='tamam'; }) || mine[0];
+  // Tamamlanmış rapor yalnız Tamamla'nın kabul edeceği tarihteyse açılır (aynı ölçüt: maintReportSince).
+  const draft=mine.find(function(x){ return x.status!=='tamam'; }) || mine.find(function(x){ return String(x.completedAt||x._editedAt||x.createdAt||'')>=maintReportSince(m); });
   if(draft){ setState({modal:{type:'checklist', item:normChecklist(JSON.parse(JSON.stringify(draft)))}}); return; }
   const dueISO=maintHasSystems(m) ? mtRecordNextDue(m.mtSystems) : String(maintNextDue(m)||'').slice(0,10);
   const dueSys=maintHasSystems(m) ? mtSystemsDueOn(m.mtSystems, dueISO) : [];
