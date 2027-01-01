@@ -5126,12 +5126,13 @@ function _revizyonSonGun(t, d){
   const revs=(state.tasks||[]).filter(x=>x.revOf===t.id && x.status!=='iptal');
   if(!revs.length || String(t.firstDoneAt||'').slice(0,10)>d) return d;
   if(revs.some(x=>x.revRejected && String(x.completedAt||x.approvedAt||'').slice(0,10)>String(x.dueDate||'').slice(0,10))) return d;
-  return revs.reduce((a,x)=>{ const v=String(x.dueDate||'').slice(0,10); return v>a?v:a; }, d);
+  const son=revs.reduce((a,x)=>{ const v=String(x.dueDate||'').slice(0,10); return v>a?v:a; }, d);
+  return Number(son.slice(0,4))>=PUAN_DUZELTME_YIL ? son : d;   // kapanmış 2026 puanları değişmez
 }
 function taskDueLimit(t){
   const d=String((t&&t.dueDate)||'').slice(0,10);
-  if(t && t.revisionCount>0) return _revizyonSonGun(t, d);
-  return (d && String(t.id||'').indexOf('auto_maint_')===0 && Number(d.slice(0,4))>=PUAN_DUZELTME_YIL) ? _addDay(d, MAINT_WINDOW_DAYS) : d;
+  const son=(d && String(t.id||'').indexOf('auto_maint_')===0 && Number(d.slice(0,4))>=PUAN_DUZELTME_YIL) ? _addDay(d, MAINT_WINDOW_DAYS) : d;
+  return t && t.revisionCount>0 ? _revizyonSonGun(t, son) : son;
 }
 // Periyodik bakım görevi — ZİYARET BAŞINA ayrı görev: id = auto_maint_<kayıt>_<vade>. (Eski kayıtlarda tek görev 'auto_maint_<kayıt>' idi; yine tanınır.)
 // Ziyaret tamamlanınca (opts.visitDone) açık görev TAMAMLANDI (bugünün tarihiyle) kapanır ve bir sonraki vade için YENİ görev açılır →
@@ -12211,7 +12212,7 @@ function printPersonelReport(person, period, isAdmin){
   const myTasks = _perfTasks().filter(t=>t.assignedTo===person.displayName && (_pInPeriod(t.dueDate,period)||_pInPeriod(t.completedAt,period)));
   const tDone = myTasks.filter(t=>t.status==='tamam').length;
   const tOpen = myTasks.filter(t=>t.status!=='tamam').length;
-  const tOverdue = myTasks.filter(t=>t.status!=='tamam' && t.dueDate && String(t.dueDate)<today()).length;
+  const tOverdue = myTasks.filter(t=>t.status!=='tamam' && t.dueDate && taskDueLimit(t)<today()).length;
   const tTotal = myTasks.length;
 
   const statusLabel = v => v==null?['Veri yok','#94a3b8']:(v>=1?['Güçlü','#16a34a']:v>=0.7?['Yeterli','#d97706']:v>=0.5?['Yetersiz','#ea580c']:['Başarısız','#dc2626']);
@@ -12248,7 +12249,7 @@ function printPersonelReport(person, period, isAdmin){
   </table>`;
 
   // Görev dökümü tablosu (dönem içi)
-  const _taskStatusLbl = t => t.status==='tamam'?['Tamamlandı','#16a34a']:(t.dueDate&&String(t.dueDate)<today()?['Geciken','#dc2626']:['Açık','#2563eb']);
+  const _taskStatusLbl = t => t.status==='tamam'?['Tamamlandı','#16a34a']:(t.dueDate&&taskDueLimit(t)<today()?['Geciken','#dc2626']:['Açık','#2563eb']);
   const taskRows = myTasks.slice()
     .sort((a,b)=>String(a.dueDate||'').localeCompare(String(b.dueDate||'')))
     .map(t=>{ const sl=_taskStatusLbl(t); return `<tr><td>${escapeHtml(t.title||t.desc||'-')}</td><td style="text-align:center;font-weight:700;color:${sl[1]}">${sl[0]}</td><td style="text-align:center;white-space:nowrap">${t.dueDate?_toTR(t.dueDate):'-'}</td></tr>`; }).join('');
@@ -12987,8 +12988,8 @@ function _gateTaskSt(t){
 }
 function _gateVade(t){
   if(!t || !t.dueDate || taskIsClosed(t)) return '';
-  const g=_diffDays(t.dueDate);
-  return 'Vade '+_toTR(t.dueDate)+(g<0?' · '+(-g)+' gün gecikti':g===0?' · bugün':' · '+g+' gün kaldı');
+  const son=taskDueLimit(t), g=_diffDays(son);
+  return 'Vade '+_toTR(son)+(g<0?' · '+(-g)+' gün gecikti':g===0?' · bugün':' · '+g+' gün kaldı');
 }
 function projGateSteps(o, t){
   const S=[];
@@ -16073,7 +16074,7 @@ function renderPersonelGorevler(period, isAdmin, cu){
     if(f==='acik') return !taskIsClosed(t);
     // 'Bugün/Geciken': bugün bitenler + gecikenler (özet çipindeki sayıyla AYNI kural). Kartın kırmızı GECİKEN rozeti ise yalnız gerçekten geçmiş olanlarda.
     if(f==='geciken') return !taskIsClosed(t) && t.dueDate && taskDueLimit(t)<=today();
-    if(f==='hafta') return !taskIsClosed(t) && t.dueDate && String(t.dueDate)>=today() && String(t.dueDate)<=_offsetDay(7);
+    if(f==='hafta') return !taskIsClosed(t) && t.dueDate && taskDueLimit(t)>=today() && taskDueLimit(t)<=_offsetDay(7);
     if(f==='onay') return t.status==='tamamlandi' && t.needsApproval;
     if(f==='tamam') return taskIsClosed(t);
     return true;
@@ -16155,8 +16156,8 @@ function renderTaskDigest(isAdmin, myName){
   const mine = all.filter(t=>t.assignedTo===myName && !taskIsClosed(t) && t.dueDate);
   const wkEnd = _offsetDay(7);
   const today0 = today();
-  const bugun = mine.filter(t=>String(t.dueDate)<=today0);
-  const buHafta = mine.filter(t=>String(t.dueDate)>today0 && String(t.dueDate)<=wkEnd);
+  const bugun = mine.filter(t=>taskDueLimit(t)<=today0);
+  const buHafta = mine.filter(t=>taskDueLimit(t)>today0 && taskDueLimit(t)<=wkEnd);
   const onayBekleyen = isAdmin
     ? all.filter(t=>t.status==='tamamlandi' && t.needsApproval)
     : all.filter(t=>t.status==='tamamlandi' && t.needsApproval && taskCanApprove(t, myName, false));

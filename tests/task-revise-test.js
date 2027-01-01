@@ -45,6 +45,7 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_revizyonSonGun','
   assert.strictEqual(T(r2.id).status,'onaylandi'); assert.strictEqual(T('1').status,'onaylandi'); assert.strictEqual(T('1').completedAt,'2026-12-20');
   assert(!T('1').revOpen); assert(log.chain.includes('1'));
   assert.strictEqual(oran(),0,'geç yeniden teslim zamanında sayılmaz');
+  T(r2.id).dueDate='2027-01-04'; assert.strictEqual(oran(),1,'ek süre içinde yeniden teslim zamanında'); T(r2.id).dueDate='2026-12-17';
   // Kapanmış görevde 30 gün içinde revizyon istenebilir; sonra istenemez; reddedilen revizyon görevinde istenemez
   assert.strictEqual(ctx.taskCanRevise(T('1')),true);
   now='2027-01-25'; assert.strictEqual(ctx.taskCanRevise(T('1')),false);
