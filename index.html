@@ -8929,7 +8929,7 @@ function buildServiceFormModal(sf){
 // SAHA RAPORU (Field Report) — Proje bazlı günlük/periyodik saha imalat raporu
 // ═══════════════════════════════════════════════════════
 const FR_WEATHER = [{v:'gunesli',l:'Güneşli'},{v:'bulutlu',l:'Bulutlu'},{v:'yagmurlu',l:'Yağmurlu'},{v:'karli',l:'Karlı'},{v:'ruzgarli',l:'Rüzgarlı'}];
-const FR_DEFAULT_FREQ = 1;   // günlük (iş günü). Projeye özel: opp.reportFreqDays
+const FR_DEFAULT_FREQ = 1;   // 2026 ve öncesi: günlük (iş günü). 2027+: PROJ_RAPOR_ARALIK (3 iş günü). Projeye özel: opp.reportFreqDays
 const FR_REWORK_CAUSES = [{v:'uygulama',l:'Uygulama hatası'},{v:'tasarim',l:'Tasarım hatası'},{v:'musteri',l:'Müşteri değişikliği'},{v:'malzeme',l:'Malzeme / tedarik'}];
 function normFieldReport(fr){
   fr = fr || {};
@@ -10883,7 +10883,7 @@ function personelAutoMetric(kod, name, period, dept){
       var allFr=(state.fieldReports||[]).filter(function(r){var rd=String(r.reportDate||'').slice(0,10); return r.status==='tamam' && rd>=yFrom && rd<=yTo;});
       var expected=0,filed=0;
       projs.forEach(function(p){
-        var freq=Number(p.reportFreqDays)||FR_DEFAULT_FREQ;
+        var freq=Number(p.reportFreqDays)||(_periodYear(period)>=PRIM_ODEME_ILK_YIL ? PROJ_RAPOR_ARALIK : FR_DEFAULT_FREQ);   // puan, hatırlatma göreviyle aynı sıklığı bekler
         var exp=Math.floor(projSiteWorkdays(p,yFrom,yTo)/freq);
         if(!exp) return;
         expected+=exp;
