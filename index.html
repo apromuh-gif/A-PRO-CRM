@@ -2184,9 +2184,14 @@ function taskIsClosed(t){
 // Görevler sekmesinde görünürlük: aktif yılın görevleri + önceki yıllardan KALAN AÇIK görevler.
 // (Eskiden yıl süzgeci kapalı olmayan görevleri de gizliyordu: 1 Ocak'ta geçen yıldan kalan işler kayboluyordu.)
 // Performans/prim hesapları bu kuraldan etkilenmez (recFY ile yıla göre ayrı çalışır).
-// Görevin PERFORMANS yılı: vadesinin yılı; vadesi yoksa bittiği yıl, o da yoksa açıldığı yıl.
+// Görevin PERFORMANS yılı: vadesinin yılı (erken bitirilen: aşağıya bak); vadesi yoksa bittiği yıl, o da yoksa açıldığı yıl.
+// Vade yılından ÖNCE bitirilen görev bitirildiği yıla yazılır (1.1.2027). Yıl sonunda açık kalan, vadesinin yılına.
+function _erkenBitti(t){
+  return !!(t && t.dueDate && t.completedAt && (t.status==='tamamlandi'||t.status==='onaylandi') && String(t.completedAt).slice(0,4) < String(t.dueDate).slice(0,4));
+}
+function taskPerfDate(t){ return t ? (_erkenBitti(t) ? t.completedAt : (t.dueDate||t.completedAt)) : ''; }
 function taskPerfYear(t){
-  return Number(String((t&&(t.dueDate||t.completedAt))||'').slice(0,4)) || recFY(t);
+  return Number(String(taskPerfDate(t)||'').slice(0,4)) || recFY(t);
 }
 function taskVisibleInFY(t, y){
   const r = recFY(t);
@@ -10491,7 +10496,7 @@ function userInDept(u, dept){ return !!dept && userDepts(u).indexOf(dept)>=0; }
 // Yeni plana geçişte kapatılan eski görevler (planMoved) hiçbir performans hesabına girmez.
 function _perfTasks(){ return (state.tasks||[]).filter(t=>!t.planMoved && !t.perfDisi && !t.revOf && t.status!=='iptal' && (!_PAY || payTaskOk(t))); }   // perfDisi: saha raporu görevi (eksik rapor "Saha raporu" kriterinde ölçülür)   // iptal edilen görev performansa ne olumlu ne olumsuz yansır (devir/performans sinyali dahil)   // revizyon görevi: asıl görevin revisionCount'u ve yeniden teslim tarihiyle ölçülür
 // 2027+: 'tamamlandı' (onay bekleyen) iş yapılmıştır; yöneticinin onayı gecikti diye çalışan gecikmiş sayılmaz.
-function _closedForPerf(t, fy){ return taskIsClosed(t) || (fy>=PUAN_DUZELTME_YIL && t.status==='tamamlandi'); }
+function _closedForPerf(t, fy){ return taskIsClosed(t) || ((fy>=PUAN_DUZELTME_YIL || _erkenBitti(t)) && t.status==='tamamlandi'); }
 // Performans sebebiyle elinden alınan görevler.
 function _takenAwayCount(name, period, win, excl){
   return _perfTasks().map(normTask).filter(t=>!(excl && excl(t)) &&
@@ -10508,7 +10513,7 @@ function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
   const ts = _perfTasks().map(normTask)
-    .filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (_QW ? win(t.dueDate||t.completedAt,period) : (win(t.dueDate,period)||win(t.completedAt,period))));
+    .filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (_QW ? win(taskPerfDate(t),period) : (win(t.dueDate,period)||win(t.completedAt,period))));
   const total = ts.length;
   const done = ts.filter(t=>_closedForPerf(t,fy)).length;
   // Performans sebebiyle bu kişinin elinden alınmış görevler → negatif sinyal.
@@ -10526,7 +10531,7 @@ function personelTaskPunctual(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
   const fy = _periodYear(period);
   const ts = _perfTasks().map(normTask)
-    .filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (_QW ? win(t.dueDate||t.completedAt,period) : (win(t.dueDate,period)||win(t.completedAt,period))));
+    .filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && !(excl && excl(t)) && (_QW ? win(taskPerfDate(t),period) : (win(t.dueDate,period)||win(t.completedAt,period))));
   // O1: payda yalnızca KAPANMIŞ görevler. Eskiden tüm görevler paydaydaydı; vadesi
   // henüz gelmemiş, devam eden bir görev "geç teslim" sayılıp oranı haksız düşürüyordu.
   // Vadesi GEÇMİŞ ama hâlâ açık görevler paydaya dahil edilir (gerçekten geç kalınmıştır).
@@ -10553,7 +10558,7 @@ function personelTaskDogruluk(name, period, excl){
   // O2: dönem penceresi burada da uygulanır (eskiden tüm mali yıl taranıyordu).
   const win = s=>_pYtdInPeriod(s,period);
   const ts = _perfTasks().map(normTask).filter(t=>taskPerfYear(t)===fy && t.assignedTo===name && t.needsApproval && !(excl && excl(t))
-    && (_QW ? win(t.dueDate||t.completedAt||t.createdAt) : (win(t.dueDate)||win(t.completedAt)||win(t.createdAt))));
+    && (_QW ? win(taskPerfDate(t)||t.createdAt) : (win(t.dueDate)||win(t.completedAt)||win(t.createdAt))));
   const approvedClean = ts.filter(t=>t.status==='onaylandi' && (t.revisionCount||0)===0).length;
   const reviseCount = ts.reduce((a,t)=>a+(t.revisionCount||0),0);
   const takenAway = _takenAwayCount(name, period, win, excl);
@@ -10569,7 +10574,7 @@ function _pTaskOnTimeBy(name, period, pick){
   const win = s=>_pYtdInPeriod(s, period);
   const now = today();
   const ts = _perfTasks().map(normTask).filter(t=>t.assignedTo===name && taskPerfYear(t)===fy && pick(t)
-    && (_QW ? win(t.dueDate||t.completedAt) : (win(t.dueDate) || win(t.completedAt))));
+    && (_QW ? win(taskPerfDate(t)) : (win(t.dueDate) || win(t.completedAt))));
   const closed = ts.filter(t=>_closedForPerf(t,fy));
   const openOverdue = ts.filter(t=>!_closedForPerf(t,fy) && t.dueDate && String(t.dueDate).slice(0,10) < now);
   const denom = closed.length + openOverdue.length + _selfDroppedCount(name, period, win, t=>!pick(t));

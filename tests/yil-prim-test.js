@@ -12,10 +12,10 @@ const ctx={state:{}, Date:FD, PUAN_DUZELTME_YIL:2027, _PAY:null, _QW:null}; vm.c
 vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
   'function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
   'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',
-  'function taskIsClosed(t){return t.status==="onaylandi"||t.status==="tamamlandi";}',
+  'function taskIsClosed(t){return t.status==="onaylandi"||(t.status==="tamamlandi"&&!t.needsApproval);}',
   line('TR_SABIT_TATIL'), html.match(/^const TR_DINI_TATIL = \{[\s\S]*?\n\};/m)[0],
   ...['_ymd','_isWorkDay','_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
-      'taskPerfYear','taskVisibleInFY','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
+      '_erkenBitti','taskPerfDate','taskPerfYear','taskVisibleInFY','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
 let pass=0, fail=0;
 const eq=(ad,b,v)=>{ if(JSON.stringify(b)===JSON.stringify(v)) pass++; else { fail++; console.log('✗',ad,'beklenen',JSON.stringify(b),'bulunan',JSON.stringify(v)); } };
 const N='ZT', S=ctx.state;
@@ -34,6 +34,17 @@ eq('2026 açılan 2027 vadeli görev 2027de', [1,0], [ctx.personelTaskStats(N,'2
 eq('zamanında teslim de 2027de', 1, ctx.personelTaskPunctual(N,'2027-03',true));
 eq('tip görev ölçümü de 2027de', 1, ctx._pTaskOnTimeBy(N,'2027-03',()=>true));
 eq('kapanmış olsa da 2027 listesinde', true, ctx.taskVisibleInFY(S.tasks[0],2027));
+// 1.1.2027 kullanıcı kuralı: vade yılından ÖNCE bitirilen iş, bitirildiği yılın
+const yil=(period)=>[ctx.personelTaskStats(N,period,true).done, ctx._pTaskOnTimeBy(N,period,()=>true)];
+for(const onay of [false,true]){
+  S.tasks=[T('e','2027-01-15','2026-12-17',2026,{needsApproval:onay})];
+  eq('erken biten 2027 vadeli görev 2026da (onay '+onay+')', [2026,[1,1],[0,null]], [ctx.taskPerfYear(S.tasks[0]), yil('2026-12'), yil('2027-03')]);
+  eq('erken biten 2026 listesinde, 2027de değil (onay '+onay+')', [true,onay], [ctx.taskVisibleInFY(S.tasks[0],2026), ctx.taskVisibleInFY(S.tasks[0],2027)]);
+}
+S.tasks=[T('f','2027-01-15',null,2026,{status:'yapilacak',completedAt:'2026-12-17'})];
+eq('yeniden açılan görevin eski bitiş tarihi sayılmaz', 2027, ctx.taskPerfYear(S.tasks[0]));
+ctx._QW={from:'2026-10'}; S.tasks=[T('g','2027-01-15','2026-12-17',2026)];
+eq('çeyrek hesabında da 2026', 1, ctx.personelTaskStats(N,'2026-12',true).done); ctx._QW=null;
 S.tasks=[T('b','2026-12-20','2027-01-10',2026)];
 eq('vadesi 2026, 2027de biten: 2026da geç, 2027de yok', [0,null], [ctx._pTaskOnTimeBy(N,'2026-12',()=>true), ctx._pTaskOnTimeBy(N,'2027-03',()=>true)]);
 S.tasks=[T('c','2026-06-01',null,2026)];

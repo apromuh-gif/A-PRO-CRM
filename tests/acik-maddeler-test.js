@@ -52,7 +52,7 @@ await test('2027: vadesi geçmiş görevi kendisi devreden, devri puanında taş
 
 // ── Onay bekleyen, teklif katkısı, kârlılık ──
 await test('2027: onay bekleyen iş kapanmış sayılır, 2026 eskisi gibi', async()=>{
-  const c=ctxOf(['_closedForPerf'],{taskIsClosed:t=>t.status==='onaylandi'});
+  const c=ctxOf(['_erkenBitti','_closedForPerf'],{taskIsClosed:t=>t.status==='onaylandi'});
   const t={status:'tamamlandi',completedAt:'2027-01-05'};
   assert.strictEqual(c._closedForPerf(t,2027),true); assert.strictEqual(c._closedForPerf(t,2026),false); assert.strictEqual(c._closedForPerf({status:'devam'},2027),false);
   for(const f of ['personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy']) assert(/_closedForPerf\(/.test(fn(f)), f);

@@ -718,7 +718,7 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 | Kayıt | Sayıldığı yıl |
 |---|---|
 | Kazanılan fırsat ve servis | Kazanıldığı yıl (açıldığı yıl değil) |
-| Görev | Vadesinin yılı; vadesi yoksa bittiği, o da yoksa açıldığı yıl |
+| Görev | Vadesinin yılı; vade yılından önce bitirilen görev bitirildiği yıl. Vadesi yoksa bittiği, o da yoksa açıldığı yıl |
 | Teklif süresi | Gönderildiği yıl; gönderilmemişse teslim vadesinin yılı |
 | Saha raporu oranı | Yalnız o yılın iş günleri ve raporları |
 
