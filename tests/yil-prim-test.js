@@ -13,7 +13,8 @@ vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
   'function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
   'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',
   'function taskIsClosed(t){return t.status==="onaylandi"||t.status==="tamamlandi";}',
-  ...['_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
+  line('TR_SABIT_TATIL'), html.match(/^const TR_DINI_TATIL = \{[\s\S]*?\n\};/m)[0],
+  ...['_ymd','_isWorkDay','_toISO','_toDate','winYear','recFY','filterFY','_svcIsWon','_periodYear','_monthNum','_pOppDate','_pOppFY','_pOppFYMonth','_pInPeriod','_pYtdInPeriod','_pWonYtd',
       'taskPerfYear','taskVisibleInFY','_perfTasks','_closedForPerf','_takenAwayCount','_selfDroppedCount','personelTaskStats','personelTaskPunctual','_pTaskOnTimeBy','_pPropOnTime','projSiteWorkdays','_postponedIn','oppsForFY'].map(fn)].join('\n'), ctx);
 let pass=0, fail=0;
 const eq=(ad,b,v)=>{ if(JSON.stringify(b)===JSON.stringify(v)) pass++; else { fail++; console.log('✗',ad,'beklenen',JSON.stringify(b),'bulunan',JSON.stringify(v)); } };
@@ -49,7 +50,9 @@ S.proposals=[P({status:'Hazırlanıyor',validUntil:'2026-12-25'})];
 eq('gönderilmemiş, vadesi 2026: 2027ye girmez', null, ctx._pPropOnTime(N,'2027-03'));
 // 4) Saha günleri
 const pr={execStage:'montaj',execStartedAt:'2026-10-01',execStageHistory:[{stage:'saha',at:'2026-10-01'}]};
-eq('yalnız 2027 iş günleri (Ocak–Mart = 64)', 64, ctx.projSiteWorkdays(pr,'2027-01-01','2027-03-31'));
+eq('yalnız 2027 iş günleri; yılbaşı ve Ramazan sayılmaz (Ocak–Mart = 59)', 59, ctx.projSiteWorkdays(pr,'2027-01-01','2027-03-31'));
+eq('1 Ocak tatilinde rapor beklenmez', 0, ctx.projSiteWorkdays(pr,'2027-01-01','2027-01-01'));
+eq('2026 sayımı değişmez (29 Ekim dahil hafta içi)', 1, ctx.projSiteWorkdays(pr,'2026-10-29','2026-10-29'));
 eq('sınır verilmezse eskisi gibi birikimli', true, ctx.projSiteWorkdays(pr)>64);
 // 5) Açık fırsatlar
 S.opportunities=[{id:'acik',stage:'SICAK-1',fiscalYear:2026},{id:'ert',stage:'ERTELENDİ',fiscalYear:2026},{id:'eskiKaz',stage:'KAZANILDI',fiscalYear:2026,wonAt:'2026-05-01'},

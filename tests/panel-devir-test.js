@@ -6,9 +6,9 @@ const fn=n=>{ const m=html.match(new RegExp('^function '+n+'\\(','m')); if(!m) t
   return /\}\s*(\/\/.*)?$/.test(one) ? one : rest.slice(0,rest.indexOf('\n}')+2); };
 const line=n=>html.match(new RegExp('^const '+n+' *=.*$','m'))[0];
 const ctx={state:{}}; vm.createContext(ctx);
-vm.runInContext([line('_LOST_STAGES'),line('_CARRY_OPEN_STAGES'),line('_HK_FATURA_SONRASI'),
+vm.runInContext([line('_LOST_STAGES'),line('_HESAP_DISI'),line('_CARRY_OPEN_STAGES'),line('_HK_FATURA_SONRASI'),
   'const normTask=t=>t, taskIsClosed=t=>t.status==="onaylandi"||t.status==="tamamlandi"||t.status==="iptal";',
-  ...['winYear','recFY','_svcIsWon','_isSalesOpp','_postponedIn','oppsForFY','projIsActive','dashOpps','faturaDurumu'].map(fn)].join('\n'), ctx);
+  ...['winYear','recFY','_svcIsWon','_isSalesOpp','_postponedIn','oppsForFY','projIsActive','hesapDisiTeklif','dashOpps','faturaDurumu'].map(fn)].join('\n'), ctx);
 let fail=0, pass=0;
 const eq=(ad,b,o)=>{ const a=JSON.stringify(b), c=JSON.stringify(o); if(a===c) pass++; else { fail++; console.log('✗',ad,'beklenen',a,'bulunan',c); } };
 const O=(id,stage,x)=>Object.assign({id,stage,fiscalYear:2026,value:100},x||{});
@@ -16,12 +16,12 @@ ctx.state.opportunities=[
   O('acik','SICAK-1'), O('ertelendi','ERTELENDİ',{stageAt:'2026-05-01'}), O('tasinan','ERTELENDİ',{stageAt:'2027-01-01'}),
   O('kayip26','KAÇTI',{closedAt:'2026-06-01'}), O('kayip27','KAÇTI',{closedAt:'2027-01-03'}), O('kayipTarihsiz','NO GO'),
   O('kaz26','KAZANILDI',{wonAt:'2026-03-01'}), O('kaz27','KAZANILDI',{wonAt:'2027-01-02'}),
-  O('bakim','TEKLİF',{salesType:'bakim'}), O('yeni','TEKLİF',{fiscalYear:2027}),
+  O('nogo','NO GO',{closedAt:'2027-01-01',fiscalYear:2027}), O('olu','FIRSAT ÖLDÜ',{fiscalYear:2027}), O('bakim','TEKLİF',{salesType:'bakim'}), O('yeni','TEKLİF',{fiscalYear:2027}),
 ];
 const ids=l=>l.map(o=>o.id);
-eq('2027 paneli',['acik','tasinan','kayip27','kaz27','yeni'],ids(ctx.dashOpps(2027)));
+eq('2027 paneli: ertelenen, NO GO, ölü girmez',['acik','kayip27','kaz27','yeni'],ids(ctx.dashOpps(2027)));
 eq('2027de kaybedilen 2026 fırsatı 2026 kaybı sayılmaz',false,ids(ctx.dashOpps(2026)).includes('kayip27'));
-eq('2026 kendi kayıpları',['kayip26','kayipTarihsiz'],ids(ctx.dashOpps(2026)).filter(i=>i.startsWith('kayip')));
+eq('2026 kendi kayıpları (yalnız KAÇTI)',['kayip26'],ids(ctx.dashOpps(2026)).filter(i=>i.startsWith('kayip')));
 
 const W=(id,x)=>O(id,'KAZANILDI',Object.assign({wonAt:'2026-03-01'},x||{}));
 const T=(linkId,status,x)=>Object.assign({linkType:'opportunity',linkId,status,title:'🧾 Fatura kesimi — x'},x||{});
@@ -47,5 +47,10 @@ const r=ctx.prepareReportData();
 eq('rapor: pipeline devredeni sayar',500,r.totalPipe);
 eq('rapor: devreden kayıp',40,r.totalLost);
 eq('rapor: ciro yalnız o yılın',200,r.totalWon);
+ctx.state.opportunities.push(O('ng','NO GO',{fiscalYear:2027,value:5000}));
+ctx.state.proposals.push({id:'png',fiscalYear:2027,status:'Gönderildi',amount:5000,opportunityId:'ng'});
+const r2=ctx.prepareReportData();
+eq('rapor: NO GO fırsat ve teklifi hiçbir toplamda yok',[500,40,70],[r2.totalPipe,r2.totalLost,r2.propPending]);
+eq('kayıp bildirimi yalnız KAÇTI',true,/o\.stage==='KAÇTI' && o\.stageAt[^\n]*\n\s*showNotification\('opp_lose_'/.test(html));
 eq('rapor: bekleyen teklif devreder, onaylanan devretmez',[70,30],[r.propPending,r.propWon]);
 console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);
