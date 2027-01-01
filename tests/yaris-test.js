@@ -1,19 +1,26 @@
 // Yarış ekranı: yalnız yüzde, doğru katılımcı, yayın yalnız yöneticide. node tests/yaris-test.js
 const fs=require('fs'), vm=require('vm'), assert=require('assert');
 const html=fs.readFileSync(__dirname+'/../index.html','utf8');
-const bas=html.indexOf('// ═══ YARIŞ EKRANI'), src=html.slice(bas, html.indexOf('function renderPerfMe(){'));
+const bas=html.indexOf('// ═══ YARIŞ EKRANI'), fn=n=>{ const i=html.search(new RegExp('^function '+n+'\\(','m')), r=html.slice(i); return r.slice(0,r.indexOf('\n}')+2); },
+  src=html.slice(bas, html.indexOf('function renderPerfMe(){'))+'\n'+html.match(/^function _svcIsWon.*$/m)[0]+'\n'+fn('_svcRepWonYtd');
 let yazilan=[];
-const ctx={ state:{currentUser:{isAdmin:true,displayName:'Erkan'}, userPrivateReady:true, users:[
+const ctx={ state:{currentUser:{isAdmin:true,displayName:'Erkan'}, userPrivateReady:true, veriHazir:true, targetsByYear:{}, perfKpiStatus:{2027:'ok'}, profitStatus:'ok',
+    services:[{assignedTo:'Ahsen',status:'Kazanıldı',amount:2000},{assignedTo:'Servet',status:'Onaylandı',amount:5000},{assignedTo:'Servet',status:'Teklif',amount:9999}], maintenances:[], users:[
     {displayName:'Erkan',isAdmin:true,department:'satis'},{displayName:'Ahsen',department:'satis'},{displayName:'Ilgin',department:'satis'},{displayName:'Servet',department:'saha'}],
     opportunities:[{stage:'KAZANILDI',assignedTo:'Erkan',value:300000},{stage:'KAZANILDI',assignedTo:'Ahsen',value:100000},{stage:'TEKLİF',assignedTo:'Ilgin',value:999999}]},
   db:{collection:()=>({doc:()=>({get:async()=>({exists:true,data:()=>({})}), set:async(d,o)=>yazilan.push([d,o])})})},
   activeFiscalYear:()=>2027, today:()=>'2027-03-10', _periodYear:p=>Number(String(p).slice(0,4)), _monthNum:p=>Number(String(p).slice(5,7)),
   targetsForYear:()=>({company:1000000, reps:{Erkan:1500000,Ahsen:1000000,Ilgin:250000,Servet:0}, serviceReps:{Servet:20000,Ahsen:2500}}),
-  _isSalesOpp:()=>true, _pWonYtd:()=>true, _svcRepWonYtd:n=>n==='Ahsen'?2000:5000,
-  personelPeople:()=>ctx.state.users, personelScore:u=>u.displayName==='Servet'?{coverage:0.3,skorGate:0.3}:{coverage:0.8,skorGate:u.displayName==='Ahsen'?0.6:0.4} };
+  _isSalesOpp:()=>true, _pWonYtd:()=>true, recFY:()=>2027, _yazildi:()=>false, _pYtdInPeriod:()=>true, _maintWonEntries:()=>[], PRIM_ODEME_ILK_YIL:2027, SK_KODS:['isg_disiplin','iscilik_kalite','proje_butce'],
+  _quarterClosed:(y,q)=>ctx.today()>[y+'-03-31',y+'-06-30',y+'-09-30',y+'-12-31'][q-1],
+  personelPeople:()=>ctx.state.users,
+  personelScore:u=>{ const R=(kod,weightEff,oran)=>({kod,weightEff,oran});
+    return u.displayName==='Servet' ? {rows:[R('gorev_disiplin',0.1,1),R('termin_uyum',0.2,null),R('saha_rapor',0.1,null),R('yonetici',0.25,null),R('isg_disiplin',0.35,null)]}
+      : {rows:[R('gorev_disiplin',0.2,u.displayName==='Ahsen'?0.75:0.5), R('termin_uyum',0.2,u.displayName==='Ahsen'?0.75:0.5), R('saha_rapor',0.1,null), R('yonetici',0.5,null)]}; } };
 vm.createContext(ctx); vm.runInContext(src+'\nthis.YB=YARIS_BOLUM;', ctx);
 const s=ctx.yarisHesapla('2027-03'), ad=l=>l.map(x=>x.n).join(',');
-assert.strictEqual(ad(s.genel),'Ahsen,Ilgin,Servet','yönetici genel sıralamada yok; verisi az olan sonda'); assert.strictEqual(s.genel[2].v,null); assert.strictEqual(s.genel[0].v,0.6/0.8);
+assert.strictEqual(ad(s.genel),'Ahsen,Ilgin,Servet','yönetici genel sıralamada yok; verisi az olan sonda'); assert.strictEqual(s.genel[2].v,null); assert(Math.abs(s.genel[0].v-0.75)<1e-9,'ilk çeyrekte yönetici puanı paydada değil; tek ölçütlü sırada değil');
+ctx.today=()=>'2027-04-20'; assert.strictEqual(ctx.yarisGenelPuan(ctx.state.users[1],'2027-04'),null,'çeyrek kapandıktan sonra yönetici puanı beklenir'); ctx.today=()=>'2027-03-10';
 assert.strictEqual(ad(s.satis),'Erkan,Ahsen,Ilgin','satış hedefi olan herkes (0 hedef hariç)'); assert.strictEqual(s.satis[0].v,0.2); assert.strictEqual(s.satis[1].v,0.1);
 assert.strictEqual(s.ciro[0].v,0.75); assert.strictEqual(ad(s.servis),'Ahsen,Servet'); assert.strictEqual(s.sirket,0.4);
 assert(!/300000|1500000|value/.test(JSON.stringify(s)),'özette tutar yok');
@@ -21,6 +28,11 @@ assert.deepStrictEqual([...ctx.yarisBirinciler(s.satis)],['Erkan']); assert.stri
 ctx.state.yaris={2027:{'02':{satis:[{n:'Erkan',v:0.1}]},'01':{satis:[{n:'Erkan',v:0.05}]}}};
 assert.strictEqual(ctx.yarisSeri('satis','Erkan'),3); assert.strictEqual(ctx.yarisSeri('satis','Ahsen'),1); assert.strictEqual(ctx.yarisFark('satis',{n:'Erkan',v:0.2}),10);
 (async()=>{
+  assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03']);
+  ctx.today=()=>'2027-04-05'; assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03','2027-04'],'çeyrek başında önceki ay da yayınlanır'); assert.strictEqual(ctx.yarisSonCeyrek().p,'2027-03');
+  ctx.today=()=>'2027-03-10'; assert.strictEqual(ctx.yarisSonCeyrek(),null,'çeyrek bitmeden belge yok');
+  for(const [k,v] of [['veriHazir',false],['profitStatus','fail'],['perfKpiStatus',{}]]){ const e=ctx.state[k]; ctx.state[k]=v; await ctx.yarisYayinla(); ctx.state[k]=e; }
+  assert.strictEqual(yazilan.length,0,'veri hazır değilken yazılmaz');
   await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,1); assert.deepStrictEqual(Object.keys(yazilan[0][0]),['yaris']); assert.strictEqual(yazilan[0][1].merge,true);
   await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,1,'değişmeyen özet tekrar yazılmaz');
   ctx.state.opportunities.push({stage:'KAZANILDI',assignedTo:'Ilgin',value:1});
