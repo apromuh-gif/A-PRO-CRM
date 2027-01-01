@@ -12,7 +12,7 @@ E("_cumMarginPct=()=>18; globalThis.__q=0.76; personelCritOran=(k,n,per,d)=>k.ko
 const opp=(id,who,value,ay)=>({id,assignedTo:who,value,stage:'KAZANILDI',wonAt:'2027-'+ay+'-10',createdAt:'2027-'+ay+'-01',fiscalYear:2027,salesType:'proje',title:id});
 const kur=(u,extra)=>{ Object.assign(S,{users:[u],tasks:[],proposals:[],services:[],maintenances:[],visits:[],appointments:[],fieldReports:[],primLedger:{},profitStatus:'ok',perfKpiStatus:{2027:'ok'},
   evalConfig:{satis:{primBase:2000},proje:{primBase:2000},teknik:{primBase:2000}},
-  targetsByYear:{2027:{company:1000000,serviceCompany:0,reps:{Ali:100000},serviceReps:{},profitReps:{Ali:20},activityReps:{}}},
+  targetsByYear:{2027:{company:1000000,serviceCompany:0,reps:{Ali:100000},serviceReps:{},profitReps:{Ali:20},karOran:20,activityReps:{}}},
   opportunities:[opp('a','Ali',44000,'05'),opp('b','Veli',366000,'05')],
   evaluations:[3,6].map(m=>({id:'e'+m,personEmail:u.email,personName:'Ali',period:'2027-0'+m,qScore:3,updatedAt:'2027-07-01'}))}, extra||{}); return u; };
 const T=(a,b,m)=>assert(Math.abs(a-b)<1e-6, (m||'')+' '+a+' ≠ '+b);
@@ -102,4 +102,9 @@ const dort=q=>{ NOW='2028-01-03'; E("globalThis.__yil="+JSON.stringify(q)+"; per
 const tam=dort([1,1,1,1]); assert(tam>0); T(dort([1,0.5,1,0.5]), tam/2, 'iki çeyrek geçen: yarı ciro'); T(dort([1,1,1,0.5]), tam*0.75, 'son çeyrek yalnız kendi payını keser');
 // satış N/A: ciro eşiği yerine kalite eşiği
 hazir([],'2027-04-05'); S.users=[{...ali,evalNA:{2027:{birey_hedef:'x'}}}]; E("personelCritOran=()=>0.5;"); T(c.personelPrim(S.users[0],'2027-03').earnedToDate,0,'N/A satışta kalite eşiği');
+// kârlılık hedefi 2027+ şirket oranıdır; kişi bazındaki eski değer okunmaz
+kur(ali); S.targetsByYear[2027].karOran=10; S.targetsByYear[2027].profitReps={Ali:99}; T(c.karHedef(2027,'Ali'),10,'şirket oranı');
+delete S.targetsByYear[2027].karOran; S.sirketKar={2027:{oran:12}}; T(c.karHedef(2027,'Ali'),12,'yöneticide kapı oranı'); S.sirketKar={}; T(c.karHedef(2027,'Ali'),0);
+// aktivite hedefi: boşsa 20, yan görevli çeyrekte ana payı kadar
+hazir([gorev('02')],'2027-04-05'); T(c.aktiviteHedef('Ali','2027-03'),14,'20 × %70'); hazir([],'2027-04-05'); T(c.aktiviteHedef('Ali','2027-03'),20);
 console.log('✅ maaş bazlı prim testleri geçti');

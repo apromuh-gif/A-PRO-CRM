@@ -28,23 +28,24 @@ vm.createContext(c);
 vm.runInContext(html.slice(a,b),c);
 
 const is=(dept,ek)=>({assignedTo:'A',dept,dueDate:'2027-02-15',...ek});
-const A={email:'a@x',displayName:'A',department:'proje',extraDepts:['satis','satinalma']};
+const A={email:'a@x',displayName:'A',department:'proje',extraDepts:['teknik','satinalma']};
 const pay=(tasks,u=A,q=1,y=2027)=>{ c.state.tasks=tasks; const p=c.payPartsAt(u,y,q); return p && JSON.parse(JSON.stringify(p)); };
 // 1) yüzde girilmez: yan bölümde görev yoksa %100 ana; satın alma proje sayılır
 assert.strictEqual(pay([]),null); assert.strictEqual(pay([is('satinalma')]),null,'satın alma ana paydan');
-assert.strictEqual(pay([is('satis',{dueDate:'2027-05-01'})]),null,'başka çeyreğin görevi');
-for(const ek of [{perfDisi:true},{status:'iptal'},{deletedAt:'x'},{assignedTo:'B'}]) assert.strictEqual(pay([is('satis',ek)]),null,JSON.stringify(ek));
-assert.strictEqual(pay([is('satis')],A,1,2026),null,'2027 öncesi pay yok');
-assert.deepStrictEqual(Object.keys(pay([is('satis')])),['proje','satis']); W(pay([is('satis')]).proje,0.7); W(pay([is('satis')]).satis,0.3);
+assert.strictEqual(pay([is('teknik',{dueDate:'2027-05-01'})]),null,'başka çeyreğin görevi');
+for(const ek of [{perfDisi:true},{status:'iptal'},{deletedAt:'x'},{assignedTo:'B'}]) assert.strictEqual(pay([is('teknik',ek)]),null,JSON.stringify(ek));
+assert.strictEqual(pay([is('teknik')],A,1,2026),null,'2027 öncesi pay yok');
+assert.deepStrictEqual(Object.keys(pay([is('teknik')])),['proje','teknik']); W(pay([is('teknik')]).proje,0.7); W(pay([is('teknik')]).teknik,0.3);
 // iki yan bölümde görev: %30 eşit bölünür
-const B={...A,extraDepts:['satis','teknik']}, iki=pay([is('satis'),is('teknik')],B); W(iki.proje,0.7); W(iki.satis,0.15); W(iki.teknik,0.15);
-assert.strictEqual(pay([is('satis')],{...A,extraDepts:[]}),null);
+const B={...A,extraDepts:['teknik','muhasebe']}, iki=pay([is('teknik'),is('muhasebe')],B); W(iki.proje,0.7); W(iki.muhasebe,0.15); W(iki.teknik,0.15);
+assert.strictEqual(pay([is('teknik')],{...A,extraDepts:[]}),null);
+const S1={...A,department:'satis',extraDepts:['proje']};
 // 2) ağırlıklı puan
-c.state.tasks=[is('satis')];
-const sc=c.personelScore(A,'2027-03');
-W(sc.skor,0.7*0.9+0.3*0.6); W(sc.skorGate,sc.skor); W(sc.coverage,1); assert.strictEqual(sc.rows.length,2); W(sc.rows[0].weightEff,0.7); W(sc.rows[1].weightEff,0.3);
-assert(/Satış %30/.test(sc.rows[1].label)); assert.strictEqual(sc.parts.length,2);
-assert.strictEqual(c.personelPrim(A,'2026-03').parts,undefined);
+c.state.tasks=[is('proje')];
+const sc=c.personelScore(S1,'2027-03');
+W(sc.skor,0.7*0.6+0.3*0.9); W(sc.skorGate,sc.skor); W(sc.coverage,1); assert.strictEqual(sc.rows.length,2); W(sc.rows[0].weightEff,0.7); W(sc.rows[1].weightEff,0.3);
+assert(/Proje Grubu %30/.test(sc.rows[1].label)); assert.strictEqual(sc.parts.length,2);
+assert.strictEqual(c.personelPrim(S1,'2026-03').parts,undefined);
 // 3) görevler: her görev tek payda
 const parts={proje:0.7,satis:0.3}, ctx=dep=>({name:'A',parts,main:'proje',dept:dep});
 const gorevler=[{dept:'satis'},{dept:'satinalma'},{context:'proje'},{dept:'teknik',context:'servis'},{context:'genel'},{dept:'proje',context:'proje'}].map(t=>({...t,assignedTo:'A'}));
@@ -52,6 +53,9 @@ const say=dep=>gorevler.filter(t=>c.payTaskOk(t,ctx(dep)));
 assert.strictEqual(say('proje').length+say('satis').length,gorevler.length); assert.strictEqual(say('satis').length,1);
 assert(c.payTaskOk({dept:'satis',assignedTo:'B'},ctx('proje')),'başkasının görevine dokunulmaz');
 assert(!c.payTaskOk({dept:'satis',assignedTo:'B',assignmentHistory:[{from:'A'}]},ctx('proje')),'devrettiği görev de tek payda');
-assert.deepStrictEqual(JSON.parse(JSON.stringify(c.payDeptChoices('proje',['satis','satinalma','fatura']))),['proje','satis','muhasebe']);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(c.payDeptChoices('proje',['satis','satinalma','fatura']))),['proje','muhasebe']);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(c.payDeptChoices('satis',['proje','satis']))),['satis','proje']);
+// satış yan görevi prime girmez: saha + satış + proje → %70 saha, %30 proje
+{ const sv={...A,department:'saha',extraDepts:['satis','proje']}; const q=pay([is('satis'),is('proje')],sv); assert.deepStrictEqual(Object.keys(q),['saha','proje']); W(q.proje,0.3); }
 assert(!/payKutusu|payCheck\(/.test(html),'yüzde girişi yok');
 console.log('✅ paylı hesap testleri geçti');

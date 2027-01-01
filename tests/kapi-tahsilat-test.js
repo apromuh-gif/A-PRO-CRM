@@ -12,7 +12,7 @@ E("_cumMarginPct=()=>18; globalThis.__q=0.76; personelCritOran=(k,n,per,d)=>k.ko
 const opp=(id,who,value,ay)=>({tahsilat:{odemeler:[{tarih:'2027-01-02',tutar:value}]},id,assignedTo:who,value,stage:'KAZANILDI',wonAt:'2027-'+ay+'-10',createdAt:'2027-'+ay+'-01',fiscalYear:2027,salesType:'proje',title:id});
 const kur=(u,extra)=>{ Object.assign(S,{users:[u],tasks:[],proposals:[],services:[],maintenances:[],visits:[],appointments:[],fieldReports:[],primLedger:{},profitStatus:'ok',perfKpiStatus:{2027:'ok'},
   evalConfig:{satis:{primBase:2000},proje:{primBase:2000},teknik:{primBase:2000}},
-  targetsByYear:{2027:{company:1000000,serviceCompany:0,reps:{Ali:100000},serviceReps:{},profitReps:{Ali:20},activityReps:{}}},
+  targetsByYear:{2027:{company:1000000,serviceCompany:0,reps:{Ali:100000},serviceReps:{},profitReps:{Ali:20},karOran:20,activityReps:{}}},
   opportunities:[opp('a','Ali',44000,'05'),opp('b','Veli',366000,'05')],
   evaluations:[3,6].map(m=>({id:'e'+m,personEmail:u.email,personName:'Ali',period:'2027-0'+m,qScore:3,updatedAt:'2027-07-01'}))}, extra||{}); return u; };
 const ali={email:'a@x',displayName:'Ali',department:'satis'};

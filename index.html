@@ -2659,6 +2659,19 @@ async function saveApiKey(key) {
   } catch(e) { showToast('❌ Kaydedilemedi!','#dc2626'); }
 }
 
+// Kârlılık ölçütünün hedefi. 2027+: ŞİRKET kârlılık oranı (🎯 Hedefler), kişiye özel hedef yok; öncesi kişi bazında.
+function karHedef(year, name){
+  const T=targetsForYear(year);
+  if(Number(year)<PRIM_ODEME_ILK_YIL) return Number((T.profitReps||{})[name])||0;
+  return Number(T.karOran)||Number(((state.sirketKar||{})[year]||{}).oran)||0;
+}
+// Aylık aktivite hedefi: boşsa 20; yan görevi olan çeyrekte ana görev payı kadar (20 → 14).
+function aktiviteHedef(name, period){
+  const year=_periodYear(period), mt=Number((targetsForYear(year).activityReps||{})[name])||20;
+  const u=(state.users||[]).find(x=>x.displayName===name);
+  const parts=(_PAY && _PAY.name===name) ? _PAY.parts : u ? payPartsAt(u, year, _periodQuarter(period)) : null;
+  return mt*((parts && u && parts[u.department])||1);
+}
 async function saveTargets(targets) {
   try {
     // Tüm değerleri Number'a çevir (string kalmasın)
@@ -2670,7 +2683,7 @@ async function saveTargets(targets) {
       profitReps: {},
       activityReps: {}
     };
-    ['teklifOran','teklifKisi'].forEach(k=>{ if(Number(targets[k])>0) clean[k]=Number(targets[k]); });
+    ['teklifOran','teklifKisi','karOran'].forEach(k=>{ if(Number(targets[k])>0) clean[k]=Number(targets[k]); });
     Object.keys(targets.activityReps||{}).forEach(k=>{ const v=Number(targets.activityReps[k])||0; if(v>0) clean.activityReps[k] = v; });
     Object.keys(targets.reps||{}).forEach(k=>{ clean.reps[k] = Number(targets.reps[k])||0; });
     Object.keys(targets.serviceReps||{}).forEach(k=>{ clean.serviceReps[k] = Number(targets.serviceReps[k])||0; });
@@ -6252,8 +6265,9 @@ function buildTargetsModal() {
               h('div',{style:{height:'100%',width:svcPct+'%',background:svcPct>=100?'linear-gradient(90deg,#16a34a,#22c55e)':svcPct>=50?'linear-gradient(90deg,#d97706,#fbbf24)':'linear-gradient(90deg,#0891b2,#22d3ee)',borderRadius:'4px',transition:'width .4s ease'}})
             ) : h('span')
           ),
-          // Karlılık hedefi (% kâr marjı) — gerçekleşme Teklif Programı'ndan (bu ayın marjı)
+          // Karlılık hedefi (% kâr marjı) — yalnız 2027 öncesi; 2027+ herkes şirket oranıyla ölçülür
           (()=>{
+            if(recordYear()>=PRIM_ODEME_ILK_YIL) return h('span');
             const curMonth = today().slice(0,7);
             const pa = state.profitActuals && state.profitActuals[u.displayName];
             const realPct = pa && typeof pa==='object' ? pa[curMonth] : null;
@@ -6271,12 +6285,13 @@ function buildTargetsModal() {
           // Aylık aktivite hedefi (2027+ performans kriteri): ziyaret 1 + randevu 1 + yeni fırsat 2 puan; boşsa 20/ay.
           (()=>{
             if(!targets.activityReps) targets.activityReps = {};
+            if(recordYear()>=PRIM_ODEME_ILK_YIL && u.department!=='satis') return h('span');   // aktivite yalnız ana görevi satış olanda ölçülür
             return h('div',{style:{marginTop:'10px'}},
               h('div',{style:{fontSize:'11px',color:'#4a6080',fontWeight:'600',marginBottom:'5px'}},'🚶 AYLIK AKTİVİTE HEDEFİ'),
               h('div',{style:{display:'flex',alignItems:'center',gap:'10px'}},
                 makeNumInput(()=>Number(targets.activityReps[u.displayName])||0, v=>targets.activityReps[u.displayName]=v),
                 h('div',{style:{color:'#4a6080',fontSize:'13px',fontWeight:'600',whiteSpace:'nowrap'}},'puan/ay'),
-                h('span',{style:{fontSize:'11px',color:'#94a3b8'}},'ziyaret 1 · randevu 1 · yeni fırsat 2 · boşsa 20')
+                h('span',{style:{fontSize:'11px',color:'#94a3b8'}},'ziyaret 1 · randevu 1 · yeni fırsat 2 · boşsa 20 · yan görevi olan çeyrekte ana payı kadar')
               )
             );
           })()
@@ -6291,8 +6306,8 @@ function buildTargetsModal() {
       el.value=kar.oran||''; el.addEventListener('input',()=>{ kar.oran=el.value===''?'':Number(el.value); });
       const yuzde=q=>{ const m=today()<y+'-'+String(q*3-2).padStart(2,'0')+'-01' ? null : p27SirketMarj(y,q); return 'Q'+q+': '+(m==null?'—':'%'+m.toFixed(1).replace('.',',')); };
       container.appendChild(h('div',{style:{marginTop:'14px',background:'#fffbeb',border:'2px solid #f59e0b',borderRadius:'12px',padding:'12px'}},
-        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kârlılık hedefi — '+y+' (yalnız yönetici görür)'),
-        h('div',{style:{fontSize:'12px',color:'#451a03',marginBottom:'8px'}},'Gerçekleşen, onaylı tekliflerin satış ve maliyetinden otomatik hesaplanır (yıl başından). Kârlılık yoksa prim yok · hedefin %80 altı → yarım · üstü → tam.'),
+        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kârlılık hedefi — '+y+''),
+        h('div',{style:{fontSize:'12px',color:'#451a03',marginBottom:'8px'}},'Gerçekleşen, onaylı tekliflerin satış ve maliyetinden otomatik hesaplanır (yıl başından). Kârlılık yoksa prim yok · hedefin %80 altı → yarım · üstü → tam. Satışçıların kârlılık puanı da bu orana göre ölçülür (oranı kendi puanlarında görürler).'),
         field('Hedef kârlılık (%)', el),
         h('div',{style:{fontSize:'12px',color:'#334155',fontWeight:'700'}}, state.profitStatus==='ok' ? 'Gerçekleşen (otomatik): '+[1,2,3,4].map(yuzde).join(' · ') : '⚠ Teklif Programı kâr verisi henüz alınamadı.')));
     });
@@ -6308,6 +6323,7 @@ function buildTargetsModal() {
             if(!(Number(targets.teklifOran)>0)) targets.teklifOran=0.8;
             if(!(Number(targets.teklifKisi)>0)) targets.teklifKisi=state.users.filter(u=>u.active!==false&&u.department==='proje').length;
           }
+          if(karlar[_ky]) targets.karOran = karlar[_ky].oran||'';   // personel kendi kârlılık puanını bu kopyayla görür
           await saveTargets(targets);
           setState({modal:null});
         }, 'linear-gradient(135deg,#2563eb,#1d4ed8)', '#fff', '12px 18px', {flex:'1',fontSize:'15px',fontWeight:'700',borderRadius:'10px'}),
@@ -6333,7 +6349,7 @@ function primAlmazKutusu(eu, yil){
   cb.checked=!!eu._primAlmaz; cb.addEventListener('change',()=>{ eu._primAlmaz=cb.checked; });
   return h('div',{style:{background:'#fffbeb',border:'2px solid #f59e0b',borderRadius:'12px',padding:'12px 14px',margin:'6px 0 14px'}},
     h('div',{style:{fontSize:'14px',fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'💰 Prim — '+yil),
-    h('div',{style:{fontSize:'12px',color:'#451a03',lineHeight:'1.5',marginBottom:'8px'}},'Tutar girilmez. Tam Prim ana göreve göre otomatiktir: satış (hedefi olan) 4 · proje sorumlusu saha yöneticisi 3 · diğer 2 maaş. Ek departmanda görevi olan çeyrekte pay kendiliğinden %70 ana, %30 yan görev olur.'),
+    h('div',{style:{fontSize:'12px',color:'#451a03',lineHeight:'1.5',marginBottom:'8px'}},'Tutar girilmez. Tam Prim ana göreve göre otomatiktir: satış (hedefi olan) 4 · proje sorumlusu saha yöneticisi 3 · diğer 2 maaş. Ek departmanda görevi olan çeyrekte pay kendiliğinden %70 ana, %30 yan görev olur (satış yan görevi prime girmez).'),
     h('label',{style:{display:'flex',alignItems:'center',gap:'8px',fontSize:'14px',fontWeight:'800',color:'#1f2937',cursor:'pointer'}},cb,h('span',{},'Bu kişi prim almaz')));
 }
 function buildAdminModal() {
@@ -10626,7 +10642,7 @@ function personelAutoMetric(kod, name, period, dept){
     case 'karlilik': {
       // YTD kümülatif blended marj (ΣYTD kâr ÷ ΣYTD ciro) ÷ hedef marj %. Aylık %'leri ORTALAMAK yanlıştır.
       const cum = _cumMarginPct(name, period);
-      const targetPct = Number(T.profitReps && T.profitReps[name]) || 0;
+      const targetPct = karHedef(_periodYear(period), name);
       if(cum==null || !targetPct) return null;
       return _floor2027(Math.min(cum/targetPct, 1.5), period);
     }
@@ -10656,7 +10672,7 @@ function personelAutoMetric(kod, name, period, dept){
       if(_periodYear(period)>=EVAL_NEW_FROM_YEAR){
         const pts = v + a + 2*no;
         if(!pts) return null;
-        const mt = Number(T.activityReps && T.activityReps[name]) || 20;
+        const mt = aktiviteHedef(name, period);
         return Math.min(pts/(mt*(_QW?_QW.ay:mNum)), 1.5);
       }
       // O3: hiç kayıt yoksa "%0 başarı" değil "veri yok" (null) — yeni personel haksız ceza almasın.
@@ -10981,7 +10997,7 @@ function personelAnnualRatio(kod, name, period){
     return won/annual;
   }
   if(kod==='karlilik'){
-    const targetPct = Number(T.profitReps&&T.profitReps[name])||0;
+    const targetPct = karHedef(_periodYear(period), name);
     const cum = _cumMarginPct(name, period);
     if(!targetPct || cum==null) return null;
     return _floor2027(cum/targetPct, period);
@@ -11433,7 +11449,7 @@ function _personelPrimDept(person, period, ovr){
   // 9 Ara 2026 — KÂR VERİSİ YOKSA KAYIT YOK: Teklif Programı'na ulaşılamazsa karlılık sessizce "veri yok" olur,
   // kapsam ve tutar değişir. Karlılık hedefi olan (N/A değil) kişide veri yüklenmeden prim kaydedilmez.
   const _karRow = sc.rows.find(r=>r.kod==='karlilik');
-  const profitMissing = !!(_karRow && !_karRow.na && Number((targetsForYear(year).profitReps||{})[name])>0 && state.profitStatus!=='ok');
+  const profitMissing = !!(_karRow && !_karRow.na && karHedef(year, name)>0 && state.profitStatus!=='ok');
   // Faz 3: Teklif Programı ölçüm verisi (perf-kpi) gerekiyor ama yüklenemediyse prim kaydı kapalı (kriterler sessizce düşmesin).
   const kpiMissing = year>=EVAL_NEW_FROM_YEAR && sc.rows.some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0 && !r.na) && (state.perfKpiStatus||{})[year]!=='ok';
   return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE, profitMissing, kpiMissing, base, baseSource,
@@ -11680,7 +11696,7 @@ function _p27Dept(person, dept, year, k, period){
     if(P27_CIRO_KODS.indexOf(c.kod)<0){ kaliteW+=c.weight; return; }
     if(na[c.kod] || (yanPay && c.kod!=='teklif_katki')){ kaliteW+=c.weight; return; }
     const hedef = c.kod==='teklif_katki' ? _teklifHedef(year,name)*(yanPay||1) : c.kod==='sirket_hedef' ? Number(T.company)||0
-      : Number(((c.kod==='servis_hedef'?T.serviceReps:c.kod==='karlilik'?T.profitReps:T.reps)||{})[name])||0;
+      : c.kod==='karlilik' ? karHedef(year,name) : Number(((c.kod==='servis_hedef'?T.serviceReps:T.reps)||{})[name])||0;
     if(!hedef){
       // Yalnız teknik servisin satış hedefi isteğe bağlı; bilerek hedef verilmeyen diğer kriter N/A işaretlenir.
       if(dept==='teknik'&&c.kod==='birey_hedef'){ kaliteW+=c.weight; return; }
@@ -11862,7 +11878,7 @@ function _p27PrimHesap(person, period, karar, kesim){
   const odenecek=bekliyorTek.length ? 0 : o.odenecek+gecmisTop;
   const pass=!bekliyorTek.length && (odenecek>0 || earned>0.005);
   const breakdown={}; rows.forEach(r=>{ breakdown[r.kod]=(breakdown[r.kod]||0)+r.amt; });
-  const karKisi=rows.some(r=>r.kod==='karlilik') && Number((targetsForYear(year).profitReps||{})[name])>0;
+  const karKisi=rows.some(r=>r.kod==='karlilik') && karHedef(year, name)>0;
   return { ...skorlar, kural:2027, rows, avail:rows, missing, parts:parts.length>1?parts:undefined, cfg:{...mainCfg, threshold:0.80},
     pass, failReason: pass?'' : bekliyorTek.length ? 'Çeyrek bekliyor — '+bekliyorTek.join(' · ') : !altSinir && ciroTahsil+kaliteNet<0.005 ? 'Ciro hedefi yıl başından %80 altında' : carpan===0 ? 'Şirket kârlılığı sıfır ya da eksi' : !satisAna && sim[main] && !sim[main].f ? 'Ana görevde kalite puanı %80 altında' : ciroHak>ciroTahsil+0.005 ? 'Kazanılan işlerin tahsilatı bekleniyor' : 'Ciro ve kalite %80 eşiğinin altında',
     gateOk:puan>=0.80-1e-9, covOk:olculen>=0.70-1e-9, coverage:olculen, skorGate:puan, minCoverage:0.70,
@@ -11943,7 +11959,7 @@ function personelPrim(person, period, karar){
 }
 // Pay verilebilecek departmanlar: ana + ek (alt roller üst departmana sayılır); puan kriteri olmayanlar çıkar.
 function payDeptChoices(main, ek){
-  return [...new Set([main].concat((ek||[]).map(d=>d==='stok' ? 'stok' : (DEPT_PARENT[d]||d))))].filter(d=>d && EVAL_CRITERIA_2027[d]);
+  return [...new Set([main].concat((ek||[]).map(d=>d==='stok' ? 'stok' : (DEPT_PARENT[d]||d))))].filter(d=>d && EVAL_CRITERIA_2027[d] && (d!=='satis' || main==='satis'));   // satış yan görevi prime girmez (1 Ocak 2027)
 }
 const payOzet = parts => parts.map(x=>_payEtiket(x.dept,x.pay)).join(' · ');
 // Pay başına prim kapısı satırı (yönetici kartı, bordro, Performansım).
@@ -11991,7 +12007,7 @@ function personelCritNumbers(kod, name, period){
   }
   if(kod==='karlilik'){
     const cum = _cumMarginPct(name, period);   // yıl başından kümülatif harmanlanmış marj (%)
-    const targetPct = Number(T.profitReps && T.profitReps[name]) || 0;
+    const targetPct = karHedef(_periodYear(period), name);
     if(!targetPct) return null;
     const kalan = cum==null ? '—' : (cum>=targetPct ? '<span style="color:#16a34a;font-weight:700">✓ Tamamlandı</span>' : '%'+(Math.round((targetPct-cum)*10)/10));
     return { hedef: '%'+targetPct+' marj', hedefTable: '%'+targetPct+' marj', gerc: cum==null?'—':'%'+(Math.round(cum*10)/10)+' marj <span style="color:#94a3b8;font-size:10px">YTD</span>', kalan };
@@ -12425,7 +12441,7 @@ function personelTestModeToggle(period){
   if(!state.targetsByYear) state.targetsByYear = {};
   if(!state.targetsByYear[year]) state.targetsByYear[year] = _emptyTargets();
   const T = state.targetsByYear[year];
-  if(!T.reps) T.reps = {}; if(!T.serviceReps) T.serviceReps = {}; if(!T.profitReps) T.profitReps = {};
+  if(!T.reps) T.reps = {}; if(!T.serviceReps) T.serviceReps = {}; if(!T.profitReps) T.profitReps = {}; T.karOran = T.karOran || 20;
   state.targets = T;
   if(!state.profitByRep) state.profitByRep = {};
   if(!state.revenueByRep) state.revenueByRep = {};
@@ -18253,7 +18269,7 @@ function renderPerfMe(){
   return h('div',{}, head, note, statusCard, actsCard, critCard, badgeCard);
 }
 
-const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır ve ana göreve göre belirlenir: satış (hedefi olan) 4, proje sorumlusu saha yöneticisi 3, diğer herkes 2 maaş. Yan departmanda görevi olan çeyrekte pay %70 ana, %30 yan görevdir. Satışta hedefin, diğer görevlerde kalite puanının %80 altında kalan paya yönetici puanı dahil ödeme yapılmaz; ana pay tutmazsa yan pay yarıya iner. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
+const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır ve ana göreve göre belirlenir: satış (hedefi olan) 4, proje sorumlusu saha yöneticisi 3, diğer herkes 2 maaş. Yan departmanda görevi olan çeyrekte pay %70 ana, %30 yan görevdir; satış yalnız ana görevse prime girer. Kârlılık şirket kârlılık oranıyla ölçülür. Satışta hedefin, diğer görevlerde kalite puanının %80 altında kalan paya yönetici puanı dahil ödeme yapılmaz; ana pay tutmazsa yan pay yarıya iner. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
   + 'Ölçülen kalite ağırlığı %70 altıysa yönetim kararı gerekir. Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. '
   + 'Satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek prim almaz. Ciro primi tahsil edilen oranda ödenir; vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz. Şirketin yıl başından teklif kârlılığı sıfır ya da eksiyse prim ödenmez, hedefin %80 altındaysa yarısı ödenir (sonraki çeyrekte toparlanırsa fark ödenir). Aşım yalnız yıl sonunda ve satış hedefi olanlara: satış/servis cirosu %100’den %125’e çıktıkça ek 1 maaşa kadar (kalite en az %80, satışçıda kârlılık en az %80). Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
 function renderPersonelPrim(period){
@@ -18430,7 +18446,7 @@ function p27KayitEk(P, u){
   const T=targetsForYear(P.year), e=personelEvalFor(u, _p27Ay(P.year,P.quarter))||{}, n=u.displayName;
   return { birim:'maas', ciro:P.pass?P.ciroOdenecek:0, kalite:P.pass?P.kaliteOdenecek:0, kaliteHak:P.kaliteCeyrek, kaliteYan:P.kaliteYanCeyrek||0, paylar:P.paylar||null, gecmis:P.pass?P.gecmis:{}, bekleyenIsler:P.bekleyenIsler||[], base:P.base,
     kriterler:P.rows.map(r=>({kod:r.kod, label:r.label, tutar:Math.round(r.amt*10000)/10000})),
-    hedefler:{ sirket:Number(T.company)||0, satis:Number((T.reps||{})[n])||0, servis:Number((T.serviceReps||{})[n])||0, karlilik:Number((T.profitReps||{})[n])||0, teklif:_teklifHedef(P.year,n) },
+    hedefler:{ sirket:Number(T.company)||0, satis:Number((T.reps||{})[n])||0, servis:Number((T.serviceReps||{})[n])||0, karlilik:karHedef(P.year,n), teklif:_teklifHedef(P.year,n) },
     yonetici:{ puan:Number(e.qScore)||0, basliklar:e.qBasliklar||null, gerekce:e.qScoreReason||'', by:e.qScoreBy||'' },
     ...(P.karar && P.karar.gerekce ? {karar:{odensin:!!P.karar.odensin, gerekce:P.karar.gerekce, by:P.karar.by||'', at:P.karar.at||''}} : {}) };
 }

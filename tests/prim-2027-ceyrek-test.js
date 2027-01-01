@@ -51,7 +51,7 @@ assert.strictEqual(tur('isg_disiplin').durum,'sifir');
 NOW='2027-05-15'; bos(); assert.strictEqual(tur('yonetici').durum,'yok'); assert(/çeyrek bitmedi/.test(tur('yonetici').not)); NOW='2027-10-20';
 // (c) ölçülebilen <%70, puan ≥%70 → karar olmadan 0, "öde" kararıyla orantılı; ciro etkilenmez
 ali.department='satis'; bos(); S.evalConfig={satis:{primBase:2000}}; S.evaluations=[{id:'e',personEmail:'a@x',period:'2027-06',qScore:5}];
-S.targetsByYear[2027]={company:1000,reps:{Ali:1000},serviceReps:{},profitReps:{Ali:20},activityReps:{}}; E("_cumMarginPct=()=>null");
+S.targetsByYear[2027]={company:1000,reps:{Ali:1000},serviceReps:{},profitReps:{Ali:20},karOran:20,activityReps:{}}; E("_cumMarginPct=()=>null");
 S.opportunities=[{id:'w',assignedTo:'Ali',value:1000,stage:'KAZANILDI',wonAt:'2027-05-02',createdAt:'2027-01-02',fiscalYear:2027,salesType:'proje'}];
 S.visits=Array.from({length:60},()=>({assignedTo:'Ali',date:'2027-05-02'}));
 let p=c.personelPrim(ali,'2027-06');
