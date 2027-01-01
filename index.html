@@ -11738,14 +11738,15 @@ function _p27PrimHesap(person, period, karar, kesim){
   const kayit=(state.users||[]).find(x=>x.email===person.email)||person;
   const mainCfg=(state.evalConfig && state.evalConfig[main]) || DEFAULT_EVAL_CONFIG[main] || {};
   const tp=p27TamPrim(person, year), base=tp.base, baseSource=tp.source;
-  const payAt=k=>payPartsAt(person, year, k) || {[main]:1};
-  const run=(d, k, per)=>_payRun(person, payAt(k), d, ()=>_p27Dept(person, d, year, k, per));
   const defter=_ledgerRec(year, person).quarters||{};
   const yeniden=!!(karar&&karar.yeniden);   // kayıt üzerine yazılırken o çeyreğin donmuş değeri kullanılmaz
+  const donmus=k=>{ const e=defter[k]; return e && e.paylar && !(yeniden&&k===quarter) ? e.paylar : null; };
+  const payAt=k=>(donmus(k)||{}).parts || payPartsAt(person, year, k) || {[main]:1};
+  const run=(d, k, per)=>{ const parts=payAt(k); return _payRun(person, parts[d] ? parts : {[main]:P27_ANA_PAY, [d]:1-P27_ANA_PAY}, d, ()=>_p27Dept(person, d, year, k, per)); };
   if((!karar || karar.odensin===undefined) && !yeniden && defter[quarter] && defter[quarter].karar) karar=defter[quarter].karar;
   // Eşik: satışta (ana görev + hedef) ciro yıl başından %80; diğer her payda o çeyreğin kalite puanı %80.
   // Eşiği geçemeyen paya yönetici puanı dahil hiçbir şey ödenmez; ana pay geçemezse yan pay yarıya iner.
-  const T=targetsForYear(year), satisH=Number((T.reps||{})[name])||0, satisAna=main==='satis' && satisH>0;
+  const T=targetsForYear(year), satisH=Number((T.reps||{})[name])||0, satisAna=main==='satis' && satisH>0 && !evalNAFor(person, period).birey_hedef;
   const esik=x=>!(x.olculen>0 && x.puan<0.80-1e-9);
   const carpanlar=(parts, res)=>{
     const anaOk=satisAna || !res[main] || esik(res[main]), f={};
@@ -11753,9 +11754,10 @@ function _p27PrimHesap(person, period, karar, kesim){
     f.yanYari=anaOk?1:0.5;
     return f;
   };
+  const fTop={}; let paylar=null;   // fTop: pay × eşik çarpanı toplamı (ciro payı); paylar: bu çeyreğin kayda donacak pay ve eşiği
   // Kalite: her çeyrek kendi verisi ve kendi payıyla. Kaydedilmiş çeyrek kesindir.
   let kaliteAnaTop=0, kaliteYanTop=0, kaliteAnaC=0, kaliteYanC=0; const simdi=payAt(quarter), sim={};
-  const payTop={}, yilPuan=[]; let fSimdi={};
+  const payTop={}, yilPuan=[];
   for(let k=1;k<=quarter;k++){
     const parts=payAt(k), per=k<quarter ? _p27Ay(year,k) : period;
     let pu=0, olc=0; const res={}, xs={};
@@ -11764,28 +11766,29 @@ function _p27PrimHesap(person, period, karar, kesim){
       const x=run(d,k,per), rr=p27Kalite(base, x.kaliteW, x.kalite, k===quarter?karar:null);
       xs[d]=x; res[d]=rr; if(rr.olculen>0){ pu+=parts[d]*rr.puan; olc+=parts[d]; }
     });
-    const f=carpanlar(parts, res);
+    const f=(donmus(k)||{}).f || carpanlar(parts, res);
+    Object.keys(parts).forEach(d=>{ fTop[d]=(fTop[d]||0)+parts[d]*(f[d]||0); });
+    if(k===quarter) paylar={parts:{...parts}, f:{...f}};
     let ana=0, yan=0;
     Object.keys(parts).forEach(d=>{ const t=parts[d]*res[d].tutar*f[d]; if(d===main) ana+=t; else yan+=t;
       if(k===quarter) sim[d]={x:xs[d], r:res[d], pay:parts[d], f:f[d]}; });
-    if(k===quarter) fSimdi=f;
     if(olc>0) yilPuan.push(pu/olc);
     const eski=defter[k], eskiHak=eski && (eski.kaliteHak!=null ? eski.kaliteHak : eski.kalite);
     if(eskiHak!=null && !(yeniden&&k===quarter)){ yan=Number(eski.kaliteYan)||0; ana=Number(eskiHak)-yan; }
     kaliteAnaTop+=ana; kaliteYanTop+=yan; if(k===quarter){ kaliteAnaC=ana; kaliteYanC=yan; }
   }
   const kaliteToplam=kaliteAnaTop+kaliteYanTop, kaliteCeyrek=kaliteAnaC+kaliteYanC;
-  const carpanD=d=>sim[d] ? sim[d].f : d===main ? ((!sim[main]||sim[main].f)?1:0) : fSimdi.yanYari;
   // Ciro: yıl başından birikimli; pay, geçen çeyreklerin ortalaması.
   let ciroKum=0; const rows=[], bekliyor=[];
   const ek=d=>Object.keys(payTop).length>1 ? ' · '+_payEtiket(d, payTop[d]/quarter) : '';
   Object.keys(payTop).forEach(d=>{
     const ort=payTop[d]/quarter, x=sim[d] ? sim[d].x : run(d,quarter,period);
     const c=p27Ciro(base, quarter, x.ciro, x.karSarti);
-    const f=carpanD(d);
-    ciroKum+=ort*c.total*f;
-    c.rows.forEach(r=>rows.push({kod:r.kod, dept:d, pay:ort, weight:r.w*ort, weightEff:r.w*ort, oran:r.oran, amt:ort*r.tutar*f, ciro:true,
-      label:r.label+ek(d)+' — '+(r.kilit?'bireysel satış %80 altında, ödenmez':r.oran==null?'veri yok':'dilimin %'+Math.round(r.oran*100)+'’i → primin %'+Math.round(r.kademe*100)+'’i')}));
+    const etkin=(fTop[d]||0)/quarter;   // her çeyreğin payı o çeyreğin eşiğinden geçtiği kadar
+    ciroKum+=etkin*c.total;
+    const kayip=etkin<ort-1e-9 ? ' (eşik altı çeyreklerin payı düşülür)' : '';
+    c.rows.forEach(r=>rows.push({kod:r.kod, dept:d, pay:ort, weight:r.w*ort, weightEff:r.w*ort, oran:r.oran, amt:etkin*r.tutar, ciro:true,
+      label:r.label+ek(d)+kayip+' — '+(r.kilit?'bireysel satış %80 altında, ödenmez':r.oran==null?'veri yok':'dilimin %'+Math.round(r.oran*100)+'’i → primin %'+Math.round(r.kademe*100)+'’i')}));
     if(sim[d]) x.hedefEksik.forEach(m=>bekliyor.push(m));
   });
   // Satış hedefi olanın yıl başından ciro gerçekleşmesi (satış + kriteri varsa servis): %80 alt sınırı ve aşım bununla ölçülür.
@@ -11822,6 +11825,8 @@ function _p27PrimHesap(person, period, karar, kesim){
     });
     parts.push({dept:d, pay, skor:r.puan, skorGate:r.puan, coverage:r.olculen, threshold:0.80, kalite:true, pass:!r.bekliyor.length && f>0 && (r.kademe>0 || r.yTutar>0),
       failReason:r.bekliyor.length?'eksik veri':'kalite puanı %'+Math.round(r.puan*100)+' (%80 altı)', earned:pay*r.tutar*f});
+    if(satisAna && d===main){ const x2=parts[parts.length-1]; x2.ciroOran=ciroOran==null?null:ciroOran/(quarter/4);
+      x2.pass=!r.bekliyor.length && !!altSinir; if(!altSinir) x2.failReason='ciro hedefin %80 altında'; }
   });
   const overDue=month===12, overAmount=overDue?asim:0, overForecast=(month===10||month===11)?asim:0;
   // Ciro yalnız tahsil edilen oranda ödenir; ciro ve kalite havuzları şirket kâr kapısı ve satış %80 sınırından geçer.
@@ -11863,7 +11868,7 @@ function _p27PrimHesap(person, period, karar, kesim){
     gateOk:puan>=0.80-1e-9, covOk:olculen>=0.70-1e-9, coverage:olculen, skorGate:puan, minCoverage:0.70,
     kalemler:[].concat(...Object.keys(sim).map(d=>sim[d].x.kalite.map(i=>({...i, dept:d, pay:sim[d].pay})))),
     ekSatirlar:[['Önceki çeyreklerin kalite payı', kaliteToplam-kaliteCeyrek], ['Kayıtlı kalite tutarı ile güncel veri farkı', kaliteCeyrek-rows.filter(r=>!r.ciro).reduce((a,r)=>a+r.amt,0)]].filter(x=>Math.abs(x[1])>0.005),
-    bekliyor:bekliyorTek, kararGerekli, kaliteYanCeyrek:kaliteYanC, karar:karar||null, ceyrekAcik:!_quarterClosed(year,quarter), ciroKum, ciroOdenen, ciroOdenecek:bekliyorTek.length?0:ciroOdenecek, kaliteOdenecek:bekliyorTek.length?0:kaliteOdenecek, kaliteCeyrek, kaliteToplam, gecmis:bekliyorTek.length?{}:gecmis, bekleyenIsler, kesintiSatirlar, ciroTahsil, kapi, altSinir,
+    bekliyor:bekliyorTek, kararGerekli, paylar, kaliteYanCeyrek:kaliteYanC, karar:karar||null, ceyrekAcik:!_quarterClosed(year,quarter), ciroKum, ciroOdenen, ciroOdenecek:bekliyorTek.length?0:ciroOdenecek, kaliteOdenecek:bekliyorTek.length?0:kaliteOdenecek, kaliteCeyrek, kaliteToplam, gecmis:bekliyorTek.length?{}:gecmis, bekleyenIsler, kesintiSatirlar, ciroTahsil, kapi, altSinir,
     profitMissing: karKisi && state.profitStatus!=='ok',
     kpiMissing: rows.concat(missing).some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0) && (state.perfKpiStatus||{})[year]!=='ok',
     base, baseSource, accel:1, name, year, quarter, month, elapsed:month/12, isQ4:quarter===4, overDue, overForecastOnly:month===10||month===11, overForecast,
@@ -11884,6 +11889,7 @@ function payPartsAt(u, year, q){
   const ilk=year+'-'+String(q*3-2).padStart(2,'0'), son=year+'-'+String(q*3).padStart(2,'0');
   const isler=(state.tasks||[]).filter(t=>{
     if(t.deletedAt || t.perfDisi || t.status==='iptal' || t.assignedTo!==rec.displayName) return false;
+    if(!t.autoGenerated && _sameName(t.assignedBy||t.createdBy||'', t.assignedTo)) return false;   // kendine açılan görev pay doğurmaz
     const ay=String(t.dueDate||t.createdAt||'').slice(0,7);
     return ay>=ilk && ay<=son;
   });
@@ -11895,10 +11901,12 @@ function payPartsAt(u, year, q){
 }
 // Her görev YALNIZ bir paya aittir: görevin departmanı → üst departmanı → bağlamı; hiçbiri payda yoksa ana departman.
 function payDeptOfTask(t, ctx){
-  const CTX={proje:'proje', saha:'saha', servis:'teknik', sirket:'muhasebe', depo:'stok'};
+  const CTX={proje:'proje', saha:'saha', servis:'teknik', bakim:'teknik', sirket:'muhasebe', idari:'muhasebe', depo:'stok'};
   // Performans süreci görevleri İdari İşler bağlamında ama payı yine Muhasebe & İdari İşler'dedir.
   const perf=/^(perf_band[12]_|perf_pip_|eval_manuel_)/.test(t.dedupeKey||'') ? 'muhasebe' : '';
-  const aday=[t.dept, DEPT_PARENT[t.dept], perf, CTX[t.context], ctx.main].find(d=>d && ctx.parts[d]);
+  // Otomatik görevde 'department' görevin bölümüdür; elle görevde atananın ana departmanıdır, bu yüzden bağlama bakılır.
+  const oto=t.autoGenerated && t.context!=='depo' ? t.department : '';
+  const aday=[t.dept, DEPT_PARENT[t.dept], perf, oto, CTX[t.context], ctx.main].find(d=>d && ctx.parts[d]);
   return aday || Object.keys(ctx.parts).sort((x,y)=>ctx.parts[y]-ctx.parts[x])[0];
 }
 function payTaskOk(t, ctx){
@@ -11939,7 +11947,7 @@ function payDeptChoices(main, ek){
 }
 const payOzet = parts => parts.map(x=>_payEtiket(x.dept,x.pay)).join(' · ');
 // Pay başına prim kapısı satırı (yönetici kartı, bordro, Performansım).
-const payKapiSatiri = x => x.kalite ? (x.pass?'✅ ':'⛔ ')+_payEtiket(x.dept,x.pay)+': kalite puanı %'+Math.round((x.skorGate||0)*100)+' (eşik %80) · ölçülen %'+Math.round((x.coverage||0)*100) : (x.pass===false || (x.pass===undefined && (x.skorGate<x.threshold || x.coverage<0.70)) ? '⛔ ' : '✅ ')+_payEtiket(x.dept,x.pay)
+const payKapiSatiri = x => x.ciroOran!==undefined ? (x.pass?'✅ ':'⛔ ')+_payEtiket(x.dept,x.pay)+': ciro hedefin '+(x.ciroOran==null?'verisi yok':'%'+Math.round(x.ciroOran*100)+'’i')+' (eşik %80)' : x.kalite ? (x.pass?'✅ ':'⛔ ')+_payEtiket(x.dept,x.pay)+': kalite puanı %'+Math.round((x.skorGate||0)*100)+' (eşik %80) · ölçülen %'+Math.round((x.coverage||0)*100) : (x.pass===false || (x.pass===undefined && (x.skorGate<x.threshold || x.coverage<0.70)) ? '⛔ ' : '✅ ')+_payEtiket(x.dept,x.pay)
   +': eşik skoru %'+Math.round((x.skorGate||0)*100)+' (eşik %'+Math.round((x.threshold||0)*100)+') · kapsam %'+Math.round((x.coverage||0)*100);
 // ═══ PAYLI HESAP SONU ═══
 // Rapor için rakamsal Hedef/Gerçekleşen değerleri (YTD) — yalnızca satış/karlılık kriterleri.
@@ -18420,7 +18428,7 @@ function renderPersonelPrim(period){
 function p27KayitEk(P, u){
   if(!P || P.kural!==2027) return {};
   const T=targetsForYear(P.year), e=personelEvalFor(u, _p27Ay(P.year,P.quarter))||{}, n=u.displayName;
-  return { birim:'maas', ciro:P.pass?P.ciroOdenecek:0, kalite:P.pass?P.kaliteOdenecek:0, kaliteHak:P.kaliteCeyrek, kaliteYan:P.kaliteYanCeyrek||0, gecmis:P.pass?P.gecmis:{}, bekleyenIsler:P.bekleyenIsler||[], base:P.base,
+  return { birim:'maas', ciro:P.pass?P.ciroOdenecek:0, kalite:P.pass?P.kaliteOdenecek:0, kaliteHak:P.kaliteCeyrek, kaliteYan:P.kaliteYanCeyrek||0, paylar:P.paylar||null, gecmis:P.pass?P.gecmis:{}, bekleyenIsler:P.bekleyenIsler||[], base:P.base,
     kriterler:P.rows.map(r=>({kod:r.kod, label:r.label, tutar:Math.round(r.amt*10000)/10000})),
     hedefler:{ sirket:Number(T.company)||0, satis:Number((T.reps||{})[n])||0, servis:Number((T.serviceReps||{})[n])||0, karlilik:Number((T.profitReps||{})[n])||0, teklif:_teklifHedef(P.year,n) },
     yonetici:{ puan:Number(e.qScore)||0, basliklar:e.qBasliklar||null, gerekce:e.qScoreReason||'', by:e.qScoreBy||'' },

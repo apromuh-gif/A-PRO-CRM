@@ -12,7 +12,7 @@ const c={PRIM_ODEME_ILK_YIL:2027, today:()=>'2027-05-10',
   _periodYear:p=>Number(String(p).slice(0,4)), _monthNum:p=>Number(String(p).slice(5,7)),
   _periodQuarter:p=>Math.ceil(Number(String(p).slice(5,7))/3),
   state:{users:[], evalConfig:{proje:{primBase:2000,threshold:0.7}, satis:{primBase:9999,threshold:0.7}}}, DEFAULT_EVAL_CONFIG:{},
-  _paidBeforeQuarter:()=>paid,
+  _paidBeforeQuarter:()=>paid, _sameName:(a,b)=>String(a||"").trim()===String(b||"").trim(),
 };
 // Departman başına sahte hesap: E(d, dönem) = base × oran(d, ay)
 let oran={proje:m=>0.1*m, satis:m=>0.05*m}, gate={proje:true,satis:true}, bases=[];

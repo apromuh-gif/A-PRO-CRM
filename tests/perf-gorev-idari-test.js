@@ -18,7 +18,7 @@ const pay=html.match(/function payDeptOfTask\(t, ctx\)\{[\s\S]*?\n\}/)[0];
 const payOf=new Function('DEPT_PARENT', pay+'; return payDeptOfTask;')({});
 const P={parts:{muhasebe:0.3, satis:0.7}, main:'satis'};
 ['sirket','idari'].forEach(c=>eq('performans görevinin payı değişmez ('+c+')','muhasebe',payOf(t('perf_band1_A_2026_Q4',c),P)));
-eq('başka idari görevin payı eskisi gibi','satis',payOf(t('isg_1','idari'),P));
+eq('idari bağlamlı görev Muhasebe & İdari İşler payındadır','muhasebe',payOf(t('isg_1','idari'),P));
 // Öncelik: tanımsız 'kritik' yerine Yüksek + yönetici onayı
 const al=ad=>html.match(new RegExp('function '+ad+'\\([^)]*\\)\\{[\\s\\S]*?\\n\\}'))[0];
 const norm=new Function(al('_taskCtx')+al('normTask')+'; return normTask;')();
