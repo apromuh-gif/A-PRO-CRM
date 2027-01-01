@@ -18164,7 +18164,7 @@ function renderPerfMe(){
     gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:'#f8fafc',border:'1px solid #cbd5e1',fontSize:'12px',lineHeight:'1.6'}},
       h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#1e3a6e'}},'Q'+q+' kalite puanın %'+Math.round((pr.skorGate||0)*100)+' (ölçülen ağırlık %'+Math.round((pr.coverage||0)*100)+')'),
       _primKutusu(pr, me) ? (k=>h('div',{style:{fontWeight:'700',color:k===1?'#166534':k===0?'#b91c1c':'#92400e'}},
-        '🏢 Şirket kârlılık kapısı (Q'+q+'): '+(k==null?'⏳ henüz belli değil':k===1?'✅ açık — prim tam oranda hesaplanır':k===0?'⛔ kapalı — bu durumda prim ödenmez':'◐ yarım — prim yarı oranda hesaplanır')))(p27SirketKapi(y,q)) : h('span'),
+        '🏢 Şirket kârlılık kapısı (Q'+q+'): '+(k==null?'⏳ henüz belli değil':k===1?'✅ açık — prim tam oranda hesaplanır':k===0?'⛔ kapalı — bu durumda prim ödenmez':'◐ yarım — prim yarı oranda hesaplanır')+(k==null||_quarterClosed(y,q)?'':' (bugünkü duruma göre; çeyrek sonunda kesinleşir)')))(p27SirketKapi(y,q)) : h('span'),
       _primKutusu(pr, me) ? h('div',{},'Kalite ve ciro aynı kuralla ödenir: %80 altı yok · %80’de dörtte biri · %100’de tamamı. Yönetici puanı (primin %25’i) ayrı ödenir.') : h('span'),
       e && e.qScore ? h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '⭐ Yönetici puanı: '+e.qScore+'/5 ('+_toTR(e.qScoreAt)+')\n'+(p27BaslikMetni(e)?p27BaslikMetni(e)+'\n':'')+(e.qScoreReason||'')) : h('div',{style:{marginTop:'6px',color:'#64748b'}},'⭐ Q'+q+' yönetici puanı henüz girilmedi (çeyrek bitince girilir).'),
       itz ? h('div',{style:{color:'#92400e',fontWeight:'700'}},'✋ İtirazın iletildi ('+_toTR(itz.at)+').')
@@ -18951,7 +18951,7 @@ function _renderInner() {
   // telefonun ağı Teklif Programı'na ulaşamayınca CRM açılışı donuyordu. Artık yalnız Performans/Prim ekranı bu veriyi bekler.
   loadProfitActuals().then(function(pa){
     state.profitActuals = pa || {};
-    try { if(state.currentUser && !state.loading && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){}
+    try { if(state.currentUser && !state.loading && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard'||state.tab==='perfme')) render(); } catch(e){}
   }).catch(function(){});
   // Faz 3: Teklif Programı ölçüm verisi (aktif mali yıl ≥ 2027 ise) — prim/performans ekranları bunu bekler.
   try { const _fyK=activeFiscalYear(); if(_fyK>=EVAL_NEW_FROM_YEAR && !(state.perfKpiStatus||{})[_fyK]) loadPerfKpi(_fyK).then(function(){ try { if(state.currentUser && !state.modal && state.view==='app' && (state.tab==='personel'||state.tab==='dashboard')) render(); } catch(e){} }); } catch(e){}
