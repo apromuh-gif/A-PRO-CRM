@@ -722,6 +722,7 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 | Teklif süresi | Gönderildiği yıl; gönderilmemişse teslim vadesinin yılı |
 | Saha raporu oranı | Yalnız o yılın iş günleri ve raporları |
 
+- Dashboard: **Açık Pipeline** devreden açık fırsatları da sayar; kayıp fırsat kapandığı yılda görünür; **Fatura Edilmemiş İş** kazanıldığı yıla bakmaz, bir kısmı faturalanan projeler ayrıca "kısmi fatura" olarak yazılır. Ciro, win rate ve hedef yalnız seçili yılındır.
 - ERTELENDİ fırsatlar (ve teklifleri) yeni yıla kendiliğinden gelmez; Araçlar → Fırsatları Mali Yıla Taşı (Kaynak: eski yıl, Hedef: yeni yıl) ile elle taşınır.
 - Açık fırsat, teklif, arıza, proje ve yeni yıla tarihli ziyaret/randevu yeni yılın listesinde kendiliğinden görünür. Fırsatı elle yıla taşımak gerekmez.
 - Yönetici, Personel ekranında dönem alanından geçmiş yılın ayını seçebilir (ör. Ocak 2027'de Aralık 2026). Mali yıl değişmez.

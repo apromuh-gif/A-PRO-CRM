@@ -1,0 +1,40 @@
+// Dashboard yıl geçişi: devreden açık fırsat pipeline'da, kayıp kapandığı yılda, faturalanmamış iş yılla sıfırlanmaz (1.1.2027).
+const fs=require('fs'), vm=require('vm');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const fn=n=>{ const m=html.match(new RegExp('^function '+n+'\\(','m')); if(!m) throw new Error('yok: '+n);
+  const rest=html.slice(m.index); const one=rest.slice(0,rest.indexOf('\n'));
+  return /\}\s*(\/\/.*)?$/.test(one) ? one : rest.slice(0,rest.indexOf('\n}')+2); };
+const line=n=>html.match(new RegExp('^const '+n+' *=.*$','m'))[0];
+const ctx={state:{}}; vm.createContext(ctx);
+vm.runInContext([line('_LOST_STAGES'),line('_CARRY_OPEN_STAGES'),line('_HK_FATURA_SONRASI'),
+  'const normTask=t=>t, taskIsClosed=t=>t.status==="onaylandi"||t.status==="tamamlandi"||t.status==="iptal";',
+  ...['winYear','recFY','_svcIsWon','_isSalesOpp','_postponedIn','oppsForFY','projIsActive','dashOpps','faturaDurumu'].map(fn)].join('\n'), ctx);
+let fail=0, pass=0;
+const eq=(ad,b,o)=>{ const a=JSON.stringify(b), c=JSON.stringify(o); if(a===c) pass++; else { fail++; console.log('✗',ad,'beklenen',a,'bulunan',c); } };
+const O=(id,stage,x)=>Object.assign({id,stage,fiscalYear:2026,value:100},x||{});
+ctx.state.opportunities=[
+  O('acik','SICAK-1'), O('ertelendi','ERTELENDİ',{stageAt:'2026-05-01'}), O('tasinan','ERTELENDİ',{stageAt:'2027-01-01'}),
+  O('kayip26','KAÇTI',{closedAt:'2026-06-01'}), O('kayip27','KAÇTI',{closedAt:'2027-01-03'}), O('kayipTarihsiz','NO GO'),
+  O('kaz26','KAZANILDI',{wonAt:'2026-03-01'}), O('kaz27','KAZANILDI',{wonAt:'2027-01-02'}),
+  O('bakim','TEKLİF',{salesType:'bakim'}), O('yeni','TEKLİF',{fiscalYear:2027}),
+];
+const ids=l=>l.map(o=>o.id);
+eq('2027 paneli',['acik','tasinan','kayip27','kaz27','yeni'],ids(ctx.dashOpps(2027)));
+eq('2027de kaybedilen 2026 fırsatı 2026 kaybı sayılmaz',false,ids(ctx.dashOpps(2026)).includes('kayip27'));
+eq('2026 kendi kayıpları',['kayip26','kayipTarihsiz'],ids(ctx.dashOpps(2026)).filter(i=>i.startsWith('kayip')));
+
+const W=(id,x)=>O(id,'KAZANILDI',Object.assign({wonAt:'2026-03-01'},x||{}));
+const T=(linkId,status,x)=>Object.assign({linkType:'opportunity',linkId,status,title:'🧾 Fatura kesimi — x'},x||{});
+ctx.state.opportunities=[W('hic'),W('tam'),W('acikGorev'),W('ikinciFatura'),W('ikinciSevk'),W('hkSuren',{execActive:true,hakedisler:[{status:'tahsil',amount:10}]}),
+  W('hkBekleyen',{hakedisler:[{status:'onaylandi',amount:10}]}),W('hkBitti',{execActive:true,execClosedAt:'2026-12-01',hakedisler:[{status:'tahsil',amount:10}]}),
+  W('iptalFatura'), W('gelecek',{wonAt:'2028-01-01'}), W('servis',{salesType:'servis'})];
+ctx.state.tasks=[T('tam','onaylandi'),T('acikGorev','yapilacak'),T('ikinciFatura','onaylandi'),T('ikinciFatura','yapilacak'),
+  T('ikinciSevk','onaylandi'),T('ikinciSevk','yapilacak',{title:'🚛 Sevkiyat / teslim takibi',dedupeKey:'sevkiyat_ikinciSevk_2'}),
+  T('hkSuren','onaylandi'),T('hkBekleyen','onaylandi'),T('hkBitti','onaylandi'),T('iptalFatura','iptal')];
+const d=ctx.faturaDurumu(2027);
+eq('faturasız: yılı geçse de görünür',['hic','acikGorev','iptalFatura'],ids(d.yok));
+eq('kısmi faturalı',['ikinciFatura','ikinciSevk','hkSuren','hkBekleyen'],ids(d.kismi));
+eq('toplam kazanılmış satış işi',9,d.toplam);
+eq('tarih süzgeci uygulanır',['hic'],ids(ctx.faturaDurumu(2027,o=>o.id==='hic').yok));
+['renderDashboardAdmin','renderDashboardSales','renderDashboardMarketing'].forEach(n=>eq(n+' devreden işleri kullanır',true,/dashOpps\(/.test(fn(n))));
+console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);

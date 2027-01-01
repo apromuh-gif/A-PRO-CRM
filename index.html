@@ -6805,9 +6805,27 @@ function miniTable(headers, rows) {
 // ═══════════════════════════════════════════════════════
 // A — YÖNETİCİ DASHBOARD
 // ═══════════════════════════════════════════════════════
+// Paneller: yılın satış fırsatları + devreden açıklar. Kayıp, kapandığı yılda sayılır (1.1.2027).
+function dashOpps(y){
+  return oppsForFY(y).filter(o=>_isSalesOpp(o) && (_LOST_STAGES.indexOf(o.stage)<0 || (Number(String(o.closedAt||'').slice(0,4))||recFY(o))===y));
+}
+// Faturalanmamış iş yılla sıfırlanmaz: y yılına kadar kazanılan tüm satış işleri. yok = hiç fatura kesilmemiş;
+// kismi = fatura var ama açık fatura / sevkiyat görevi ya da süren hakediş de var (kalan tutar kesin bilinmez).
+function faturaDurumu(y, inRange){
+  const tasks=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.status!=='iptal');
+  const won=(state.opportunities||[]).filter(o=>o.stage==='KAZANILDI' && _isSalesOpp(o) && recFY(o)<=y && (!inRange || inRange(o)));
+  const yok=[], kismi=[];
+  won.forEach(o=>{
+    const ts=tasks.filter(t=>t.linkId===o.id), fat=ts.filter(t=>String(t.title||'').indexOf('Fatura')>=0), hk=o.hakedisler||[];
+    if(!fat.some(taskIsClosed)) yok.push(o);
+    else if(fat.some(t=>!taskIsClosed(t)) || ts.some(t=>/^sevkiyat_/.test(t.dedupeKey||'') && !taskIsClosed(t))
+      || (hk.length && (projIsActive(o) || hk.some(x=>Number(x.amount)>0 && !_HK_FATURA_SONRASI[x.status])))) kismi.push(o);
+  });
+  return { yok, kismi, toplam:won.length };
+}
 function renderDashboardAdmin() {
   const _fy = activeFiscalYear();                       // yıl merceği: aktif mali yıl
-  const O = filterFY(state.opportunities, _fy).filter(_isSalesOpp);
+  const O = dashOpps(_fy);
   const P = filterFY(state.proposals, _fy);
   const S = filterFY(state.services, _fy);
   const M = state.maintenances;                          // ORTAK — mercek uygulanmaz
@@ -6818,13 +6836,14 @@ function renderDashboardAdmin() {
   if(!state.adminDateTo) state.adminDateTo = '';
 
   // Tarihe göre filtrele
-  const OF = O.filter(o=>{
+  const inRange = o=>{
     if(!state.adminDateFrom && !state.adminDateTo) return true;
     const d = new Date(o.createdAt||o.updatedAt||'2020-01-01');
     if(state.adminDateFrom && d < _toDate(state.adminDateFrom)) return false;
     if(state.adminDateTo && d > _toDate(state.adminDateTo)) return false;
     return true;
-  });
+  };
+  const OF = O.filter(inRange);
 
   const totalPipeline = OF.filter(o=>!LOST.includes(o.stage)&&o.stage!=='KAZANILDI').reduce((a,o)=>a+(Number(o.value)||0),0);
   const totalAll = OF.reduce((a,o)=>a+(Number(o.value)||0),0);
@@ -6849,7 +6868,7 @@ function renderDashboardAdmin() {
     {l:'Şirket Yıllık Hedef',v:eur(compTarget),s:'Hedefe ulaşma: '+(compTarget>0?targetPct+'%':'Hedef girilmedi'),c:'#0891b2',i:'🎯'},
     {l:'Kaybedilen Fırsat',v:String(lost),s:'KAÇTI + NO GO + ÖLDÜ',c:'#dc2626',i:'❌'},
     {l:'Teknik Servis Ciro',v:eur(serviceTotal),s:S.length+' servis · '+_maintN+' bakım sözleşmesi',c:'#ea580c',i:'🔧'},
-    (()=>{ const wonOpps=OF.filter(o=>o.stage==='KAZANILDI'); const tasks=(state.tasks||[]).map(normTask); const invoiced=wonOpps.filter(o=>tasks.some(t=>t.linkType==='opportunity'&&t.linkId===o.id&&t.title&&t.title.indexOf('Fatura')>=0&&taskIsClosed(t)&&t.status!=='iptal')); const uninv=wonOpps.filter(o=>!invoiced.includes(o)).reduce((a,o)=>a+(Number(o.value)||0),0); return {l:'Fatura Edilmemiş İş',v:eur(uninv),s:(wonOpps.length-invoiced.length)+' / '+wonOpps.length+' proje',c:uninv>0?'#d97706':'#16a34a',i:'📄'}; })(),
+    (()=>{ const f=faturaDurumu(_fy, inRange); const uninv=f.yok.reduce((a,o)=>a+(Number(o.value)||0),0); return {l:'Fatura Edilmemiş İş',v:eur(uninv),s:f.yok.length+' / '+f.toplam+' proje'+(f.kismi.length?' · '+f.kismi.length+' projede kısmi fatura':''),c:(uninv>0||f.kismi.length)?'#d97706':'#16a34a',i:'📄'}; })(),
   ].forEach(k=>kpiGrid.appendChild(kpiCard(k.l,k.v,k.s,k.c,k.i)));
 
   // Tarih aralığı filtre kutusu
@@ -7096,7 +7115,7 @@ function renderDashboardAdmin() {
 // ═══════════════════════════════════════════════════════
 function renderDashboardSales() {
   const _fy = activeFiscalYear();                       // yıl merceği: aktif mali yıl
-  const O = filterFY(state.opportunities, _fy).filter(_isSalesOpp);
+  const O = dashOpps(_fy);
   const P = filterFY(state.proposals, _fy);
   const cu = state.currentUser;
   const LOST = ["KAÇTI","NO GO","FIRSAT ÖLDÜ"];
@@ -7501,7 +7520,7 @@ function renderDashboardSales() {
 // C — PAZARLAMA / İŞ GELİŞTİRME DASHBOARD
 // ═══════════════════════════════════════════════════════
 function renderDashboardMarketing() {
-  const O_ALL = filterFY(state.opportunities, activeFiscalYear()).filter(_isSalesOpp);  // yıl merceği
+  const O_ALL = dashOpps(activeFiscalYear());  // yıl merceği + devreden açıklar
   const C = state.customers;                                        // ORTAK — mercek yok
   const LOST = ["KAÇTI","NO GO","FIRSAT ÖLDÜ"];
 
