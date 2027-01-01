@@ -5,7 +5,7 @@ const html=fs.readFileSync(__dirname+'/../index.html','utf8');
 const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')); assert(i>=0,name); return html.slice(i, html.indexOf('\n}\n',i)+3); };
 // 23.12.2026: onay yetkisi (taskCanApprove) taskApprove/taskRevise içinde kullanılır.
 const _onayDeps=(h=>{ const L=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n',i)+1); }; const F=n=>{ const i=h.indexOf('function '+n+'('); return h.slice(i,h.indexOf('\n}\n',i)+3); }; return L('_normName')+L('_sameName')+L('_taskGiver')+F('taskCanApprove'); })(html);
-const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','taskDueLimit','_closedForPerf','_selfDroppedCount','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n')+'\n'+_onayDeps;
+const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','_revizyonSonGun','taskDueLimit','_closedForPerf','_selfDroppedCount','personelTaskPunctual','taskSetStatus','taskApprove','taskRevise','_taskRevGate','taskCanRevise'].map(fn).join('\n')+'\n'+_onayDeps+'\nvar REVIZYON_EK_GUN=2;';
 
 (async()=>{
   let now='2026-12-09', answers=[];
@@ -38,8 +38,9 @@ const src=['_taskCtx','normTask','taskIsClosed','_perfTasks','taskDueLimit','_cl
   now='2026-12-15'; await ctx.taskSetStatus(T(r1.id),'tamamlandi'); assert.strictEqual(T('1').status,'revizyon','revizyon tamamlanınca asıl görev onay bekler');
   answers=['renk kodları yanlış','']; await ctx.taskRevise(T(r1.id));
   assert(T(r1.id).revRejected && T(r1.id).status==='onaylandi'); assert.strictEqual(T('1').revisionCount,2);
-  const r2=rev().find(x=>!x.revRejected); assert(r2.title.startsWith('↩ Revizyon 2: Çizim')); assert.strictEqual(r2.dueDate,'is+3','boş süre → 3 iş günü');
+  const r2=rev().find(x=>!x.revRejected); assert(r2.title.startsWith('↩ Revizyon 2: Çizim')); assert.strictEqual(r2.dueDate,'is+2','boş süre → 2 iş günü'); assert.strictEqual(T('1').firstDoneAt,'2026-12-09','ilk teslim tarihi saklanır');
   // Revizyon 2 tamamlanıp onaylanınca asıl görev kapanır; teslim tarihi = revizyonun teslimi; zincir tetiklenir
+  T(r2.id).dueDate='2026-12-17'; T(r1.id).dueDate='2026-12-15';   // stub 'is+2' yerine gerçek ek süre vadeleri
   now='2026-12-20'; await ctx.taskSetStatus(T(r2.id),'tamamlandi'); await ctx.taskApprove(T(r2.id));
   assert.strictEqual(T(r2.id).status,'onaylandi'); assert.strictEqual(T('1').status,'onaylandi'); assert.strictEqual(T('1').completedAt,'2026-12-20');
   assert(!T('1').revOpen); assert(log.chain.includes('1'));

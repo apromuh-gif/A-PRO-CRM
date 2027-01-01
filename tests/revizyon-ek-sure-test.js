@@ -1,0 +1,22 @@
+// Revizyon ek süresi: ilk teslim vadesindeyse son gün revizyon vadesidir. node tests/revizyon-ek-sure-test.js
+const fs=require('fs'), vm=require('vm'), assert=require('assert');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m')); const rest=html.slice(m.index); return rest.slice(0,rest.indexOf('\n}')+2); };
+let gun='2027-01-04';
+const ctx={ state:{tasks:[]}, PUAN_DUZELTME_YIL:2027, MAINT_WINDOW_DAYS:15, today:()=>gun, taskIsClosed:t=>t.status==='onaylandi' };
+vm.createContext(ctx);
+vm.runInContext(['_revizyonSonGun','taskDueLimit','taskIsOverdue'].map(fn).join('\n'), ctx);
+const asil=ek=>({id:'a',dueDate:'2026-12-31',status:'revizyon',revisionCount:1,...ek});
+const rev=ek=>({id:'r',revOf:'a',dueDate:'2027-01-05',status:'yapilacak',...ek});
+const son=(a,...r)=>{ ctx.state.tasks=[a,...r]; return ctx.taskDueLimit(a); };
+assert.strictEqual(son(asil({firstDoneAt:'2026-12-30'}),rev()),'2027-01-05','zamanında ilk teslim → ek süre');
+assert.strictEqual(ctx.taskIsOverdue(asil({firstDoneAt:'2026-12-30'})),false,'ek süre dolmadan gecikmiş değil');
+gun='2027-01-06'; assert.strictEqual(ctx.taskIsOverdue(asil({firstDoneAt:'2026-12-30'})),true,'ek süre dolunca gecikmiş'); gun='2027-01-04';
+assert.strictEqual(son(asil({firstDoneAt:'2027-01-02'}),rev()),'2026-12-31','ilk teslim geçse gecikme silinmez');
+assert.strictEqual(son(asil(),rev()),'2027-01-05','eski kayıt (ilk teslim tarihi yok)');
+assert.strictEqual(son(asil({revisionCount:2,firstDoneAt:'2026-12-30'}),rev({revRejected:true,completedAt:'2027-01-08'}),rev({id:'r2',dueDate:'2027-01-12'})),'2026-12-31','geç teslim edilip reddedilen revizyon');
+assert.strictEqual(son(asil({revisionCount:2,firstDoneAt:'2026-12-30'}),rev({revRejected:true,completedAt:'2027-01-04'}),rev({id:'r2',dueDate:'2027-01-07'})),'2027-01-07','ikinci revizyon süresi');
+assert.strictEqual(son(asil({firstDoneAt:'2026-12-30'}),rev({status:'iptal'})),'2026-12-31','iptal revizyon süre vermez');
+assert.strictEqual(son({id:'x',dueDate:'2027-02-01'}),'2027-02-01','revizyonsuz görev değişmez');
+assert(/firstDoneAt: n===1 \?/.test(html) && /const REVIZYON_EK_GUN = 2;/.test(html));
+console.log('✅ revizyon ek süresi testleri geçti');

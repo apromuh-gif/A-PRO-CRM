@@ -3999,7 +3999,7 @@ function canDeleteTask(t){
   if(_isAdminUser()) return { ok:true };
   const me = (state.currentUser && state.currentUser.displayName) || '';
   if(!(_sameName(t.createdBy, me) || _sameName(t.assignedBy, me))) return { ok:false, msg:'Bu görevi yalnız oluşturan/atayan kişi veya yönetici silebilir.' };
-  const overdue = !taskIsClosed(t) && t.dueDate && String(t.dueDate).slice(0,10) < today();
+  const overdue = !taskIsClosed(t) && t.dueDate && taskDueLimit(t) < today();
   if(overdue && _sameName(t.assignedTo, me)) return { ok:false, msg:'Vadesi geçmiş kendi görevinizi silemezsiniz. Görevi tamamlayın ya da silinmesi için yöneticiye başvurun.' };
   return { ok:true };
 }
@@ -5117,8 +5117,20 @@ function maintProgressLabel(m){
 const MAINT_TASK_LEAD_DAYS = 30;   // bakım görevi vadesine bu kadar gün kala açılır (listeyi erkenden kalabalıklaştırmasın)
 const MAINT_WINDOW_DAYS = 15;      // bakım vadenin ±15 günü içinde "zamanında"; daha erkeni yönetici onayı ister (1.1.2027)
 // Bakım görevinin son günü: 2027'den itibaren vade + pencere; diğer görevlerde vadenin kendisi.
+// REVİZYON EK SÜRESİ (2 Ocak 2027): ilk teslim vadesindeyse, asıl görevin son günü revizyon görevinin vadesidir.
+// İlk teslim geçse ya da reddedilen bir revizyon süresinden sonra teslim edildiyse gecikme silinmez.
+// firstDoneAt taşımayan eski revizyonlarda ilk teslim zamanında sayılır (tarih o sürümde silinmişti).
+const REVIZYON_EK_GUN = 2;
+function _revizyonSonGun(t, d){
+  if(!d || !(t.revisionCount>0) || t.revOf) return d;
+  const revs=(state.tasks||[]).filter(x=>x.revOf===t.id && x.status!=='iptal');
+  if(!revs.length || String(t.firstDoneAt||'').slice(0,10)>d) return d;
+  if(revs.some(x=>x.revRejected && String(x.completedAt||x.approvedAt||'').slice(0,10)>String(x.dueDate||'').slice(0,10))) return d;
+  return revs.reduce((a,x)=>{ const v=String(x.dueDate||'').slice(0,10); return v>a?v:a; }, d);
+}
 function taskDueLimit(t){
   const d=String((t&&t.dueDate)||'').slice(0,10);
+  if(t && t.revisionCount>0) return _revizyonSonGun(t, d);
   return (d && String(t.id||'').indexOf('auto_maint_')===0 && Number(d.slice(0,4))>=PUAN_DUZELTME_YIL) ? _addDay(d, MAINT_WINDOW_DAYS) : d;
 }
 // Periyodik bakım görevi — ZİYARET BAŞINA ayrı görev: id = auto_maint_<kayıt>_<vade>. (Eski kayıtlarda tek görev 'auto_maint_<kayıt>' idi; yine tanınır.)
@@ -15679,15 +15691,16 @@ async function taskRevise(t){
   { const cu=state.currentUser||{}; if(!taskCanApprove(cur, cu.displayName||'', !!cu.isAdmin)){ showToast('⚠️ Kendi görevinize revizyon isteyemezsiniz — görevi veren kişi ya da yönetici ister.','#d97706'); return; } }
   const note = prompt('Revizyon nedeni (zorunlu — neyin düzeltileceğini yazın):');
   if(!note || !note.trim()){ showToast('⚠ Revizyon için açıklama zorunlu.','#dc2626'); return; }
-  const gunS = prompt('Düzeltme için kaç iş günü verilsin?','3');
+  const gunS = prompt('Düzeltme için kaç iş günü ek süre verilsin?', String(REVIZYON_EK_GUN));
   if(gunS===null) return;
-  const gun = Math.max(1, Math.round(Number(String(gunS).replace(',','.')))||3);
+  const gun = Math.max(1, Math.round(Number(String(gunS).replace(',','.')))||REVIZYON_EK_GUN);
   const who = (state.currentUser && state.currentUser.displayName)||'';
   const n = (orig.revisionCount||0)+1, why = note.trim(), revId = genId();
   if(cur.revOf) await personelSaveDoc('tasks', Object.assign({}, cur, { status:'onaylandi', revRejected:true, approvedAt:today(), approvedBy:who,
     comments:cur.comments.concat([{ by:who, text:'✖ Kabul edilmedi — Revizyon '+n+' açıldı: '+why, at:today() }]), ...stamp() }));
   // completedAt silinir: zamanında teslim, düzeltilmiş işin yeniden teslim tarihine göre ölçülür.
   await personelSaveDoc('tasks', Object.assign({}, orig, { status:'revizyon', completedAt:null, revisionCount:n, revOpen:revId,
+    firstDoneAt: n===1 ? String(orig.completedAt||today()).slice(0,10) : (orig.firstDoneAt||''),
     comments:orig.comments.concat([{ by:who, text:'↩ Revizyon '+n+': '+why, at:today() }]), ...stamp() }));
   const base = String(orig.title||'Görev');
   await personelSaveDoc('tasks', normTask({ id:revId, title:'↩ Revizyon '+n+': '+base,
@@ -15747,7 +15760,7 @@ async function taskReassign(t, toName, reason, note, newDue){
   const who = (state.currentUser && state.currentUser.displayName)||'';
   const person = taskPeople().find(u=>u.displayName===toName);
   const base = normTask(t);
-  const overdue = !!(base.dueDate && String(base.dueDate).slice(0,10)<today() && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);   // eski vadeye göre
+  const overdue = !!(base.dueDate && taskDueLimit(base)<today() && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);   // eski vadeye göre
   const hist = base.assignmentHistory.concat([{ from:base.assignedTo, to:toName, at:today(), by:who, reason:reason||'diger', note:note||'', overdue, dueYear:taskPerfYear(base) }]);
   const comments = base.comments.concat([{ by:who, text:'↪ Devredildi → '+toName+(reason?(' ('+(DEVIR_REASONS.find(r=>r.v===reason)||{}).l+')'):'' )+(note?': '+note:''), at:today() }]);
   const rec = Object.assign({}, base, {
@@ -16059,7 +16072,7 @@ function renderPersonelGorevler(period, isAdmin, cu){
     if(_hideOld && _isOldClosed(t)) return false;
     if(f==='acik') return !taskIsClosed(t);
     // 'Bugün/Geciken': bugün bitenler + gecikenler (özet çipindeki sayıyla AYNI kural). Kartın kırmızı GECİKEN rozeti ise yalnız gerçekten geçmiş olanlarda.
-    if(f==='geciken') return !taskIsClosed(t) && t.dueDate && String(t.dueDate)<=today();
+    if(f==='geciken') return !taskIsClosed(t) && t.dueDate && taskDueLimit(t)<=today();
     if(f==='hafta') return !taskIsClosed(t) && t.dueDate && String(t.dueDate)>=today() && String(t.dueDate)<=_offsetDay(7);
     if(f==='onay') return t.status==='tamamlandi' && t.needsApproval;
     if(f==='tamam') return taskIsClosed(t);
@@ -16241,7 +16254,7 @@ function taskCard(t, isAdmin, myName, hideProj){
       (t.checklist&&t.checklist.length)?h('span',{style:{fontSize:'10px',color:'#64748b',fontWeight:'700'}},'☑ '+t.checklist.filter(c=>c.done||c.na).length+'/'+t.checklist.length):h('span')
     ),
     t.desc?h('div',{style:{fontSize:'12px',color:T3,marginTop:'4px'}},t.desc):h('span'),
-    h('div',{style:{fontSize:'11px',color:T4,marginTop:'5px'}},'👤 '+(t.assignedTo||'⚠ Atanmamış')+(t.department?' · '+(DEPT_LABEL[t.department]||''):'')+(t.dueDate?' · 📅 '+_toTR(t.dueDate)+(t.dueTime?' '+t.dueTime:''):''))
+    h('div',{style:{fontSize:'11px',color:T4,marginTop:'5px'}},'👤 '+(t.assignedTo||'⚠ Atanmamış')+(t.department?' · '+(DEPT_LABEL[t.department]||''):'')+(t.dueDate?' · 📅 '+_toTR(t.dueDate)+(t.dueTime?' '+t.dueTime:''):'')+(t.status==='revizyon' && t.dueDate && taskDueLimit(t)>String(t.dueDate).slice(0,10)?' · revizyon ek süresi '+_toTR(taskDueLimit(t)):''))
   );
   cardEl.addEventListener('click',()=>openTaskModal(t.id));
   return h('div',{style:{display:'flex',gap:'8px',alignItems:'flex-start'}},
@@ -18226,7 +18239,7 @@ function renderPerfMe(){
   // 23.12.2026 kararı: kişiye atanmış HER açık görev "Puanını yükselten işler"de önerilir (sonradan eklenen görev türleri de kendiliğinden gelir).
   // Görev disiplinine sayılmayan ama başka kriteri etkileyen görevler de (ör. 📋 Saha raporu gir → Saha raporu kriteri) listelenir; myTasks (başarılar) değişmez.
   const openT = perfMeOpenTasks(me, fy);
-  const _due = t=>String(t.dueDate||'').slice(0,10);
+  const _due = t=>taskDueLimit(t);
   const _byDue = (a,b)=>(_due(a)||'9999').localeCompare(_due(b)||'9999') || (b.priority==='yuksek')-(a.priority==='yuksek');
   const overdue = openT.filter(t=>_due(t) && _due(t)<tdy).sort(_byDue);
   const in7 = (()=>{ const d=_toDate(tdy); d.setDate(d.getDate()+7); return _toISOd(d); })();
