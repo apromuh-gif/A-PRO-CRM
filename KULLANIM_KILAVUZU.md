@@ -711,6 +711,13 @@ Proje penceresi → **🔁 Yeni plana geçir**. İş başı ve montaj tarihini, 
 ### İş programı yönetici onayı
 Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, proje penceresi → İş Programı sekmesinde **✓ Onayla** ya da gerekçe yazarak **↩ Düzeltmeye gönder** seçer. Onaylanan programın çıktısında Onay kutusu (ad, ünvan, tarih) dolu gelir; onaysız ya da onaydan sonra değiştirilen programın çıktısında **ONAYSIZ** yazar. Yeni plandaki projelerde onaylı program olmadan "Saha planı" görevi kapatılamaz.
 
+## 2027 Prim Kuralı (1 Ocak 2027)
+
+- **Tam Prim maaş sayısıdır:** satış hedefi olan **4 maaş**, hedefsiz personel **2 maaş**. Programa para tutarı girilmez; sonuç "2,50 maaş" biçimindedir. Prim almayacak kişiye 👥 Kullanıcılar'da **0** yazılır.
+- **Ciro ve kalite aynı kuralla ödenir:** %80 altı yok · %80'de dörtte biri · %90'da %62,5 · %100'de tamamı.
+- **Yönetici puanı primin %25’idir** (4 maaşta 1, 2 maaşta 0,5) ve ayrı ödenir. Dört başlık 1–5 puanlanır, ortalaması alınır: kurallara uyum · sorumluluk · şirketi düşünmek · artı değer. Ödenen: 1 → %0 · 2 → %40 · 3 (beklenen) → %75 · 4 → %90 · 5 → %100.
+- **Aşım (yıl sonu, yalnız satış hedefi olanlar):** satış/servis cirosu %100'den %125'e çıktıkça ek 1 maaşa kadar (toplam 5). Şart: yılın kalite puanı en az %80, satışçıda kârlılık en az %80. Teklif katkısı, şirket hedefi ve kârlılık aşım getirmez.
+
 ## Yıl Geçişi ve Prim Yılı (26 Aralık 2026)
 
 **Prim her yıl sıfırlanır.**

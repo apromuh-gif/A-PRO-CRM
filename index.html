@@ -474,8 +474,18 @@ let _QW = null;   // 2027 kalite ölçümü: yalnız o çeyreğin verisi {from:'
 const EVAL_NEW_FROM_YEAR = 2026;   // 9 Ara 2026: yeni yapı 2026'ya da uygulandı (prim deneme aşamasında — kullanıcı kararı)
 const PUAN_DUZELTME_YIL = 2027;    // 28 Aralık 2026: devir, onay bekleyen, son hazırlayan, açık iş düzeltmeleri 2027'den geçerli; 2026 puanları değişmez
 // Departman + yıl için kriter listesi (2027+ yeni yapı, öncesi eski yapı).
+// 1 Ocak 2027: yönetici puanı HER bölümde Tam Prim'in %25'i ve ayrı ödenir; ciro ağırlıkları değişmez, kalan kalite ağırlıkları orantılı küçülür.
+const P27_YONETICI_W=0.25;
+const P27_KRITER=(()=>{ const ciro=['birey_hedef','servis_hedef','teklif_katki','sirket_hedef','karlilik'], out={};
+  Object.keys(EVAL_CRITERIA_2027).forEach(d=>{
+    const list=EVAL_CRITERIA_P27[d]||EVAL_CRITERIA_2027[d];
+    const top=f=>list.filter(f).reduce((a,c)=>a+c.weight,0);
+    const oran=(1-top(c=>ciro.indexOf(c.kod)>=0)-P27_YONETICI_W)/top(c=>ciro.indexOf(c.kod)<0 && c.kod!=='yonetici');
+    out[d]=list.map(c=>ciro.indexOf(c.kod)>=0 ? c : c.kod==='yonetici' ? {...c, weight:P27_YONETICI_W, label:'Yönetici Puanı (kurallar · sorumluluk · şirketi düşünme · artı değer)'} : {...c, weight:c.weight*oran});
+  });
+  return out; })();
 function evalCriteriaFor(dept, year){
-  if(Number(year)>=2027 && EVAL_CRITERIA_P27[dept]) return EVAL_CRITERIA_P27[dept];
+  if(Number(year)>=2027 && P27_KRITER[dept]) return P27_KRITER[dept];
   if(Number(year)>=EVAL_NEW_FROM_YEAR && EVAL_CRITERIA_2027[dept]) return EVAL_CRITERIA_2027[dept];
   return (DEFAULT_EVAL_CONFIG[dept]||{}).criteria || [];
 }
@@ -6294,6 +6304,13 @@ function primKisiDurum(g){
   const ek=(g.ekDeptler||[]).filter(d=>d && d!==g.anaDept).map(ad);
   const tekTutar = 'Bu kişi için TEK tutar girilir; departman departman ayrı tutar girilmez. Ana departman: '+(ana||'seçilmedi')+'.'
     + (ek.length ? ' Ek departmanlar ('+ek.join(', ')+') puana ve prime yalnız aşağıdaki "Departman payları"nda pay verilirse girer ('+PRIM_ODEME_ILK_YIL+' ve sonrası).' : '');
+  if(Number(g.yil)>=PRIM_ODEME_ILK_YIL){
+    const r2=(tur,baslik,uyari)=>({tur, baslik, uyari:uyari||'', tekTutar:'Tutar girilmez: prim maaş sayısıyla hesaplanır (satış hedefi olan 4, hedefsiz 2). Kutuyu yalnız prim almayacak kişiye 0 yazmak için kullanın.', yilNotu:''});
+    if(v==='') return r2('departman','Otomatik: satış hedefi olan 4 maaş, hedefsiz 2 maaş');
+    if(!(Number(v)>=0 && Number(v)<=P27_MAAS_EN_COK)) return r2('hatali','Geçersiz değer','Para tutarı değil, maaş sayısı yazın (0–'+P27_MAAS_EN_COK+') ya da boş bırakın.');
+    if(Number(v)===0) return r2('sifir','0 maaş — bu kişiye prim yok');
+    return r2('kisi','Kişiye özel: '+Number(v)+' maaş');
+  }
   const yilNotu = primDenemeYili(g.yil) ? g.yil+' deneme yılıdır: bu tutarla ödeme yapılmaz. Gerçek tutar için '+PRIM_ODEME_ILK_YIL+' yılını seçip girin.' : '';
   const r=(tur,baslik,uyari)=>({tur, baslik, uyari:uyari||'', tekTutar, yilNotu});
   if(!g.anaDept) return r('deptyok','Önce ana departmanı seçin','Ana departman seçilmeden prim hesaplanmaz.');
@@ -6311,6 +6328,7 @@ function primYilUygula(mevcut, girdiler){
     const v=String(girdiler[y]==null?'':girdiler[y]).trim();
     if(v===''){ delete pby[y]; continue; }
     if(!(Number(v)>=0)) return {hata:y+' için kişiye özel Tam Prim geçerli bir tutar olmalı (boş = departman).'};
+    if(Number(y)>=PRIM_ODEME_ILK_YIL && Number(v)>P27_MAAS_EN_COK) return {hata:y+' için tutar değil maaş sayısı yazın (en çok '+P27_MAAS_EN_COK+'; boş = otomatik).'};
     if(Number(v)===0 && pby[y]!==0) sifir.push(y);
     pby[y]=Number(v);
   }
@@ -6339,7 +6357,7 @@ function primKisiKutusu(eu, inputEl, yillar){
     yilN.textContent=d.yilNotu; yilN.style.display=d.yilNotu?'block':'none';
   };
   inputEl.addEventListener('input', ()=>{ eu._primGir[yil]=inputEl.value; guncelle(); });
-  const temizle=btn('↺ Departman tutarını kullan',()=>{ inputEl.value=''; eu._primGir[yil]=''; guncelle(); },'#fff','#92400e','7px 12px',{fontSize:'12px',border:'1px solid #d97706',whiteSpace:'nowrap'});
+  const temizle=btn('↺ Varsayılanı kullan (kutuyu boşalt)',()=>{ inputEl.value=''; eu._primGir[yil]=''; guncelle(); },'#fff','#92400e','7px 12px',{fontSize:'12px',border:'1px solid #d97706',whiteSpace:'nowrap'});
   const box=h('div',{style:{background:'#fffbeb',border:'3px solid #f59e0b',borderRadius:'12px',padding:'14px',margin:'6px 0 14px',boxShadow:'0 0 0 4px rgba(245,158,11,.25)'}},
     baslik,
     yillar.length>1 ? h('div',{style:{display:'flex',gap:'8px',margin:'4px 0 10px'}}, ...sekmeler) : h('span'),
@@ -6555,7 +6573,7 @@ function buildAdminModal() {
         cbEKart.addEventListener('change',e=>eu.kartvizitErisim=e.target.checked);
         const eDept = sel([{v:'',l:'— Departman seçin —'},...DEPARTMENTS], eu.department||'', v=>eu.department=v);
         const eExtra = extraDeptBox(eu);
-        // Kişiye özel Tam Prim (aktif mali yıl, €/yıl). Boş → departman tutarı (⚙ Prim ayarları) geçerli.
+        // Kişiye özel Tam Prim. 2026: €/yıl, boş → departman tutarı. 2027+: maaş sayısı, boş → otomatik (4/2), 0 → prim yok.
         const _yillar = primYilSecenek(activeFiscalYear());
         if(!eu._primGir){ eu._primGir={}; _yillar.forEach(y=>{ const v=(eu.primBaseByYear||{})[y]; eu._primGir[y] = v!=null ? String(v) : ''; }); eu._primYil=String(_yillar[0]); }
         const ePrim = inp('Boş = departman tutarı', eu._primGir[eu._primYil], ()=>{}, 'number');
@@ -6583,7 +6601,7 @@ function buildAdminModal() {
               if(_rn){ flash('⚠ '+_rn,false); return; }
               const _pr = primYilUygula(u.primBaseByYear, eu._primGir);
               if(_pr.hata){ flash('⚠ '+_pr.hata,false); showToast('⚠ '+_pr.hata,'#dc2626'); return; }
-              if(_pr.sifir.length && !confirm(eu.displayName+' için '+_pr.sifir.join(' ve ')+' Tam Prim 0 € kaydedilecek: bu kişiye prim hesaplanmaz.\n\nDepartman tutarı geçerli olsun istiyorsanız İptal deyip kutuyu boş bırakın.')) return;
+              if(_pr.sifir.length && !confirm(eu.displayName+' için '+_pr.sifir.join(' ve ')+' Tam Prim 0 kaydedilecek: bu kişiye prim hesaplanmaz.\n\nVarsayılan geçerli olsun istiyorsanız İptal deyip kutuyu boş bırakın.')) return;
               const _pby = _pr.pby;
               const _pay = payKutu.sonuc();
               if(_pay.hata){ flash('⚠ '+_pay.hata,false); showToast('⚠ '+_pay.hata,'#dc2626'); return; }
@@ -11529,14 +11547,18 @@ function _personelPrimDept(person, period, ovr){
 }
 // ═══ 2027 KURAL ÇEKİRDEĞİ BAŞI — politika §4-§9 (saf hesap; veri okumaz) ═══
 const P27_CIRO_KODS=['birey_hedef','servis_hedef','teklif_katki','sirket_hedef','karlilik'];
-const P27_ASIM_KODS=['birey_hedef','servis_hedef','teklif_katki','karlilik'];
-const P27_ASIM_TAVAN=1.5;
-// Ciro: hedef dilimine oran → %85+ tam, %80–85 yarım, altı 0.
-function p27CiroKademe(r){ return r==null ? 0 : r>=0.85-1e-9 ? 1 : r>=0.80-1e-9 ? 0.5 : 0; }
-// Kalite: çeyrek puanı → %70+ orantılı tam, %60–70 yarım, altı 0.
-function p27KaliteKademe(q){ return q>=0.70-1e-9 ? 1 : q>=0.60-1e-9 ? 0.5 : 0; }
-// Yönetici puanı ölçeği: 1=%0 · 2=%40 · 3=%70 · 4=%85 · 5=%100
-function p27PuanOran(v){ const n=Number(v); return n>=1&&n<=5 ? [0,0.4,0.7,0.85,1][Math.round(n)-1] : null; }
+const P27_ASIM_KODS=['birey_hedef','servis_hedef'];   // aşım yalnız satış/servis cirosunda (teklif katkısı, şirket hedefi, kârlılık hariç)
+const P27_ASIM_TAVAN=1.25;   // hedefin %125'inde ek 1 maaş
+// Ödeme eğrisi (ciro ve kalite AYNI; 1.1.2027 kararı): %80 altı 0 · %80'de %25 · %100'de tam, arası doğrusal.
+function p27Egri(r){ return r==null || r<0.80-1e-9 ? 0 : Math.max(0.25, 0.25+(Math.min(r,1)-0.80)*3.75); }
+function p27CiroKademe(r){ return p27Egri(r); }
+function p27KaliteKademe(q){ return p27Egri(q); }
+// Yönetici puanı: dört başlığın ortalaması (1–5). Ödenen: 1=%0 · 2=%40 · 3=%75 · 4=%90 · 5=%100, arası orantılı.
+function p27PuanOran(v){
+  const n=Number(v); if(!(n>=1&&n<=5)) return null;
+  const s=[0,0.4,0.75,0.9,1], i=Math.min(3,Math.floor(n)-1);
+  return s[i]+(s[i+1]-s[i])*(n-1-i);
+}
 const _p27SatisOk = items => { const b=items.find(x=>x.kod==='birey_hedef'); return !b || (b.oran!=null && b.oran>=0.80-1e-9); };
 // Yıl başından q. çeyrek sonuna hak edilen ciro. items: {kod, w, oran (hedef dilimine; kârlılıkta marj ÷ hedef)}
 function p27Ciro(base, q, items, karSarti){
@@ -11547,17 +11569,22 @@ function p27Ciro(base, q, items, karSarti){
 // Tek çeyreğin kalite tutarı. items: {w, oran, durum: 'ok' | 'yok' (hesaptan çıkar) | 'sifir' (personel eksiği) | 'bekliyor'}
 function p27Kalite(base, kaliteW, items, karar){
   const bekliyor=items.filter(x=>x.durum==='bekliyor');
-  const sayilan=items.filter(x=>x.durum==='ok'||x.durum==='sifir');
-  const wT=items.reduce((a,x)=>a+x.w,0)||1, wS=sayilan.reduce((a,x)=>a+x.w,0);
+  const yon=items.find(x=>x.kod==='yonetici'), diger=items.filter(x=>x!==yon), yW=yon?yon.w:0;
+  const sayilan=diger.filter(x=>x.durum==='ok'||x.durum==='sifir');
+  const wT=diger.reduce((a,x)=>a+x.w,0), wS=sayilan.reduce((a,x)=>a+x.w,0);
   const puan=wS ? sayilan.reduce((a,x)=>a+x.w*(x.durum==='sifir'?0:Math.min(Number(x.oran)||0,1)),0)/wS : 0;
-  const olculen=wS/wT, kademe=p27KaliteKademe(puan), kararGerekli=!bekliyor.length && olculen<0.70-1e-9;
-  const tutar=bekliyor.length || (kararGerekli && !(karar&&karar.odensin)) ? 0 : base*kaliteW/4*puan*kademe;
-  return {puan, olculen, kademe, bekliyor, kararGerekli, tutar, items};
+  const olculen=wT ? wS/wT : 1, kademe=p27KaliteKademe(puan), kararGerekli=!bekliyor.length && olculen<0.70-1e-9;
+  // Yönetici puanı ayrı ödenir: kalite eşiğine ve ölçüm kararına bağlı değildir.
+  const yonetici=yon && yon.durum==='ok' ? Number(yon.oran)||0 : null;
+  const yTutar=bekliyor.length ? 0 : base*yW/4*(yonetici||0);
+  const dTutar=bekliyor.length || (kararGerekli && !(karar&&karar.odensin)) ? 0 : base*Math.max(0,kaliteW-yW)/4*kademe;
+  return {puan, olculen, kademe, bekliyor, kararGerekli, yonetici, yTutar, dTutar, tutar:yTutar+dTutar, items};
 }
-// Yıl sonu aşım: %100 üstü kısım, en çok %150. items: {kod, w, oran (YILLIK hedefe)}
-function p27Asim(base, items, karSarti, tavan){
-  const ok=!karSarti || _p27SatisOk(items);
-  return items.reduce((a,x)=>a + (P27_ASIM_KODS.indexOf(x.kod)>=0 && !(x.kod==='karlilik'&&!ok) && x.oran>1 ? base*x.w*(Math.min(x.oran,tavan)-1) : 0), 0);
+// Yıl sonu aşım (kişi başına TEK tutar): ciro (yıllık gerçekleşen ÷ hedef) %100 → %125 arasında Tam Prim'in dörtte birine
+// (4 maaşlıkta +1 maaş) kadar. Şartlar: yılın kalite puanı en az %80, satışçıda kârlılık en az %80.
+function p27Asim(base, oran, kalite, karOk){
+  if(!(base>0) || oran==null || !karOk || !(kalite>=0.80-1e-9)) return 0;
+  return base*Math.max(0, Math.min(oran,P27_ASIM_TAVAN)-1);
 }
 // Bu çeyrek = max(0, yıl başından hak edilen ciro − ödenen ciro) + bu çeyreğin kalitesi
 function p27Odeme(ciroKum, ciroOdenen, kalite){
@@ -11584,6 +11611,17 @@ function _teklifHedef(year, name){
   return n ? (Number(T.company)||0)*(Number(T.teklifOran)||0.8)/n : 0;
 }
 // Prim almayan yönetici (o yıl kişiye özel Tam Prim açıkça 0 €): yönetici puanı istenmez, yıl kapanışını bekletmez.
+// 2027+: Tam Prim MAAŞ sayısıdır. Satış hedefi olan 4, hedefsiz 2; kişiye özel 0 = prim yok (başka sayı = elle maaş sayısı).
+function p27TamPrim(person, year){
+  const u=((state.users||[]).find(x=>x.email===person.email))||person, own=(u.primBaseByYear||person.primBaseByYear||{})[String(year)];
+  if(own!=null && own!=='' && Number(own)>=0 && Number(own)<=P27_MAAS_EN_COK) return {base:Number(own), source:'kisi'};
+  const d=u.department, na=((u.evalNA||{})[String(year)]||{}).birey_hedef;
+  const hedefli = u.hasTarget!==false && !na && (d==='satis' || d==='proje' || (d==='teknik' && Number((targetsForYear(year).reps||{})[u.displayName])>0));
+  return {base:hedefli?4:2, source:'otomatik'};
+}
+const P27_MAAS_EN_COK=12;   // bundan büyük kişiye özel değer para tutarı sayılır, dikkate alınmaz
+// Prim tutarı biçimi: 2027+ maaş, öncesi €.
+function primFmt(v, year){ return Number(year)>=PRIM_ODEME_ILK_YIL ? new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2}).format(v||0)+' maaş' : eur(v); }
 function _puanMuaf(person, year){
   const u=((state.users||[]).find(x=>x.email===person.email))||person, v=(u.primBaseByYear||person.primBaseByYear||{})[String(year)];
   return Number(year)>=PRIM_ODEME_ILK_YIL && !!u.isAdmin && v!=null && v!=='' && Number(v)===0;
@@ -11694,10 +11732,8 @@ function _p27Prim(person, period, karar){
   if(!skorlar) return null;
   const name=person.displayName, main=person.department, year=_periodYear(period), quarter=_periodQuarter(period), month=_monthNum(period)||1;
   const kayit=(state.users||[]).find(x=>x.email===person.email)||person;
-  const own=(kayit.primBaseByYear||{})[String(year)];
-  const baseSource=(own!=null && own!=='' && Number(own)>=0) ? 'kisi' : 'departman';
   const mainCfg=(state.evalConfig && state.evalConfig[main]) || DEFAULT_EVAL_CONFIG[main] || {};
-  const base=baseSource==='kisi' ? Number(own) : (mainCfg.primBase||0);
+  const tp=p27TamPrim(person, year), base=tp.base, baseSource=tp.source;
   const payAt=k=>payPartsAt(person, year, k) || {[main]:1};
   const run=(d, k, per)=>_payRun(person, payAt(k), d, ()=>_p27Dept(person, d, year, k, per));
   const defter=_ledgerRec(year, person).quarters||{};
@@ -11705,46 +11741,61 @@ function _p27Prim(person, period, karar){
   if((!karar || karar.odensin===undefined) && !yeniden && defter[quarter] && defter[quarter].karar) karar=defter[quarter].karar;
   // Kalite: her çeyrek kendi verisi ve kendi payıyla. Kaydedilmiş çeyrek kesindir.
   let kaliteToplam=0, kaliteCeyrek=0; const simdi=payAt(quarter), sim={};
-  const payTop={};
+  const payTop={}, yilPuan=[];
   for(let k=1;k<=quarter;k++){
     const parts=payAt(k), per=k<quarter ? _p27Ay(year,k) : period;
-    let t=0;
+    let t=0, pu=0, olc=0;
     Object.keys(parts).forEach(d=>{
       payTop[d]=(payTop[d]||0)+parts[d];
       const x=run(d,k,per), r=p27Kalite(base, x.kaliteW, x.kalite, k===quarter?karar:null);
-      t+=parts[d]*r.tutar;
+      t+=parts[d]*r.tutar; if(r.olculen>0){ pu+=parts[d]*r.puan; olc+=parts[d]; }
       if(k===quarter) sim[d]={x, r, pay:parts[d]};
     });
+    if(olc>0) yilPuan.push(pu/olc);
     const dondu=defter[k] && defter[k].kalite!=null && !(yeniden&&k===quarter) ? Number(defter[k].kalite) : null;
     const tutar=dondu!=null ? dondu : t;
     kaliteToplam+=tutar; if(k===quarter) kaliteCeyrek=tutar;
   }
   // Ciro: yıl başından birikimli; pay, geçen çeyreklerin ortalaması.
-  let ciroKum=0, asim=0; const rows=[], bekliyor=[];
+  let ciroKum=0; const rows=[], bekliyor=[];
   const ek=d=>Object.keys(payTop).length>1 ? ' · '+_payEtiket(d, payTop[d]/quarter) : '';
   Object.keys(payTop).forEach(d=>{
     const ort=payTop[d]/quarter, x=sim[d] ? sim[d].x : run(d,quarter,period);
     const c=p27Ciro(base, quarter, x.ciro, x.karSarti);
     ciroKum+=ort*c.total;
-    if(month>=10) asim+=ort*p27Asim(base, x.asim, x.karSarti, P27_ASIM_TAVAN);
     c.rows.forEach(r=>rows.push({kod:r.kod, dept:d, pay:ort, weight:r.w*ort, weightEff:r.w*ort, oran:r.oran, amt:ort*r.tutar, ciro:true,
-      label:r.label+ek(d)+' — '+(r.kilit?'bireysel satış %80 altında, ödenmez':r.oran==null?'veri yok':'dilimin %'+Math.round(r.oran*100)+'’i → '+(r.kademe===1?'tam':r.kademe?'yarım':'0'))}));
+      label:r.label+ek(d)+' — '+(r.kilit?'bireysel satış %80 altında, ödenmez':r.oran==null?'veri yok':'dilimin %'+Math.round(r.oran*100)+'’i → primin %'+Math.round(r.kademe*100)+'’i')}));
     if(sim[d]) x.hedefEksik.forEach(m=>bekliyor.push(m));
   });
+  // Aşım: yalnız bireysel satış hedefi olanlarda; ölçü satış + (kriteri olan bölümde) servis cirosu ÷ hedefleri.
+  let asim=0;
+  if(month>=10){
+    const T=targetsForYear(year), satisH=Number((T.reps||{})[name])||0;
+    if(satisH>0){
+      const kodlar=[...new Set([].concat(...Object.keys(simdi).map(d=>sim[d].x.asim.map(a=>a.kod))))].filter(k=>P27_ASIM_KODS.indexOf(k)>=0);
+      let gercek=0, hedef=0;
+      kodlar.forEach(k=>{ const h=Number(((k==='servis_hedef'?T.serviceReps:T.reps)||{})[name])||0, o=personelAnnualRatio(k, name, period); if(h&&o!=null){ gercek+=o*h; hedef+=h; } });
+      const karVar=Object.keys(simdi).some(d=>sim[d].x.ciro.some(c=>c.kod==='karlilik'));
+      const kar=karVar ? personelAnnualRatio('karlilik', name, period) : 1;
+      const kalite=yilPuan.length ? yilPuan.reduce((a,x)=>a+x,0)/yilPuan.length : 0;
+      asim=p27Asim(base, hedef ? gercek/hedef : null, kalite, kar!=null && kar>=0.80-1e-9);
+    }
+  }
   let olculen=0, puan=0, kararGerekli=false; const missing=[], parts=[];
   Object.keys(simdi).forEach(d=>{
     const {x, r, pay}=sim[d];
     olculen+=pay*r.olculen; puan+=pay*r.puan; if(r.kararGerekli) kararGerekli=true;
     r.bekliyor.forEach(i=>bekliyor.push(i.label+': '+(i.not||'eksik')));
-    const wS=x.kalite.filter(i=>i.durum==='ok'||i.durum==='sifir').reduce((a,i)=>a+i.w,0);
+    const wS=x.kalite.filter(i=>i.kod!=='yonetici' && (i.durum==='ok'||i.durum==='sifir')).reduce((a,i)=>a+i.w,0);
+    const yW=(x.kalite.find(i=>i.kod==='yonetici')||{w:0}).w;
     x.kalite.forEach(i=>{
       if(i.durum==='yok' || i.durum==='bekliyor'){ missing.push({kod:i.kod, label:i.label+ek(d)+' — '+i.not, weight:i.w*pay, weightEff:i.w*pay}); return; }
-      const oran=i.durum==='sifir'?0:Math.min(Number(i.oran)||0,1);
+      const oran=i.durum==='sifir'?0:Math.min(Number(i.oran)||0,1), pay1=r.puan>0 && wS ? (i.w/wS)*oran/r.puan : 0;
       rows.push({kod:i.kod, dept:d, pay, weight:i.w*pay, weightEff:i.w*pay, oran:i.oran, ciro:false, label:i.label+ek(d)+' — %'+Math.round(oran*100),
-        amt: r.bekliyor.length||!wS||(r.kararGerekli&&!(karar&&karar.odensin)) ? 0 : pay*base*x.kaliteW/4*(i.w/wS)*oran*r.kademe});
+        amt: r.bekliyor.length ? 0 : i.kod==='yonetici' ? pay*r.yTutar : (!wS||(r.kararGerekli&&!(karar&&karar.odensin))) ? 0 : pay*base*(x.kaliteW-yW)/4*pay1*r.kademe});
     });
-    parts.push({dept:d, pay, skor:r.puan, skorGate:r.puan, coverage:r.olculen, threshold:0.60, kalite:true, pass:!r.bekliyor.length && r.kademe>0,
-      failReason:r.bekliyor.length?'eksik veri':'kalite puanı %'+Math.round(r.puan*100)+' (%60 altı)', earned:pay*r.tutar});
+    parts.push({dept:d, pay, skor:r.puan, skorGate:r.puan, coverage:r.olculen, threshold:0.80, kalite:true, pass:!r.bekliyor.length && (r.kademe>0 || r.yTutar>0),
+      failReason:r.bekliyor.length?'eksik veri':'kalite puanı %'+Math.round(r.puan*100)+' (%80 altı)', earned:pay*r.tutar});
   });
   const overDue=month===12, overAmount=overDue?asim:0, overForecast=(month===10||month===11)?asim:0;
   const ciroOdenen=[1,2,3].filter(k=>k<quarter).reduce((a,k)=>a+(defter[k] ? Number(defter[k].ciro!=null?defter[k].ciro:defter[k].amount)||0 : 0),0);
@@ -11756,9 +11807,9 @@ function _p27Prim(person, period, karar){
   const pass=!bekliyorTek.length && (odenecek>0 || earned>0.005);
   const breakdown={}; rows.forEach(r=>{ breakdown[r.kod]=(breakdown[r.kod]||0)+r.amt; });
   const karKisi=rows.some(r=>r.kod==='karlilik') && Number((targetsForYear(year).profitReps||{})[name])>0;
-  return { ...skorlar, kural:2027, rows, avail:rows, missing, parts:parts.length>1?parts:undefined, cfg:{...mainCfg, threshold:0.60},
-    pass, failReason: pass?'' : bekliyorTek.length ? 'Çeyrek bekliyor — '+bekliyorTek.join(' · ') : 'Ciro kademesi (%80) ve kalite eşiği (%60) altında',
-    gateOk:puan>=0.60-1e-9, covOk:olculen>=0.70-1e-9, coverage:olculen, skorGate:puan, minCoverage:0.70,
+  return { ...skorlar, kural:2027, rows, avail:rows, missing, parts:parts.length>1?parts:undefined, cfg:{...mainCfg, threshold:0.80},
+    pass, failReason: pass?'' : bekliyorTek.length ? 'Çeyrek bekliyor — '+bekliyorTek.join(' · ') : 'Ciro ve kalite %80 eşiğinin altında',
+    gateOk:puan>=0.80-1e-9, covOk:olculen>=0.70-1e-9, coverage:olculen, skorGate:puan, minCoverage:0.70,
     kalemler:[].concat(...Object.keys(sim).map(d=>sim[d].x.kalite.map(i=>({...i, dept:d, pay:sim[d].pay})))),
     ekSatirlar:[['Önceki çeyreklerin kalite payı', kaliteToplam-kaliteCeyrek], ['Kayıtlı kalite tutarı ile güncel veri farkı', kaliteCeyrek-rows.filter(r=>!r.ciro).reduce((a,r)=>a+r.amt,0)]].filter(x=>Math.abs(x[1])>0.005),
     bekliyor:bekliyorTek, kararGerekli, karar:karar||null, ceyrekAcik:!_quarterClosed(year,quarter), ciroKum, ciroOdenen, ciroOdenecek:bekliyorTek.length?0:o.odenecek-kaliteCeyrek, kaliteCeyrek, kaliteToplam,
@@ -11922,7 +11973,7 @@ function personelCritNumbers(kod, name, period){
 function printPrimBordro(person, period){
   const pr = personelPrim(person, period);
   if(!pr){ showToast('⚠ Bu personel için prim verisi yok.','#dc2626'); return; }
-  const nm = person.displayName;
+  const nm = person.displayName, pf = v=>primFmt(v, pr.year);
   const dept = pr.parts ? payOzet(pr.parts) : (DEPT_LABEL[person.department]||person.department||'-');
   const skorPct = Math.round((pr.skor||0)*100);
   const thrPct = Math.round((pr.cfg.threshold||0)*100);
@@ -11933,13 +11984,13 @@ function printPrimBordro(person, period){
     return `<tr>
       <td>${escapeHtml(r.label)}</td>
       <td style="text-align:center;color:#64748b">%${wPct}</td>
-      <td style="text-align:right;font-weight:700">${eur(amt)}</td>
+      <td style="text-align:right;font-weight:700">${pf(amt)}</td>
     </tr>`;
   }).join('');
 
   const sumRow = (lbl,val,opt) => `<tr style="${opt&&opt.bg?'background:'+opt.bg+';':''}">
     <td colspan="2" style="text-align:right;font-weight:${opt&&opt.bold?'800':'700'};color:${opt&&opt.color||'#334155'}">${lbl}</td>
-    <td style="text-align:right;font-weight:${opt&&opt.bold?'800':'700'};color:${opt&&opt.color||'#0f1f35'}">${eur(val)}</td>
+    <td style="text-align:right;font-weight:${opt&&opt.bold?'800':'700'};color:${opt&&opt.color||'#0f1f35'}">${pf(val)}</td>
   </tr>`;
 
   const passBadge = pr.pass
@@ -11949,23 +12000,23 @@ function printPrimBordro(person, period){
   const _rows = function(h){ return String(h).match(/<tr[\s\S]*?<\/tr>/g)||[]; };
   // 28 Aralık 2026: deneme yılında ödeme tutarı basılmaz; çeyrek kapanmadan basılan tutar "tahmini"dir.
   const _deneme = primDenemeYili(pr.year), _kapali = _quarterClosed(pr.year, pr.quarter);
-  const _sum = function(lbl,val,o){ o=o||{}; const st='font-weight:'+(o.bold?'800':'700')+';'+(o.color?('color:'+o.color+';'):'')+(o.bg?('background:'+o.bg+';'):''); return '<tr><td colspan="2" style="text-align:right;'+st+'">'+lbl+'</td><td style="text-align:right;'+st+'">'+_ipEsc(eur(val))+'</td></tr>'; };
+  const _sum = function(lbl,val,o){ o=o||{}; const st='font-weight:'+(o.bold?'800':'700')+';'+(o.color?('color:'+o.color+';'):'')+(o.bg?('background:'+o.bg+';'):''); return '<tr><td colspan="2" style="text-align:right;'+st+'">'+lbl+'</td><td style="text-align:right;'+st+'">'+_ipEsc(pf(val))+'</td></tr>'; };
   const cu=(state.currentUser&&state.currentUser.displayName)||'-';
   const blocks=[
     {k:'html', html:'<div class="ipg-title">ÇEYREKLİK PRİM BORDROSU</div><div class="ipg-sub">Dönem: '+_ipEsc(period)+' ('+pr.year+'-Q'+pr.quarter+')</div>'},
     {k:'html', html:docInfoTable([
       ['Personel','<b>'+_ipEsc(nm)+'</b>','Dönem',_ipEsc(period)+' ('+pr.year+'-Q'+pr.quarter+')'],
-      ['Departman',_ipEsc(dept)+(person.email?(' · '+_ipEsc(person.email)):''),pr.kural===2027?'Kalite puanı · ölçülen · ciro':'Eşik skoru / eşik · kapsam', pr.kural===2027 ? '<b>%'+Math.round((pr.skorGate||0)*100)+'</b> · %'+Math.round((pr.coverage||0)*100)+' · '+eur(pr.ciroKum) : '<b>%'+Math.round((pr.skorGate||0)*100)+'</b>'+(pr.parts?' (eşik her payda ayrı)':' / %'+thrPct)+' · kapsam %'+Math.round((pr.coverage||0)*100)+' (ham skor %'+skorPct+')'],
-      ['Durum',_deneme?'<b>'+pr.year+' deneme yılı — formülle prim ödenmez</b><div style="font-size:8px">Kriter tutarları yalnız bilgi içindir.</div>':pr.pass?'<b style="color:#15803d">'+(pr.kural===2027?'✔ Prim hak edildi':'✔ Prim kapısı açık — prim hak edildi')+'</b>':('<b style="color:#b91c1c">'+(pr.kural===2027?(pr.bekliyor.length?'⏳ Çeyrek bekliyor':'✕ Prim yok'):'✕ Prim kapısı kapalı')+'</b><div style="font-size:8px;color:#b91c1c">'+_ipEsc(pr.failReason||'')+'</div>'),'Q'+pr.quarter+(_deneme||_kapali?' ödenecek':' tahmini'),_deneme?'<b>Ödeme yok (deneme yılı)</b>':'<b style="font-size:12px;color:'+(pr.pass&&pr.thisQuarterPayable>0?'#15803d':'#666')+'">'+_ipEsc(eur(pr.pass?pr.thisQuarterPayable:0))+'</b>'],
-      ['Tam Prim (%100)',_ipEsc(eur(pr.base||0))+' /yıl · '+(pr.baseSource==='kisi'?'kişiye özel':'departman tutarı'),'',''],
+      ['Departman',_ipEsc(dept)+(person.email?(' · '+_ipEsc(person.email)):''),pr.kural===2027?'Kalite puanı · ölçülen · ciro':'Eşik skoru / eşik · kapsam', pr.kural===2027 ? '<b>%'+Math.round((pr.skorGate||0)*100)+'</b> · %'+Math.round((pr.coverage||0)*100)+' · '+pf(pr.ciroKum) : '<b>%'+Math.round((pr.skorGate||0)*100)+'</b>'+(pr.parts?' (eşik her payda ayrı)':' / %'+thrPct)+' · kapsam %'+Math.round((pr.coverage||0)*100)+' (ham skor %'+skorPct+')'],
+      ['Durum',_deneme?'<b>'+pr.year+' deneme yılı — formülle prim ödenmez</b><div style="font-size:8px">Kriter tutarları yalnız bilgi içindir.</div>':pr.pass?'<b style="color:#15803d">'+(pr.kural===2027?'✔ Prim hak edildi':'✔ Prim kapısı açık — prim hak edildi')+'</b>':('<b style="color:#b91c1c">'+(pr.kural===2027?(pr.bekliyor.length?'⏳ Çeyrek bekliyor':'✕ Prim yok'):'✕ Prim kapısı kapalı')+'</b><div style="font-size:8px;color:#b91c1c">'+_ipEsc(pr.failReason||'')+'</div>'),'Q'+pr.quarter+(_deneme||_kapali?' ödenecek':' tahmini'),_deneme?'<b>Ödeme yok (deneme yılı)</b>':'<b style="font-size:12px;color:'+(pr.pass&&pr.thisQuarterPayable>0?'#15803d':'#666')+'">'+_ipEsc(pf(pr.pass?pr.thisQuarterPayable:0))+'</b>'],
+      ['Tam Prim (%100)',_ipEsc(pf(pr.base||0))+' /yıl · '+(pr.baseSource==='kisi'?'kişiye özel':pr.kural===2027?'hedef durumuna göre':'departman tutarı'),'',''],
       ['Hazırlayan',_ipEsc(cu),'Yazdırma tarihi',_ipEsc(new Date().toLocaleString('tr-TR'))] ])},
     ...(pr.parts?[{k:'sec', title:'Departman payları'},{k:'html', html:'<div class="dc-p">'+pr.parts.map(x=>_ipEsc(payKapiSatiri(x))).join('<br>')+'</div>'}]:[]),
-    {k:'sec', title:pr.kural===2027?'Kriter kırılımı (ciro: yıl başından · kalite: bu çeyrek, €)':'Kriter kırılımı (yıl başından hak edilen €)'},
+    {k:'sec', title:pr.kural===2027?'Kriter kırılımı (ciro: yıl başından · kalite: bu çeyrek, maaş)':'Kriter kırılımı (yıl başından hak edilen €)'},
     {k:'table', cols:[0,70,110], head:['Kriter','Ağırlık','Hak edilen'],
       rows:(_rows(critRows).length?_rows(critRows):['<tr><td colspan="3" style="text-align:center;color:#888">Veri yok</td></tr>'])
         .concat((pr.ekSatirlar||[]).map(x=>_sum(x[0], x[1])))
         .concat([ _sum('Taban (kümülatif)', pr.baseAmount) ])
-        .concat(Math.abs(pr.payAdj||0)>0.5?[ _sum('Önceki çeyreklerin pay dağılımından gelen fark', pr.payAdj) ]:[])
+        .concat(Math.abs(pr.payAdj||0)>(pr.kural===2027?0.005:0.5)?[ _sum('Önceki çeyreklerin pay dağılımından gelen fark', pr.payAdj) ]:[])
         .concat(pr.overAmount>0?[ _sum('⚡ Aşım (Aralık)', pr.overAmount, {color:'#7c3aed'}) ]:[])
         .concat(pr.overForecast>0?[ _sum('≈ Aşım tahmini (Aralık\'ta kesinleşir — ödemeye girmez)', pr.overForecast, {color:'#888'}) ]:[])
         .concat([ _sum('Yıl başından hak edilen', pr.earnedToDate, {bg:'#f5f5f5', bold:true}), _sum('Önceki çeyreklerde ödenen', pr.paidBefore) ])
@@ -12052,12 +12103,12 @@ function printPersonelReport(person, period, isAdmin){
   // Öngörülen çeyreklik prim (yıllık kümülatif hak ediş − önceki ödenen) — yalnızca yöneticiye gösterilir.
   const primInfo = personelPrim(person, period);
   const _primSub = (primInfo && primInfo.pass)
-    ? ' <span style="font-weight:400;font-size:11px;color:#065f46">('+primInfo.year+'-Q'+primInfo.quarter+' · Yıl başından hak edilen '+eur(primInfo.earnedToDate)+(primInfo.overAmount>0?' · ⚡Aşım '+eur(primInfo.overAmount):'')+' · Önceki ödenen '+eur(primInfo.paidBefore)+(primInfo.carry>0?' · Devir '+eur(primInfo.carry):'')+')</span>'
+    ? ' <span style="font-weight:400;font-size:11px;color:#065f46">('+primInfo.year+'-Q'+primInfo.quarter+' · Yıl başından hak edilen '+primFmt(primInfo.earnedToDate, primInfo.year)+(primInfo.overAmount>0?' · ⚡Aşım '+primFmt(primInfo.overAmount, primInfo.year):'')+' · Önceki ödenen '+primFmt(primInfo.paidBefore, primInfo.year)+(primInfo.carry>0?' · Devir '+primFmt(primInfo.carry, primInfo.year):'')+')</span>'
     : (primInfo && !primInfo.pass ? ' <span style="font-weight:400;font-size:11px">('+(primInfo.kural===2027?(primInfo.bekliyor.length?'çeyrek bekliyor':'prim oluşmadı'):'eşik altı — prim oluşmadı')+')</span>' : '');
   const primBanner = (isAdmin && primInfo) ? `
   <div style="background:${primInfo.pass?'#ecfdf5':'#fef2f2'};border:1px solid ${primInfo.pass?'#a7f3d0':'#fecaca'};border-radius:10px;padding:12px 16px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center">
     <div style="font-size:13px;font-weight:700;color:${primInfo.pass?'#065f46':'#991b1b'}">💰 Q${primInfo.quarter} Ödenecek Prim${_primSub}</div>
-    <div style="font-size:20px;font-weight:800;color:${primInfo.pass?'#16a34a':'#dc2626'}">${eur(primInfo.pass?primInfo.thisQuarterPayable:0)}</div>
+    <div style="font-size:20px;font-weight:800;color:${primInfo.pass?'#16a34a':'#dc2626'}">${primFmt(primInfo.pass?primInfo.thisQuarterPayable:0, primInfo.year)}</div>
   </div>` : '';
 
   // Dönem hedefleri özeti (ana menü) — seçili ayın kümülatif (YTD) hedefleri tek bakışta.
@@ -12082,13 +12133,14 @@ function printPersonelReport(person, period, isAdmin){
   </div>` : '';
 
   // Kriter Performans Görünümü — her kriterin hedefe göre gerçekleşmesini yatay çubuklarla gösterir.
-  // 0–%150 ölçek; %100 hedef ve %70 prim eşiği referans çizgileriyle güçlü/zayıf alanlar tek bakışta görünür.
+  // 0–%150 ölçek; %100 hedef ve prim eşiği referans çizgileriyle güçlü/zayıf alanlar tek bakışta görünür.
   const PERF_MAX = 1.5;
+  const ESIK = _periodYear(period)>=PRIM_ODEME_ILK_YIL ? 0.8 : 0.7;
   const _perfPos = v => Math.max(0, Math.min(100, (v/PERF_MAX)*100)); // değer → çubuk içi % konum
   const perfBars = sc.rows.map(r=>{
     const has = r.oran!=null && r.oran!==undefined;
-    const c = !has?'#94a3b8':(r.oran>=1?'#16a34a':r.oran>=0.7?'#d97706':'#dc2626');
-    const grad = !has?'#e2e8f0':(r.oran>=1?'linear-gradient(90deg,#4ade80,#16a34a)':r.oran>=0.7?'linear-gradient(90deg,#fcd34d,#f59e0b)':'linear-gradient(90deg,#fca5a5,#dc2626)');
+    const c = !has?'#94a3b8':(r.oran>=1?'#16a34a':r.oran>=ESIK?'#d97706':'#dc2626');
+    const grad = !has?'#e2e8f0':(r.oran>=1?'linear-gradient(90deg,#4ade80,#16a34a)':r.oran>=ESIK?'linear-gradient(90deg,#fcd34d,#f59e0b)':'linear-gradient(90deg,#fca5a5,#dc2626)');
     const w = has ? Math.max(2, _perfPos(Math.min(r.oran,PERF_MAX))) : 0;
     const val = has ? Math.round(r.oran*100)+'%' : 'veri yok';
     const wPct = Math.round((Number(r.weight)||0)*100);
@@ -12097,7 +12149,7 @@ function printPersonelReport(person, period, isAdmin){
         ${escapeHtml(r.label)} <span style="color:#94a3b8;font-size:9px;white-space:nowrap">· ağ. %${wPct}</span>
       </div>
       <div style="flex:1;position:relative;height:22px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden">
-        <div style="position:absolute;left:${_perfPos(0.7)}%;top:0;bottom:0;width:1px;background:#f59e0b;opacity:.55"></div>
+        <div style="position:absolute;left:${_perfPos(ESIK)}%;top:0;bottom:0;width:1px;background:#f59e0b;opacity:.55"></div>
         <div style="position:absolute;left:${_perfPos(1)}%;top:0;bottom:0;width:2px;background:#0f172a;opacity:.6"></div>
         <div style="position:absolute;left:0;top:0;bottom:0;width:${w}%;background:${grad};border-radius:5px 0 0 5px"></div>
       </div>
@@ -12109,7 +12161,7 @@ function printPersonelReport(person, period, isAdmin){
       <div style="width:210px;flex-shrink:0"></div>
       <div style="flex:1;position:relative;height:14px">
         <span style="position:absolute;left:0;font-size:9px;color:#94a3b8">%0</span>
-        <span style="position:absolute;left:${_perfPos(0.7)}%;transform:translateX(-50%);font-size:9px;color:#d97706;white-space:nowrap">%70 eşik</span>
+        <span style="position:absolute;left:${_perfPos(ESIK)}%;transform:translateX(-50%);font-size:9px;color:#d97706;white-space:nowrap">%${Math.round(ESIK*100)} eşik</span>
         <span style="position:absolute;left:${_perfPos(1)}%;transform:translateX(-50%);font-size:9px;color:#0f172a;font-weight:700;white-space:nowrap">%100 hedef</span>
         <span style="position:absolute;right:0;font-size:9px;color:#94a3b8">%150</span>
       </div>
@@ -12119,13 +12171,13 @@ function printPersonelReport(person, period, isAdmin){
   <h2>🎯 Kriter Performans Görünümü <span style="font-size:11px;font-weight:400;color:#64748b">(${escapeHtml(period)})</span></h2>
   <div style="border:1px solid #e2e8f0;border-radius:10px;padding:16px 16px 14px;margin-bottom:20px">
     <div style="font-size:11px;color:#475569;line-height:1.5;margin-bottom:14px">
-      Her çubuk, bir değerlendirme kriterinin <b>hedefe göre gerçekleşmesini</b> gösterir. Koyu dikey çizgi <b>%100 hedef</b>, turuncu çizgi <b>%70 prim eşiğidir</b>. Çubuk hedef çizgisini geçtiyse kriter aşılmıştır; kısa kalan çubuklar gelişim alanlarını işaret eder. Parantez içindeki <i>ağırlık</i>, kriterin toplam skordaki payıdır.
+      Her çubuk, bir değerlendirme kriterinin <b>hedefe göre gerçekleşmesini</b> gösterir. Koyu dikey çizgi <b>%100 hedef</b>, turuncu çizgi <b>%${Math.round(ESIK*100)} prim eşiğidir</b>. Çubuk hedef çizgisini geçtiyse kriter aşılmıştır; kısa kalan çubuklar gelişim alanlarını işaret eder. Parantez içindeki <i>ağırlık</i>, kriterin toplam skordaki payıdır.
     </div>
     ${perfBars || '<div style="text-align:center;color:#94a3b8;font-size:12px;padding:10px">Veri yok</div>'}
     ${_perfAxis}
     <div style="font-size:11px;color:#64748b;line-height:1.5;margin-top:12px;border-top:1px solid #f1f5f9;padding-top:8px">
       <span style="color:#16a34a;font-weight:700">■ ≥%100 Güçlü</span> ·
-      <span style="color:#d97706;font-weight:700">■ %70–99 Yeterli</span> ·
+      <span style="color:#d97706;font-weight:700">■ %${Math.round(ESIK*100)}–99 Yeterli</span> ·
       <span style="color:#ea580c;font-weight:700">■ %50–69 Yetersiz</span> ·
       <span style="color:#dc2626;font-weight:700">■ &lt;%50 Başarısız</span> ·
       <span style="color:#94a3b8;font-weight:700">■ veri yok</span>
@@ -12160,8 +12212,8 @@ function printPersonelReport(person, period, isAdmin){
     blocks.push({k:'html', html:'<div class="dc-p"><b>'+primInfo.year+' deneme yılı — formülle prim ödenmez.</b></div>'});
   } else if(isAdmin && primInfo){
     blocks.push({k:'sec', title:'Q'+primInfo.quarter+(_quarterClosed(primInfo.year, primInfo.quarter)?' ödenecek prim':' tahmini prim (çeyrek kapanmadı, kesin değil)')});
-    blocks.push({k:'html', html:'<div class="dc-p"><b style="font-size:12px;color:'+(primInfo.pass?'#15803d':'#b91c1c')+'">'+_ipEsc(eur(primInfo.pass?primInfo.thisQuarterPayable:0))+'</b> &nbsp; '
-      +(primInfo.pass?('Yıl başından hak edilen '+_ipEsc(eur(primInfo.earnedToDate))+(primInfo.overAmount>0?(' · Aşım '+_ipEsc(eur(primInfo.overAmount))):'')+' · Önceki ödenen '+_ipEsc(eur(primInfo.paidBefore))+(primInfo.carry>0?(' · Devir '+_ipEsc(eur(primInfo.carry))):'')):'Eşik altı — prim oluşmadı')+'</div>'});
+    blocks.push({k:'html', html:'<div class="dc-p"><b style="font-size:12px;color:'+(primInfo.pass?'#15803d':'#b91c1c')+'">'+_ipEsc(primFmt(primInfo.pass?primInfo.thisQuarterPayable:0, primInfo.year))+'</b> &nbsp; '
+      +(primInfo.pass?('Yıl başından hak edilen '+_ipEsc(primFmt(primInfo.earnedToDate, primInfo.year))+(primInfo.overAmount>0?(' · Aşım '+_ipEsc(primFmt(primInfo.overAmount, primInfo.year))):'')+' · Önceki ödenen '+_ipEsc(primFmt(primInfo.paidBefore, primInfo.year))+(primInfo.carry>0?(' · Devir '+_ipEsc(primFmt(primInfo.carry, primInfo.year))):'')):'Eşik altı — prim oluşmadı')+'</div>'});
   }
   const _tgt=[['Bireysel satış hedefi (yıllık)',bireyN],['Şirket satış hedefi (yıllık)',compN],['Karlılık marj hedefi',karlN]].filter(function(x){ return x[1]; });
   if(_tgt.length){
@@ -12180,15 +12232,15 @@ function printPersonelReport(person, period, isAdmin){
   const _pp=function(v){ return Math.max(0, Math.min(100, (v/1.5)*100)); };
   const bars=sc.rows.map(function(r){
     const has=r.oran!=null;
-    const c=!has?'#999':(r.oran>=1?'#15803d':r.oran>=0.7?'#d97706':r.oran>=0.5?'#ea580c':'#b91c1c');
+    const c=!has?'#999':(r.oran>=1?'#15803d':r.oran>=ESIK?'#d97706':r.oran>=0.5?'#ea580c':'#b91c1c');
     const w=has?Math.max(2,_pp(Math.min(r.oran,1.5))):0;
     return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px"><div style="width:200px;font-size:8.5px;text-align:right;line-height:1.2">'+_ipEsc(r.label)+' <span style="color:#999">· %'+Math.round((Number(r.weight)||0)*100)+'</span></div>'
-      +'<div style="flex:1;position:relative;height:14px;background:#f5f5f5;border:1px solid #e0e0e0"><div style="position:absolute;left:'+_pp(0.7)+'%;top:0;bottom:0;width:1px;background:#d97706"></div><div style="position:absolute;left:'+_pp(1)+'%;top:0;bottom:0;width:2px;background:#333"></div><div style="position:absolute;left:0;top:0;bottom:0;width:'+w+'%;background:'+c+'"></div></div>'
+      +'<div style="flex:1;position:relative;height:14px;background:#f5f5f5;border:1px solid #e0e0e0"><div style="position:absolute;left:'+_pp(ESIK)+'%;top:0;bottom:0;width:1px;background:#d97706"></div><div style="position:absolute;left:'+_pp(1)+'%;top:0;bottom:0;width:2px;background:#333"></div><div style="position:absolute;left:0;top:0;bottom:0;width:'+w+'%;background:'+c+'"></div></div>'
       +'<div style="width:54px;font-size:9px;font-weight:800;color:'+c+'">'+(has?(Math.round(r.oran*100)+'%'):'veri yok')+'</div></div>';
   }).join('');
   blocks.push({k:'sec', title:'Kriter performans görünümü ('+_ipEsc(period)+')'});
   blocks.push({k:'html', html:'<div class="dc-p" style="white-space:normal">'+(bars||'<div style="color:#888">Veri yok</div>')
-    +'<div style="font-size:8px;color:#666;margin-top:6px;border-top:1px solid #e0e0e0;padding-top:5px">Koyu çizgi <b>%100 hedef</b>, turuncu çizgi <b>%70 prim eşiği</b> (ölçek %0–%150). <span style="color:#15803d;font-weight:700">■ ≥%100 Güçlü</span> · <span style="color:#d97706;font-weight:700">■ %70–99 Yeterli</span> · <span style="color:#ea580c;font-weight:700">■ %50–69 Yetersiz</span> · <span style="color:#b91c1c;font-weight:700">■ &lt;%50 Başarısız</span></div></div>'});
+    +'<div style="font-size:8px;color:#666;margin-top:6px;border-top:1px solid #e0e0e0;padding-top:5px">Koyu çizgi <b>%100 hedef</b>, turuncu çizgi <b>%'+Math.round(ESIK*100)+' prim eşiği</b> (ölçek %0–%150). <span style="color:#15803d;font-weight:700">■ ≥%100 Güçlü</span> · <span style="color:#d97706;font-weight:700">■ %${Math.round(ESIK*100)}–99 Yeterli</span> · <span style="color:#ea580c;font-weight:700">■ %50–69 Yetersiz</span> · <span style="color:#b91c1c;font-weight:700">■ &lt;%50 Başarısız</span></div></div>'});
   blocks.push({k:'sec', title:'Değerlendirme özeti'});
   blocks.push({k:'html', html:'<div class="dc-two"><div><b style="color:#15803d">✔ Güçlü yönler (≥%100)</b><ul style="margin:4px 0 0;padding-left:16px">'+liOr(strong,'Bu dönem hedefi aşan kriter yok.')+'</ul></div><div><b style="color:#dc2626">❌ Başarısız (&lt;%50)</b><ul style="margin:4px 0 0;padding-left:16px">'+liOr(improve,'Yok.')+'</ul></div></div>'
     +(midd.length||weak.length?'<div class="dc-two" style="margin-top:8px"><div><b style="color:#b45309">◐ Yeterli (%70–99)</b><ul style="margin:4px 0 0;padding-left:16px">'+liOr(midd,'-')+'</ul></div><div><b style="color:#ea580c">🔴 Yetersiz (%50–69)</b><ul style="margin:4px 0 0;padding-left:16px">'+liOr(weak,'Yok.')+'</ul></div></div>':'')});
@@ -15160,7 +15212,7 @@ function buildYearCloseModal(year, rep){
     if(deneme) body.appendChild(box('#eef2ff','#c7d2fe','#3730a3',year+' deneme yılıdır: kapanış prim defterine HİÇBİR TUTAR yazmaz. Puanlar kayıt olarak kalır.'));
     body.appendChild(h('div',{style:{fontWeight:'800',fontSize:'13px',margin:'6px 0'}}, year+(deneme?' yıl sonu puanları':' 4. çeyrek primi')));
     rep.rows.forEach(r=>body.appendChild(h('div',{style:{display:'flex',justifyContent:'space-between',gap:'10px',padding:'6px 4px',borderBottom:'1px solid #eef2f7',fontSize:'12px'}},
-      h('span',{},r.u.displayName+' · puan %'+Math.round((r.pr.skor||0)*100)+(r.has?' · daha önce kaydedilmiş':deneme?'':(Number(r.pr.base)>0?(r.pr.pass?'':' · prim kapısı kapalı'):' · Tam Prim tanımsız'))), h('b',{},deneme&&!r.has?'—':eur(r.amount)))));
+      h('span',{},r.u.displayName+' · puan %'+Math.round((r.pr.skor||0)*100)+(r.has?' · daha önce kaydedilmiş':deneme?'':(Number(r.pr.base)>0?(r.pr.pass?'':' · prim kapısı kapalı'):' · Tam Prim tanımsız'))), h('b',{},deneme&&!r.has?'—':primFmt(r.amount, year)))));
     const ok=!rep.problems.length && yearCloseOpen(year);
     const b=btn(deneme?('🔒 '+year+' yılını kapat (prim yazılmaz)'):('🔒 Primleri kaydet ve '+year+' yılını kapat'), async()=>{
       if(!ok){ showToast('⚠ Eksikler giderilmeli.','#d97706'); return; }
@@ -17699,7 +17751,14 @@ function renderProjeler(){
 }
 
 // ═══ 2027 — ÇEYREK YÖNETİCİ PUANI, İTİRAZ ve EKSİK VERİ UYARISI ═══
-const P27_PUAN_ETIKET = {1:'1 — Zayıf (%0)',2:'2 (%40)',3:'3 — Orta (%70)',4:'4 (%85)',5:'5 — Çok iyi (%100)'};
+const P27_PUAN_ETIKET = {1:'1 — Zayıf',2:'2 — Gelişmeli',3:'3 — Beklenen düzey',4:'4 — İyi',5:'5 — Çok iyi'};
+const P27_BASLIKLAR = [
+  ['kural','Kurallara uyum','mesai, süreçler, CRM kayıtları, iş güvenliği'],
+  ['sorumluluk','Sorumluluk','işi takip edip bitirmek, sözünde durmak, hatasını üstlenmek'],
+  ['sirket','Şirketi düşünmek','maliyet ve tahsilat dikkati, müşteri ilişkisi, ekibe destek'],
+  ['deger','Artı değer','öneri getirmek, sorun çözmek, yeni iş ya da iyileştirme yaratmak']];
+const p27BaslikOrt = b => { const v=P27_BASLIKLAR.map(x=>Number((b||{})[x[0]])); return v.every(n=>Number.isInteger(n)&&n>=1&&n<=5) ? v.reduce((a,n)=>a+n,0)/v.length : null; };
+const p27BaslikMetni = e => e && e.qBasliklar ? P27_BASLIKLAR.map(x=>x[1]+' '+e.qBasliklar[x[0]]).join(' · ') : '';
 const P27_ITIRAZ_GUN = 5;
 const _p27ItirazSon = e => e && e.qScoreAt ? _addDays(e.qScoreAt, P27_ITIRAZ_GUN) : '';
 const _p27ItirazId = (email, year, q) => String(email)+'_'+year+'Q'+q;
@@ -17714,17 +17773,18 @@ function loadItirazlar(){
     .then(()=>{ state._itirazYukleniyor=false; if(!state.modal) render(); });
 }
 const _p27Itiraz = (email, year, q) => (state.itirazlar||[]).find(x=>x.id===_p27ItirazId(email,year,q));
-async function p27PuanKaydet(u, year, q, puan, gerekce){
+async function p27PuanKaydet(u, year, q, basliklar, gerekce){
   const cu=state.currentUser||{};
   if(!cu.isAdmin) return 'Yönetici puanını yalnız yönetici girer.';
   if(u.email && u.email===cu.email) return 'Kendi puanınızı giremezsiniz; ikinci yönetici girmelidir.';
   if(!puanGirilebilir(year,q)) return 'Q'+q+' puanı '+_toTR(puanAcilis(year,q))+' tarihinde açılır.';
-  if(!(Number(puan)>=1 && Number(puan)<=5)) return 'Puan (1–5) seçilmelidir.';
+  const puan=p27BaslikOrt(basliklar);
+  if(puan==null){ const eksik=P27_BASLIKLAR.find(x=>!(Number((basliklar||{})[x[0]])>=1)); return '“'+(eksik?eksik[1]:'Puan')+'” için 1–5 seçilmelidir.'; }
   const satir=String(gerekce||'').split('\n').map(x=>x.trim()).filter(Boolean);
   if(satir.length<2) return 'Gerekçe en az iki satır girilmelidir.';
   const period=_p27Ay(year,q), ev=personelEvalFor(u, period);
   const rec = ev ? { ...ev } : { id:genId(), department:u.department, period, fiscalYear:year, criteria:{}, managerScore:0, createdAt:today() };
-  Object.assign(rec, { personName:u.displayName, qScore:Number(puan), qScoreReason:satir.join('\n'), qScoreBy:cu.displayName||'', qScoreAt:today(), updatedAt:today() });
+  Object.assign(rec, { personName:u.displayName, qScore:puan, qBasliklar:Object.fromEntries(P27_BASLIKLAR.map(x=>[x[0],Number(basliklar[x[0]])])), qScoreReason:satir.join('\n'), qScoreBy:cu.displayName||'', qScoreAt:today(), updatedAt:today() });
   if(u.email) rec.personEmail=u.email;
   if(!(await personelSaveDoc('evaluations', rec))) return 'Kaydedilemedi.';
   return '';
@@ -17732,18 +17792,21 @@ async function p27PuanKaydet(u, year, q, puan, gerekce){
 function buildYoneticiPuanModal(item){
   const u=(state.users||[]).find(x=>x.email===item.email); if(!u) return h('span');
   const {year,q}=item, ev=personelEvalFor(u, _p27Ay(year,q))||{};
-  const d = state.modal.draft || (state.modal.draft={puan:String(ev.qScore||''), gerekce:ev.qScoreReason||''});
+  const d = state.modal.draft || (state.modal.draft={b:{...(ev.qBasliklar||{})}, gerekce:ev.qScoreReason||''});
   const kapat=()=>setState({modal:null});
-  const secim=sel([{v:'',l:'Puan seçin'}].concat([1,2,3,4,5].map(n=>({v:String(n),l:P27_PUAN_ETIKET[n]}))), d.puan, v=>{ d.puan=v; });
+  const ozet=h('div',{style:{fontSize:'13px',fontWeight:'800',color:'#1e3a8a',margin:'2px 0 10px'}});
+  const ozetle=()=>{ const o=p27BaslikOrt(d.b); ozet.textContent=o==null ? 'Yönetici puanı: dört başlığı da seçin' : 'Yönetici puanı: '+o.toLocaleString('tr-TR')+' / 5 → bu payın %'+Math.round(p27PuanOran(o)*100)+'’i ödenir'; };
+  const secim=h('div',{}, ...P27_BASLIKLAR.map(([k,ad,acik])=>field(ad+' — '+acik, sel([{v:'',l:'Puan seçin'}].concat([1,2,3,4,5].map(n=>({v:String(n),l:P27_PUAN_ETIKET[n]}))), String(d.b[k]||''), v=>{ d.b[k]=Number(v)||0; ozetle(); }))), ozet);
+  ozetle();
   const ta=h('textarea',{placeholder:'En az iki satır: neyi iyi yaptı, neyi geliştirmeli (personel görür)',
     style:{width:'100%',minHeight:'110px',boxSizing:'border-box',border:'1px solid #cbd5e1',borderRadius:'8px',padding:'9px 11px',fontSize:'13px',fontFamily:'inherit'}});
   ta.value=d.gerekce; ta.addEventListener('input',()=>{ d.gerekce=ta.value; });
   const itz=_p27Itiraz(u.email, year, q);
   return modal('⭐ '+u.displayName+' — '+year+' Q'+q+' Yönetici Puanı', h('div',{},
     itz ? h('div',{style:{background:'#fef2f2',border:'1px solid #fecaca',borderRadius:'8px',padding:'9px 11px',marginBottom:'10px',fontSize:'12px',color:'#991b1b',whiteSpace:'pre-wrap'}},'✋ Personelin itirazı ('+_toTR(itz.at)+'):\n'+itz.metin) : h('span'),
-    field('Puan', secim), field('Gerekçe', ta),
+    secim, field('Gerekçe', ta),
     h('div',{style:{display:'flex',gap:'10px',marginTop:'12px'}},
-      btn('💾 Kaydet', async()=>{ const hata=await p27PuanKaydet(u, year, q, d.puan, d.gerekce); if(hata){ showToast('⚠ '+hata,'#dc2626'); return; } showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Yönetici puanı kaydedildi.'); kapat(); }, '#2563eb','#fff','11px 16px',{flex:'1'}),
+      btn('💾 Kaydet', async()=>{ const hata=await p27PuanKaydet(u, year, q, d.b, d.gerekce); if(hata){ showToast('⚠ '+hata,'#dc2626'); return; } showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Yönetici puanı kaydedildi.'); kapat(); }, '#2563eb','#fff','11px 16px',{flex:'1'}),
       btn('İptal', kapat, '#f1f5f9','#4a6080','11px 16px',{border:'1px solid #b0c8e0'}))
   ), kapat, '520px');
 }
@@ -18041,8 +18104,8 @@ function renderPerfMe(){
     const y=pr.year, q=pr.quarter, e=personelEvalFor(me, _p27Ay(y,q)), son=_p27ItirazSon(e), itz=_p27Itiraz((state.currentUser||{}).email, y, q);
     gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:'#f8fafc',border:'1px solid #cbd5e1',fontSize:'12px',lineHeight:'1.6'}},
       h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#1e3a6e'}},'Q'+q+' kalite puanın %'+Math.round((pr.skorGate||0)*100)+' (ölçülen ağırlık %'+Math.round((pr.coverage||0)*100)+')'),
-      _primKutusu(pr, me) ? h('div',{},'%70 ve üzeri: orantılı tam · %60–70: yarım · %60 altı: kalite payı yok. Ciro hedefi: çeyrek diliminin %85’i tam, %80–85’i yarım.') : h('span'),
-      e && e.qScore ? h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '⭐ Yönetici puanı: '+e.qScore+'/5 ('+_toTR(e.qScoreAt)+')\n'+(e.qScoreReason||'')) : h('div',{style:{marginTop:'6px',color:'#64748b'}},'⭐ Q'+q+' yönetici puanı henüz girilmedi (çeyrek bitince girilir).'),
+      _primKutusu(pr, me) ? h('div',{},'Kalite ve ciro aynı kuralla ödenir: %80 altı yok · %80’de dörtte biri · %100’de tamamı. Yönetici puanı (primin %25’i) ayrı ödenir.') : h('span'),
+      e && e.qScore ? h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '⭐ Yönetici puanı: '+e.qScore+'/5 ('+_toTR(e.qScoreAt)+')\n'+(p27BaslikMetni(e)?p27BaslikMetni(e)+'\n':'')+(e.qScoreReason||'')) : h('div',{style:{marginTop:'6px',color:'#64748b'}},'⭐ Q'+q+' yönetici puanı henüz girilmedi (çeyrek bitince girilir).'),
       itz ? h('div',{style:{color:'#92400e',fontWeight:'700'}},'✋ İtirazın iletildi ('+_toTR(itz.at)+').')
         : (e && e.qScore && today()<=son ? btn('✋ İtiraz et (son gün '+_toTR(son)+')', ()=>p27ItirazGonder(y,q,e), '#fff7ed','#c2410c','6px 11px',{fontSize:'11.5px',border:'1px solid #fed7aa',marginTop:'4px'}) : h('span')));
   }
@@ -18150,9 +18213,9 @@ function renderPerfMe(){
   return h('div',{}, head, note, statusCard, actsCard, critCard, badgeCard);
 }
 
-const P27_KURAL_METNI = 'Her ciro hedefi ayrı ölçülür: çeyrek diliminin %85’i ve üstü tam, %80–85’i yarım, altı 0 (yıl başından birikimli; kârlılık, bireysel satış %80 ise ödenir). '
-  + 'Kalite yalnız o çeyreğin verisiyle: puan %70 ve üstü orantılı tam, %60–70 yarım, altı 0; ölçülen ağırlık %70 altıysa yönetim kararı gerekir. '
-  + 'Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. Aşım yalnız yıl sonunda, en çok %150. Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
+const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır: satış hedefi olan 4, hedefsiz 2 maaş. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
+  + 'Ölçülen kalite ağırlığı %70 altıysa yönetim kararı gerekir. Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. '
+  + 'Aşım yalnız yıl sonunda ve satış hedefi olanlara: satış/servis cirosu %100’den %125’e çıktıkça ek 1 maaşa kadar (kalite en az %80, satışçıda kârlılık en az %80). Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
 function renderPersonelPrim(period){
   const people = personelPeople();
   if(!people.length){
@@ -18171,7 +18234,7 @@ function renderPersonelPrim(period){
     const pr = personelPrim(u, period);
     if(!pr) return h('span');
     const open = !!PMOD.primOpen[u.email];
-    const nm = u.displayName;
+    const nm = u.displayName, pf = v=>primFmt(v, pr.year);
     const rec = _ledgerRec(pr.year, u);
     const qPaidRec = rec.quarters && rec.quarters[pr.quarter];
     const alreadyPaid = qPaidRec && Number(qPaidRec.amount)>=0 && qPaidRec.date;
@@ -18185,33 +18248,33 @@ function renderPersonelPrim(period){
     const _p27=pr.kural===2027, _bek=_p27 ? (_qClosed?prQ.bekliyor:pr.bekliyor) : [];
     const _primSaveOk = Number(pr.base)>0 && _qClosed && !_siraNot && !prQ.profitMissing && !prQ.kpiMissing && !_bek.length;
     const detail = open ? h('div',{style:{marginTop:'10px',borderTop:'1px solid #e2e8f0',paddingTop:'10px'}},
-      h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,marginBottom:'6px'}},pr.kural===2027?'Kriter kırılımı (ciro: yıl başından · kalite: bu çeyrek, €)':'Kriter kırılımı (yıl başından hak edilen €)'),
+      h('div',{style:{fontSize:'11px',fontWeight:'700',color:T3,marginBottom:'6px'}},pr.kural===2027?'Kriter kırılımı (ciro: yıl başından · kalite: bu çeyrek, maaş)':'Kriter kırılımı (yıl başından hak edilen €)'),
       ...pr.avail.map(r=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
         h('span',{style:{color:'#334155'}},r.label+' ',h('span',{style:{color:'#94a3b8'}},'%'+Math.round((r.weightEff!=null?r.weightEff:r.weight)*100))),
-        h('span',{style:{fontWeight:'700',color:'#0f1f35'}},eur(r.amt!==undefined?r.amt:(pr.breakdown[r.kod]||0)))
+        h('span',{style:{fontWeight:'700',color:'#0f1f35'}},pf(r.amt!==undefined?r.amt:(pr.breakdown[r.kod]||0)))
       )),
-      ...(pr.ekSatirlar||[]).map(x=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}}, h('span',{style:{color:'#334155'}},x[0]), h('span',{style:{fontWeight:'700'}},eur(x[1])))),
+      ...(pr.ekSatirlar||[]).map(x=>h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}}, h('span',{style:{color:'#334155'}},x[0]), h('span',{style:{fontWeight:'700'}},pf(x[1])))),
       h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'6px 0 0',marginTop:'4px',borderTop:'1px dashed #e2e8f0',fontSize:'12px'}},
-        h('span',{style:{color:'#334155'}},'Taban (kümülatif)'), h('span',{style:{fontWeight:'700'}},eur(pr.baseAmount))),
-      Math.abs(pr.payAdj||0)>0.5 ? h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#3730a3'}},'Önceki çeyreklerin pay dağılımından gelen fark'), h('span',{style:{fontWeight:'700',color:'#3730a3'}},eur(pr.payAdj))) : h('span'),
+        h('span',{style:{color:'#334155'}},'Taban (kümülatif)'), h('span',{style:{fontWeight:'700'}},pf(pr.baseAmount))),
+      Math.abs(pr.payAdj||0)>(pr.kural===2027?0.005:0.5) ? h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
+        h('span',{style:{color:'#3730a3'}},'Önceki çeyreklerin pay dağılımından gelen fark'), h('span',{style:{fontWeight:'700',color:'#3730a3'}},pf(pr.payAdj))) : h('span'),
       pr.overAmount>0 ? h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#7c3aed'}},'⚡ Aşım (Aralık — hak edildi)'), h('span',{style:{fontWeight:'700',color:'#7c3aed'}},eur(pr.overAmount))) : h('span'),
+        h('span',{style:{color:'#7c3aed'}},'⚡ Aşım (Aralık — hak edildi)'), h('span',{style:{fontWeight:'700',color:'#7c3aed'}},pf(pr.overAmount))) : h('span'),
       // #3: Ekim-Kasım'da aşım yalnız tahmin — hak edişe ve ödemeye girmez.
       pr.overForecast>0 ? h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#94a3b8'}},'≈ Aşım tahmini (Aralık\'ta kesinleşir, ödemeye girmez)'), h('span',{style:{fontWeight:'700',color:'#94a3b8'}},eur(pr.overForecast))) : h('span'),
+        h('span',{style:{color:'#94a3b8'}},'≈ Aşım tahmini (Aralık\'ta kesinleşir, ödemeye girmez)'), h('span',{style:{fontWeight:'700',color:'#94a3b8'}},pf(pr.overForecast))) : h('span'),
       h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#334155'}},'Yıl başından hak edilen'), h('span',{style:{fontWeight:'700'}},eur(pr.earnedToDate))),
+        h('span',{style:{color:'#334155'}},'Yıl başından hak edilen'), h('span',{style:{fontWeight:'700'}},pf(pr.earnedToDate))),
       h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#334155'}},'Önceki çeyreklerde ödenen'), h('span',{style:{fontWeight:'700'}},eur(pr.paidBefore))),
+        h('span',{style:{color:'#334155'}},'Önceki çeyreklerde ödenen'), h('span',{style:{fontWeight:'700'}},pf(pr.paidBefore))),
       pr.carry>0 ? h('div',{style:{display:'flex',justifyContent:'space-between',gap:'8px',padding:'3px 0',fontSize:'12px'}},
-        h('span',{style:{color:'#dc2626'}},pr.kural===2027?'Fazla ödenmiş ciro → devir':'Fazla avans → devir'), h('span',{style:{fontWeight:'700',color:'#dc2626'}},eur(pr.carry))) : h('span')
+        h('span',{style:{color:'#dc2626'}},pr.kural===2027?'Fazla ödenmiş ciro → devir':'Fazla avans → devir'), h('span',{style:{fontWeight:'700',color:'#dc2626'}},pf(pr.carry))) : h('span')
     ) : h('span');
     return h('div',{style:{background:'#ffffff',border:'1px solid '+(pr.pass?'#bbf7d0':'#e2e8f0'),borderRadius:'12px',padding:'14px',marginBottom:'10px'}},
       h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}},
         h('div',{style:{flex:'1',minWidth:'120px'}},
           h('div',{style:{fontWeight:'700',fontSize:'14px',color:'#0f1f35'}},nm),
-          _p27 ? h('div',{style:{fontSize:'11px',color:T3}},(pr.parts?payOzet(pr.parts):(DEPT_LABEL[u.department]||u.department))+' · '+pr.year+'-Q'+pr.quarter+' · Kalite puanı %'+Math.round((pr.skorGate||0)*100)+' (ölçülen %'+Math.round((pr.coverage||0)*100)+') · Kalite '+eur(pr.kaliteCeyrek)+' · Ciro (yıl başından) '+eur(pr.ciroKum)) :
+          _p27 ? h('div',{style:{fontSize:'11px',color:T3}},(pr.parts?payOzet(pr.parts):(DEPT_LABEL[u.department]||u.department))+' · '+pr.year+'-Q'+pr.quarter+' · Kalite puanı %'+Math.round((pr.skorGate||0)*100)+' (ölçülen %'+Math.round((pr.coverage||0)*100)+') · Kalite '+pf(pr.kaliteCeyrek)+' · Ciro (yıl başından) '+pf(pr.ciroKum)) :
           h('div',{style:{fontSize:'11px',color:T3}},(pr.parts?payOzet(pr.parts):(DEPT_LABEL[u.department]||u.department))+' · '+pr.year+'-Q'+pr.quarter+' · Skor '+Math.round((pr.skor||0)*100)+'% · Eşik skoru '+Math.round((pr.skorGate||0)*100)+'%'+(pr.parts?'':' (eşik '+Math.round((pr.cfg.threshold||0)*100)+'%)')+' · Kapsam '+Math.round((pr.coverage||0)*100)+'%'),
           pr.parts ? h('div',{style:{fontSize:'11px',color:'#3730a3',fontWeight:'700',marginTop:'3px',lineHeight:'1.6'}}, ...pr.parts.map(x=>h('div',{},'⚖️ '+payKapiSatiri(x)))) : h('span'),
           // #2: eşik kapısı neden geçilmedi?
@@ -18222,19 +18285,19 @@ function renderPersonelPrim(period){
           (_p27 && pr.year===2027 && pr.quarter===1) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'3px'}},'ℹ 2027 Q1 primi Nisan\'da hesaplanır, Temmuz\'da Q2 ile birlikte ödenir.') : h('span'),
           (primDenemeYili(pr.year) || (_qClosed && _siraNot)) ? h('div',{style:{fontSize:'11px',color:'#4338ca',fontWeight:'700',marginTop:'3px'}},'ℹ '+_siraNot+(primDenemeYili(pr.year)?' Tutarlar yalnız bilgi içindir.':'')) : h('span'),
           !_qClosed ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'3px'}},'⏳ Q'+pr.quarter+' henüz kapanmadı — kayıt '+_quarterEndTR(pr.year,pr.quarter)+' tarihinden sonra yapılabilir (tutar o güne kadar değişebilir).') : h('span'),
-          !(Number(pr.base)>0) ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},pr.baseSource==='kisi' ? '⛔ Kişiye özel Tam Prim 0 € — prim hesaplanamaz; kayıt kapalı.' : '⛔ Bu departman için Tam Prim tutarı tanımlı değil (0 €) — prim hesaplanamaz. ⚙ Ayarlar\'dan girin; kayıt kapalı.') : h('span'),
+          !(Number(pr.base)>0) ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},pr.baseSource==='kisi' ? '⛔ Kişiye özel Tam Prim 0 — bu kişi prim dışı; kayıt kapalı.' : '⛔ Bu departman için Tam Prim tutarı tanımlı değil (0 €) — prim hesaplanamaz. ⚙ Ayarlar\'dan girin; kayıt kapalı.') : h('span'),
           h('div',{style:{display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap',marginTop:'6px'}},
-            h('span',{style:{fontSize:'13px',fontWeight:'800',color:pr.baseSource==='kisi'?'#166534':'#1e3a8a'}},'Tam Prim: '+eur(pr.base)+' /yıl ('+(pr.baseSource==='kisi'?'kişiye özel':'departman')+')'),
-            pr.year===activeFiscalYear() ? btn('💰 '+pr.year+' kişiye özel tutar '+(pr.baseSource==='kisi'?'değiştir':'gir'),()=>setState({modal:{type:'admin',item:{editEmail:u.email}}}),'#fef3c7','#92400e','7px 12px',{fontSize:'12px',fontWeight:'800',border:'2px solid #f59e0b'}) : h('span')),
+            h('span',{style:{fontSize:'13px',fontWeight:'800',color:pr.baseSource==='kisi'?'#166534':'#1e3a8a'}},'Tam Prim: '+pf(pr.base)+' /yıl ('+(pr.baseSource==='kisi'?'kişiye özel':pr.kural===2027?(pr.base===4?'satış hedefli':'hedefsiz'):'departman')+')'),
+            pr.year===activeFiscalYear() ? btn(pr.year>=PRIM_ODEME_ILK_YIL ? '💰 '+pr.year+' prim dışı / kişiye özel maaş sayısı' : '💰 '+pr.year+' kişiye özel tutar '+(pr.baseSource==='kisi'?'değiştir':'gir'),()=>setState({modal:{type:'admin',item:{editEmail:u.email}}}),'#fef3c7','#92400e','7px 12px',{fontSize:'12px',fontWeight:'800',border:'2px solid #f59e0b'}) : h('span')),
           prQ.kpiMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı ölçüm verisi (bütçe / revizyon / stok) '+(((state.perfKpiStatus||{})[prQ.year])==='fail'?'alınamadı':'henüz yüklenmedi')+' — prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
           prQ.profitMissing ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700',marginTop:'4px'}},'⛔ Teklif Programı kâr verisi '+(state.profitStatus==='fail'?'alınamadı':'henüz yüklenmedi')+' — karlılık hesaplanamıyor; prim kaydı kapalı. Sayfayı yenileyip tekrar deneyin.') : h('span'),
-          (period!==_qEndPeriod && _qClosed) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'4px'}},'ℹ Ekrandaki tutar seçili ayın verisidir. Q'+pr.quarter+' kaydı çeyreğin son ayı ('+_qEndPeriod+') verisiyle yapılır: '+(prQ.pass?eur(prQ.thisQuarterPayable):'prim yok — '+prQ.failReason)) : h('span'),
+          (period!==_qEndPeriod && _qClosed) ? h('div',{style:{fontSize:'11px',color:'#4338ca',marginTop:'4px'}},'ℹ Ekrandaki tutar seçili ayın verisidir. Q'+pr.quarter+' kaydı çeyreğin son ayı ('+_qEndPeriod+') verisiyle yapılır: '+(prQ.pass?pf(prQ.thisQuarterPayable):'prim yok — '+prQ.failReason)) : h('span'),
           (pr.missing && pr.missing.length) ? h('div',{style:{fontSize:'11px',color:'#b45309',marginTop:'4px'}},
             (_p27?'⚠️ Kalite ağırlığının %':'⚠️ Ağırlığın %')+Math.round((1-(pr.coverage||0))*100)+'\'i veri olmadığı için '+(_p27?'hesaba girmiyor':'prime girmiyor')+' ('+pr.missing.length+' kriter) ',
             h('span',{style:{color:'#2563eb',cursor:'pointer',textDecoration:'underline',fontWeight:'700'},onclick:()=>setState({personelTab:'veri'})},'📋 Veri Kontrol →')) : h('span')
         ),
         h('div',{style:{textAlign:'right'}},
-          h('div',{style:{fontSize:'19px',fontWeight:'800',color:pr.pass?(pr.thisQuarterPayable>0?'#16a34a':'#94a3b8'):'#94a3b8'}}, pr.pass?eur(pr.thisQuarterPayable):(_bek.length?'Bekliyor':'Prim yok')),
+          h('div',{style:{fontSize:'19px',fontWeight:'800',color:pr.pass?(pr.thisQuarterPayable>0?'#16a34a':'#94a3b8'):'#94a3b8'}}, pr.pass?pf(pr.thisQuarterPayable):(_bek.length?'Bekliyor':'Prim yok')),
           h('div',{style:{fontSize:'10px',color:T4}}, pr.pass?('Q'+pr.quarter+' Ödenecek'):(_bek.length?'Eksik veri':(_p27?'Q'+pr.quarter:'Eşik altı')))
             ,alreadyPaid?h('div',{style:{fontSize:'10px',color:'#16a34a',fontWeight:'700',marginTop:'2px'}},'✓ Kaydedildi ('+_toTR(qPaidRec.date)+')'):h('span')
         )
@@ -18242,7 +18305,7 @@ function renderPersonelPrim(period){
       h('div',{style:{display:'flex',gap:'8px',marginTop:'10px',flexWrap:'wrap'}},
         btn(open?'▲ Kırılımı gizle':'▼ Kırılım',()=>{PMOD.primOpen[u.email]=!open;render();},'#e8eef7','#2a5080','7px 12px',{fontSize:'12px',border:'1px solid #b8c8de'}),
         btn('💾 Çeyrek Primini Kaydet', async()=>{
-          if(!(Number(pr.base)>0)){ showToast('⚠ '+(DEPT_LABEL[u.department]||u.department)+' için Tam Prim tutarı 0 — önce ⚙ Ayarlar\'dan girin.','#dc2626'); return; }
+          if(!(Number(pr.base)>0)){ showToast(pr.year>=PRIM_ODEME_ILK_YIL ? '⚠ Bu kişi prim dışı (kişiye özel 0).' : '⚠ '+(DEPT_LABEL[u.department]||u.department)+' için Tam Prim tutarı 0 — önce ⚙ Ayarlar\'dan girin.','#dc2626'); return; }
           if(prQ.kpiMissing){ showToast('⚠ Teklif Programı ölçüm verisi yok — prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           if(prQ.profitMissing){ showToast('⚠ Teklif Programı kâr verisi yok — karlılık hesaplanamadığı için prim kaydedilmedi. Sayfayı yenileyip tekrar deneyin.','#dc2626'); return; }
           const year=pr.year, q=pr.quarter;
@@ -18256,7 +18319,7 @@ function renderPersonelPrim(period){
           // #6 — ÜZERİNE YAZMA ONAYI: bu çeyrek için zaten kayıt varsa ikinci bir onay istenir.
           if(qPaidRec && qPaidRec.date){
             if(!confirm('⚠ ÜZERİNE YAZMA\n\n'+nm+' · '+year+'-Q'+q+' primi '+_toTR(qPaidRec.date)+' tarihinde '
-              +eur(Number(qPaidRec.amount)||0)+' olarak KAYDEDİLMİŞ.\n\nYeni tutar: '+eur(prQ.pass?prQ.thisQuarterPayable:0)
+              +pf(Number(qPaidRec.amount)||0)+' olarak KAYDEDİLMİŞ.\n\nYeni tutar: '+pf(prQ.pass?prQ.thisQuarterPayable:0)
               +'\n\nEski kayıt silinip yenisi yazılsın mı? (Ödeme yapıldıysa muhasebe ile doğrulayın.)')) return;
           }
           // 2027: eksik veri varken kayıt yok; ölçülen kalite <%70 ise gerekçeli yönetim kararı.
@@ -18287,11 +18350,11 @@ function renderPersonelPrim(period){
           // Kapı kapalıysa (eşik/kapsam) çeyrek tutarı 0 yazılır; neden onay penceresinde görünür.
           const _payQ = P.pass ? P.thisQuarterPayable : 0;
           // O9: para tutarı yazılıyor — onaysız tek tıkla kayıt oluşmasın.
-          if(!confirm(nm+' · '+year+'-Q'+q+' (veri: '+_qEndPeriod+')\n\nÖdenecek tutar: '+eur(_payQ)
+          if(!confirm(nm+' · '+year+'-Q'+q+' (veri: '+_qEndPeriod+')\n\nÖdenecek tutar: '+pf(_payQ)
             +(P.pass?'':'\n⛔ Prim yok — '+P.failReason)
-            +(P.kural===2027?'\n  Ciro: '+eur(P.ciroOdenecek)+' · Kalite: '+eur(P.kaliteCeyrek):'')
-            +'\nYıl başından hak edilen: '+eur(P.earnedToDate)
-            +'\nÖnceki çeyreklerde ödenen: '+eur(P.paidBefore)
+            +(P.kural===2027?'\n  Ciro: '+pf(P.ciroOdenecek)+' · Kalite: '+pf(P.kaliteCeyrek):'')
+            +'\nYıl başından hak edilen: '+pf(P.earnedToDate)
+            +'\nÖnceki çeyreklerde ödenen: '+pf(P.paidBefore)
             +'\n\nBu tutar prim defterine kaydedilsin mi?')) return;
           const ledger = JSON.parse(JSON.stringify(state.primLedger||{}));
           if(!ledger[year]) ledger[year]={};
@@ -18324,10 +18387,10 @@ function renderPersonelPrim(period){
 function p27KayitEk(P, u){
   if(!P || P.kural!==2027) return {};
   const T=targetsForYear(P.year), e=personelEvalFor(u, _p27Ay(P.year,P.quarter))||{}, n=u.displayName;
-  return { ciro:P.pass?P.ciroOdenecek:0, kalite:P.kaliteCeyrek, base:P.base,
-    kriterler:P.rows.map(r=>({kod:r.kod, label:r.label, tutar:Math.round(r.amt*100)/100})),
+  return { birim:'maas', ciro:P.pass?P.ciroOdenecek:0, kalite:P.kaliteCeyrek, base:P.base,
+    kriterler:P.rows.map(r=>({kod:r.kod, label:r.label, tutar:Math.round(r.amt*10000)/10000})),
     hedefler:{ sirket:Number(T.company)||0, satis:Number((T.reps||{})[n])||0, servis:Number((T.serviceReps||{})[n])||0, karlilik:Number((T.profitReps||{})[n])||0, teklif:_teklifHedef(P.year,n) },
-    yonetici:{ puan:Number(e.qScore)||0, gerekce:e.qScoreReason||'', by:e.qScoreBy||'' },
+    yonetici:{ puan:Number(e.qScore)||0, basliklar:e.qBasliklar||null, gerekce:e.qScoreReason||'', by:e.qScoreBy||'' },
     ...(P.karar && P.karar.gerekce ? {karar:{odensin:!!P.karar.odensin, gerekce:P.karar.gerekce, by:P.karar.by||'', at:P.karar.at||''}} : {}) };
 }
 function renderPersonelSettings(){
@@ -18358,7 +18421,7 @@ function renderPersonelSettings(){
         + 'Hak ediş = Tam Prim × Σ(ağırlık × kazanım). Hedef kriterleri yıllık orana göre; karlılık ve operasyonel kriterler oran × geçen süre (ay/12) ile birikir. '
         + 'Bu çeyrek ödenecek = yıl başından hak edilen − önceki çeyreklerde ödenen (negatif olmaz; fazla avans sonraki çeyreğe devreder). '
         + 'Aşım Primi: YALNIZCA ARALIK ayında (yıl kapanışında) ve yalnızca YILLIK hedefi aşan bireysel hedef/karlılıkta verilir (Ekim–Kasım yalnız tahmin).  Aşım = Tam Prim × Σ(ağırlık × (min(yıllıkOran, aşım tavanı) − 1) × ivme). '
-        + '2027’den itibaren: eşik, asgari kapsam, aşım tavanı ve ivme KULLANILMAZ — ciro %80/%85 kademesi, kalite %60/%70, aşım tavanı %150 onaylı politikadan gelir; buradan yalnız Tam Prim tutarı etkilidir. '
+        + '2027’den itibaren bu alanların HİÇBİRİ kullanılmaz: Tam Prim maaş sayısıdır (satış hedefli 4, hedefsiz 2); eğri ve aşım onaylı politikadan gelir. '
         + 'Aşım tavanı: oran en çok bu kadar sayılır (1.5 = %150; en az 1.0 girilebilir). İvme: aşımın ödül çarpanı (1 = normal). Skor eşiğin altındaysa hiç prim oluşmaz.')
     );
   });
@@ -19522,7 +19585,7 @@ function evalManagerScoreSync(){
   if(!bekleyen.length) return;
   autoCreateTask({ id:key, dedupeKey:key,
     title:'\u{1F4CA} Yönetici puanı — '+y+' Q'+q,
-    desc:'Personel → Performans → kişinin kartında "Q'+q+' Yönetici Puanı" (1–5 ve en az iki satır gerekçe).\nGiriş: '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+'.\n\nPuanı beklenenler:\n'+bekleyen.map(u=>'• '+u.displayName).join('\n'),
+    desc:'Personel → Performans → kişinin kartında "Q'+q+' Yönetici Puanı" (kurallara uyum, sorumluluk, şirketi düşünmek, artı değer: her biri 1–5; en az iki satır gerekçe).\nGiriş: '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+'.\n\nPuanı beklenenler:\n'+bekleyen.map(u=>'• '+u.displayName).join('\n'),
     assignedTo:'Erkan KARACAKALE', dept:'muhasebe', context:'idari',
     dueDate:puanSonGun(y,q), priority:'yuksek' });
 }

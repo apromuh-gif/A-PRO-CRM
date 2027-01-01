@@ -194,7 +194,7 @@ try{
     eq('16 kapanmamış çeyrek bordroda tahmin', true, b.rows.some(x=>x.indexOf('Bu çeyrek tahmini')>=0) && !b.rows.some(x=>x.indexOf('ödenecek')>=0));
     eq('16 kapanmamış çeyrek raporda tahmin', true, r.txt.indexOf('tahmini prim')>=0 && r.txt.indexOf('ödenecek prim')<0);
     kur(2027); gun('2027-04-02'); pr=personelPrim(S,'2027-03'); b=bas(printPrimBordro,'2027-03'); r=bas(printPersonelReport,'2027-03');
-    eq('17 kapanmış 2027 çeyreğinde ödenecek tutar basılır', true, b.rows.some(x=>x.indexOf('Bu çeyrek ödenecek')>=0 && x.indexOf(eur(pr.thisQuarterPayable))>=0) && pr.thisQuarterPayable>0);
+    eq('17 kapanmış 2027 çeyreğinde ödenecek tutar basılır', true, b.rows.some(x=>x.indexOf('Bu çeyrek ödenecek')>=0 && x.indexOf(primFmt(pr.thisQuarterPayable,2027))>=0) && pr.thisQuarterPayable>0);
     eq('17 kapanmış 2027 çeyreğinde raporda ödenecek', true, r.txt.indexOf('ödenecek prim')>=0);
 
     kur(2027); gun('2027-04-02'); state.personelPeriod='2027-03';

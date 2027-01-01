@@ -55,8 +55,8 @@ S.targetsByYear[2027]={company:1000,reps:{Ali:1000},serviceReps:{},profitReps:{A
 S.opportunities=[{id:'w',assignedTo:'Ali',value:1000,stage:'KAZANILDI',wonAt:'2027-05-02',createdAt:'2027-01-02',fiscalYear:2027,salesType:'proje'}];
 S.visits=Array.from({length:60},()=>({assignedTo:'Ali',date:'2027-05-02'}));
 let p=c.personelPrim(ali,'2027-06');
-assert(p.kararGerekli && p.coverage<0.70 && p.skorGate>=0.70); assert.strictEqual(p.kaliteCeyrek,0); assert(p.ciroKum>0 && p.thisQuarterPayable>0);
-const k=c.personelPrim(ali,'2027-06',{odensin:true,gerekce:'x'}); assert(k.kaliteCeyrek>0); assert(Math.abs(k.thisQuarterPayable-p.thisQuarterPayable-k.kaliteCeyrek)<1e-9);
+assert(p.kararGerekli && p.coverage<0.70 && p.skorGate>=0.70); assert(Math.abs(p.kaliteCeyrek-0.25)<1e-9,'yalnız yönetici payı'); assert(p.ciroKum>0 && p.thisQuarterPayable>0);
+const k=c.personelPrim(ali,'2027-06',{odensin:true,gerekce:'x'}); assert(k.kaliteCeyrek>p.kaliteCeyrek); assert(Math.abs(k.thisQuarterPayable-p.thisQuarterPayable-(k.kaliteCeyrek-p.kaliteCeyrek))<1e-9);
 // açık çeyrek işareti
 NOW='2027-05-15'; assert.strictEqual(c.personelPrim(ali,'2027-06').ceyrekAcik,true); NOW='2027-10-20';
 console.log('✅ 2027 çeyrek süzgeci, eksik veri ve yönetim kararı testleri geçti');
