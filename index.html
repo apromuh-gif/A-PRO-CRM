@@ -7799,7 +7799,7 @@ function renderSuppliers() {
             h('div',{style:{fontWeight:'600',fontSize:'13px',color:T2,marginBottom:'4px'}},ct.name+(ct.title?' — '+ct.title:'')),
             h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center'}},
               ct.email?h('span',{style:{fontSize:'11px',color:'#2563eb'}},'✉ '+ct.email):h('span'),
-              ct.phone?h('a',{href:'https://wa.me/90'+ct.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{fontSize:'11px',color:'#15803d',textDecoration:'none',fontWeight:'600'}},'💬 '+ct.phone):h('span')
+              ct.phone?h('span',{style:{fontSize:'11px',color:'#475569',fontWeight:'600'}},'📞 '+ct.phone):h('span')
             )
           ),
           btn('✏️',()=>setState({modal:{type:'customer',item:c}}),'#eff6ff','#1d4ed8','4px 8px',{fontSize:'11px',border:'1px solid #bfdbfe',borderRadius:'6px',title:'Düzenle'})
@@ -7880,7 +7880,7 @@ function buildSupplierModal(item) {
               h('div',{style:{fontWeight:'700',fontSize:'13px',color:T1,marginBottom:'3px'}},ct.name+(ct.title?` — ${ct.title}`:'')),
               h('div',{style:{display:'flex',gap:'12px',flexWrap:'wrap'}},
                 ct.email?h('span',{style:{fontSize:'11px',color:'#2563eb'}},'✉ '+ct.email):h('span'),
-                ct.phone?h('a',{href:'https://wa.me/90'+ct.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{fontSize:'11px',color:'#15803d',textDecoration:'none',fontWeight:'600'}},'💬 '+ct.phone):h('span')
+                ct.phone?h('span',{style:{fontSize:'11px',color:'#475569',fontWeight:'600'}},'📞 '+ct.phone):h('span')
               )
             ),
             h('div',{style:{display:'flex',gap:'5px'}},
@@ -8014,7 +8014,7 @@ function renderCustomers() {
             h('div',{style:{fontWeight:'600',fontSize:'13px',color:T2,marginBottom:'4px'}},ct.name+(ct.title?' — '+ct.title:'')),
             h('div',{style:{display:'flex',gap:'8px',flexWrap:'wrap',alignItems:'center'}},
               ct.email?h('span',{style:{fontSize:'11px',color:'#2563eb'}},'✉ '+ct.email):h('span'),
-              ct.phone?h('a',{href:'https://wa.me/90'+ct.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{fontSize:'11px',color:'#15803d',textDecoration:'none',fontWeight:'600'}},'💬 '+ct.phone):h('span')
+              ct.phone?h('span',{style:{fontSize:'11px',color:'#475569',fontWeight:'600'}},'📞 '+ct.phone):h('span')
             )
           ),
           btn('✏️',()=>setState({modal:{type:'customer',item:c}}),'#eff6ff','#1d4ed8','4px 8px',{fontSize:'11px',border:'1px solid #bfdbfe',borderRadius:'6px',title:'Düzenle'})
@@ -8586,7 +8586,7 @@ function renderServices() {
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:T3}},s.validUntil||''),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',color:s.appointmentDate?'#06b6d4':T4,fontWeight:s.appointmentDate?'600':'400'}},s.appointmentDate||'-'),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',whiteSpace:'nowrap'}},s._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},s._editedBy),h('br'),h('span',{style:{color:T4}},s._editedAt||'')):h('span',{style:{color:T4}},'—')),
-      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'nowrap',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'service',item:s}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),...servTeklifBtns(s,'6px 10px'),_icraGitBtn(s,'6px 10px'),(()=>{const cust=state.customers.find(c=>String(c.id)===String(s.customerId)||c.name===s.customerName);return cust&&cust.phone?h('a',{href:'https://wa.me/90'+cust.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{display:'inline-flex',alignItems:'center',background:'#dcfce7',color:'#15803d',padding:'6px 10px',borderRadius:'7px',fontSize:'14px',textDecoration:'none',border:'1px solid #86efac'}},'💬'):h('span')})(),btn('Sil',()=>delItem('services',s.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
+      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'nowrap',whiteSpace:'nowrap'}},btn('Düzenle',()=>setState({modal:{type:'service',item:s}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),...servTeklifBtns(s,'6px 10px'),_icraGitBtn(s,'6px 10px'),btn('Sil',()=>delItem('services',s.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
     ));
   });
   mtFiltered.forEach((p,k)=>{
@@ -10328,7 +10328,7 @@ function renderMaintenances() {
           h('span',{title:'Takip başlamaz: '+_mm.join(', ')+' eksik',style:{background:'#fee2e2',color:'#b91c1c',padding:'3px 9px',borderRadius:'20px',fontSize:'10.5px',fontWeight:'800',whiteSpace:'nowrap'}},'⚠ Eksik bilgi: '+_mm.join(', '))) : mainBadge;
       })()),
       h('td',{style:{padding:'10px 11px',fontSize:'11px',whiteSpace:'nowrap'}},m._editedBy?h('span',{},h('span',{style:{color:'#1e3a5f',fontWeight:'700'}},m._editedBy),h('br'),h('span',{style:{color:T4}},m._editedAt||'')):h('span',{style:{color:T4}},'—')),
-      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},maintPrimaryBtn(m,'6px 10px'),maintReportsBtn(m,'6px 10px'),maintRenewQuoteBtn(m,'6px 10px'),btn('Düzenle',()=>setState({modal:{type:'maintenance',item:m}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),(()=>{const cust=state.customers.find(c=>String(c.id)===String(m.customerId)||c.name===m.customerName);return cust&&cust.phone?h('a',{href:'https://wa.me/90'+cust.phone.replace(/[^0-9]/g,'').replace(/^0/,''),target:'_blank',style:{display:'inline-flex',alignItems:'center',background:'#dcfce7',color:'#15803d',padding:'6px 10px',borderRadius:'7px',fontSize:'14px',textDecoration:'none',border:'1px solid #86efac'}},'💬'):h('span')})(),btn('Sil',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
+      h('td',{style:{padding:'10px 11px',fontSize:'13px'}},h('div',{style:{display:'flex',gap:'5px',flexWrap:'wrap'}},maintPrimaryBtn(m,'6px 10px'),maintReportsBtn(m,'6px 10px'),maintRenewQuoteBtn(m,'6px 10px'),btn('Düzenle',()=>setState({modal:{type:'maintenance',item:m}}),'#eff6ff','#1d4ed8','6px 12px',{fontSize:'12px',border:'1px solid #bfdbfe',borderRadius:'7px'}),btn('Sil',()=>delItem('maintenances',m.id),'#fef2f2','#dc2626','6px 12px',{fontSize:'12px',border:'1px solid #fecaca',borderRadius:'7px'})))
     ));
   });
   const maintHeaderRow=h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
