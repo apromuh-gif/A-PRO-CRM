@@ -27,13 +27,15 @@ T(c.evalCriteriaFor('satis',2026).find(x=>x.kod==='yonetici').weight,0.10,'2026 
 // aşım: yalnız satış hedefi; %125'te +1 maaş; kalite ve kârlılık şartı
 for(const [r,v] of [[1,0],[1.05,0.2],[1.10,0.4],[1.25,1],[1.6,1]]) T(c.p27Asim(4,r,0.9,true),v,'asim '+r);
 T(c.p27Asim(4,1.25,0.79,true),0,'kalite şartı'); T(c.p27Asim(4,1.25,0.9,false),0,'kârlılık şartı'); T(c.p27Asim(4,null,0.9,true),0); T(c.p27Asim(0,1.25,0.9,true),0);
-// Tam Prim: hedefli 4, hedefsiz 2, 0 = prim yok
+// Tam Prim ana göreve göre: satış (hedefli) 4 · proje sorumlusu saha yöneticisi 3 · diğer herkes 2 · 0 = prim yok
 const ali={email:'a@x',displayName:'Ali',department:'satis'};
-const tp=(u,own)=>{ const x={...u, primBaseByYear:own===undefined?undefined:{2027:own}}; kur(x); return c.p27TamPrim(x,2027).base; };
-T(tp(ali),4,'satış'); T(tp({...ali,department:'proje'}),4,'proje'); kur({...ali,department:'teknik'}); S.targetsByYear[2027].reps={}; T(c.p27TamPrim({...ali,department:'teknik'},2027).base,2,'teknik hedefsiz');
-for(const d of ['saha','muhasebe','stok']) T(tp({...ali,department:d}),2,d);
+const tp=(u,own,extra)=>{ const x={...u, primBaseByYear:own===undefined?undefined:{2027:own}}; kur(x,extra); return c.p27TamPrim(x,2027).base; };
+T(tp(ali),4,'satış'); for(const d of ['proje','teknik','saha','muhasebe','stok']) T(tp({...ali,department:d},undefined,{opportunities:[]}),2,d);
+const saha={...ali,department:'saha'}, is=(o)=>({opportunities:[{...opp('s','Veli',1000,'02'),execSiteLead:'Ali',...o}]});
+T(tp(saha,undefined,is({})),3,'saha sorumlusu'); T(tp(saha,undefined,is({salesType:'servis'})),2,'servis işi şantiye sayılmaz');
+T(tp(saha,undefined,is({execClosedAt:'2026-12-01',wonAt:'2026-05-01'})),2,'geçen yıl kapanan'); T(tp(saha,undefined,is({execSiteLead:'Veli'})),2,'sorumlu başkası');
+T(tp({...ali,department:'proje'},undefined,is({})),2,'proje grubu 2');
 T(tp({...ali,hasTarget:false}),2,'hedefsiz işaretli'); T(tp(ali,0),0,'prim almaz'); T(tp(ali,3),3,'elle maaş sayısı');
-kur({...ali,department:'teknik'}); S.targetsByYear[2027].reps={Ali:50000}; T(c.p27TamPrim({...ali,department:'teknik'},2027).base,4,'teknik hedefli');
 // uçtan uca: satışçı, yıl sonu, hedefin %125'i, yöneticiden 5 → 4 + 1 = 5 maaş
 const yil=(value,qs,own)=>{ const u={...ali, ...(own!==undefined?{primBaseByYear:{2027:own}}:{})}; NOW='2028-01-03';
   kur(u,{evaluations:[3,6,9,12].map((m,i)=>({id:'e'+m,personEmail:'a@x',personName:'Ali',period:'2027-'+String(m).padStart(2,'0'),qScore:qs,updatedAt:'2028-01-01'}))});
@@ -53,14 +55,27 @@ assert.strictEqual(c.p27KayitEk(p,ali).birim,'maas');
 kur({...ali,evalNA:{2027:{birey_hedef:'destek rolü'}}}); T(c.p27TamPrim(ali,2027).base,2,'satış N/A');
 // diğer bölümlerde aşım
 E("globalThis.__q=1");
-const bolum=(dept,hedef,extra,parts)=>{ const u={...ali,department:dept, ...(parts?{primPay:{2027:[{q:1,parts}]}}:{})}; NOW='2028-01-03';
-  kur(u,{evaluations:[3,6,9,12].map(m=>({id:'e'+m,personEmail:'a@x',personName:'Ali',period:'2027-'+String(m).padStart(2,'0'),qScore:5,updatedAt:'2028-01-01'})), ...extra});
+const bolum=(dept,hedef,extra,yan)=>{ const u={...ali,department:dept, ...(yan?{extraDepts:[yan]}:{})}; NOW='2028-01-03';
+  kur(u,{evaluations:[3,6,9,12].map(m=>({id:'e'+m,personEmail:'a@x',personName:'Ali',period:'2027-'+String(m).padStart(2,'0'),qScore:5,updatedAt:'2028-01-01'})),
+    tasks:yan?['02','05','08','11'].map(m=>({id:'t'+m,assignedTo:'Ali',dept:yan,status:'onaylandi',createdAt:'2027-'+m+'-01',dueDate:'2027-'+m+'-20',completedAt:'2027-'+m+'-19'})):[], ...extra});
   S.users.push({email:'p@x',displayName:'P',department:'proje'}); Object.assign(S.targetsByYear[2027], hedef); return c.personelPrim(u,'2027-12'); };
 const satis=v=>({opportunities:[opp('a','Ali',v,'02'),opp('b','Veli',1000000,'02')]});
 E("globalThis.__k=1.6; globalThis.__s=1; _teklifKatkiWonYtd=(n,per)=>_teklifHedef(2027,n)*globalThis.__k; _svcRepWonYtd=(n,per)=>globalThis.__s;");
-E("__s=50000"); p=bolum('proje',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(100000)); T(p.overAmount,0,'teklif katkısı aşım getirmez');
-E("__s=100000"); p=bolum('teknik',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(100000)); T(p.base,4); T(p.overAmount, 4*((100000+100000)/150000>1.25?0.25:0),'teknik satış+servis');
-E("__s=65000"); p=bolum('teknik',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(100000)); T(p.overAmount, 4*(165000/150000-1),'birleşik oran %110');
-p=bolum('teknik',{reps:{},serviceReps:{Ali:50000}},satis(100000)); T(p.base,2); T(p.overAmount,0,'satış hedefi yok');
-E("__s=62500"); p=bolum('satis',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(125000),{satis:60,proje:40}); T(p.base,4); T(p.overAmount, 4*(187500/150000-1),'paylı: tek kez');
+// aşım yalnız ana görevi satış olanda; yan görevi varsa ana payı kadar
+E("__s=100000"); p=bolum('teknik',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(100000)); T(p.base,2); T(p.overAmount,0,'teknikte aşım yok');
+p=bolum('proje',{reps:{Ali:100000},serviceReps:{Ali:50000}},satis(100000)); T(p.overAmount,0,'proje grubunda aşım yok');
+p=bolum('satis',{reps:{Ali:100000}},satis(125000)); T(p.base,4); T(p.overAmount,1,'tek görev: +1 maaş');
+p=bolum('satis',{reps:{Ali:100000}},satis(125000),'proje'); T(p.overAmount,0.7,'yan görevli: +0,7 maaş'); assert.strictEqual(p.parts.length,2);
+// Ahsen örneği (satış %70 + proje %30, yönetici puanı tam): 4 · 2,8+0,3×yönetici · 0,6 · 0
+const senaryo=(satisCiro,q,qs)=>{ E("personelCritOran=()=>globalThis.__q; globalThis.__q="+q+"; _teklifKatkiWonYtd=(n,per)=>_teklifHedef(2027,n)*"+(q>=0.8?0.3:0)+";"); return bolum('satis',{reps:{Ali:100000}},satis(satisCiro),'proje'); };
+const toplam=x=>x.bekliyor.length?NaN:x.earnedToDate;
+p=senaryo(100000,1); T(toplam(p),4,'ikisi de başarılı');
+p=senaryo(100000,0.5); T(p.parts.find(x=>x.dept==='proje').earned,0,'eşik altı yan paya yönetici puanı da ödenmez');
+T(p.thisQuarterPayable<=2.8+1e-9?1:0,1,'en çok ana pay');
+E("globalThis.__q=1; _teklifKatkiWonYtd=(n,per)=>_teklifHedef(2027,n)*0.3;");
+p=bolum('satis',{reps:{Ali:100000}},satis(50000),'proje');
+assert(p.kesintiSatirlar.some(x=>/ana pay ödenmez, yan pay yarım/.test(x[0])),'satış eşiği altında');
+T(p.thisQuarterPayable, 0.5*1.2*(0.60+0.25), 'ana pay 0, yan payın yarısı (kalite %60 + yönetici %25)');
+// yan bölümde o çeyrek görev yoksa %100 ana görev
+p=bolum('satis',{reps:{Ali:100000}},{...satis(100000),tasks:[]},'proje'); assert.strictEqual(p.parts,undefined);
 console.log('✅ maaş bazlı prim testleri geçti');

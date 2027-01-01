@@ -27,42 +27,31 @@ c._personelPrimDept=(p,per,ovr)=>{ const d=p.department, sc=c._personelScoreDept
 vm.createContext(c);
 vm.runInContext(html.slice(a,b),c);
 
-const P=(pay,ek)=>({email:'a@x',displayName:'A',department:'proje',extraDepts:['satis','satinalma'],primPay:pay,...ek});
-const S=parts=>({2027:[{q:1,parts}]});
-// 1) pay yoksa / 2026'da / %100 ana: eski yol, tek departman
-assert.strictEqual(c.payPartsAt(P(),2027,1),null);
-assert.strictEqual(c.payPartsAt(P({2026:[{q:1,parts:{proje:50,satis:50}}]}),2026,1),null,'2027 öncesi pay yok');
-assert.strictEqual(c.payPartsAt(P(S({proje:100})),2027,1),null);
-assert.strictEqual(c.personelScore(P(),'2027-03').parts,undefined);
-assert.strictEqual(c.personelPrim(P(),'2026-03').parts,undefined);
-// 2) 70/30 ağırlıklı puan
-const u=P(S({proje:70,satis:30}));
-const sc=c.personelScore(u,'2027-03');
+const is=(dept,ek)=>({assignedTo:'A',dept,dueDate:'2027-02-15',...ek});
+const A={email:'a@x',displayName:'A',department:'proje',extraDepts:['satis','satinalma']};
+const pay=(tasks,u=A,q=1,y=2027)=>{ c.state.tasks=tasks; const p=c.payPartsAt(u,y,q); return p && JSON.parse(JSON.stringify(p)); };
+// 1) yüzde girilmez: yan bölümde görev yoksa %100 ana; satın alma proje sayılır
+assert.strictEqual(pay([]),null); assert.strictEqual(pay([is('satinalma')]),null,'satın alma ana paydan');
+assert.strictEqual(pay([is('satis',{dueDate:'2027-05-01'})]),null,'başka çeyreğin görevi');
+for(const ek of [{perfDisi:true},{status:'iptal'},{deletedAt:'x'},{assignedTo:'B'}]) assert.strictEqual(pay([is('satis',ek)]),null,JSON.stringify(ek));
+assert.strictEqual(pay([is('satis')],A,1,2026),null,'2027 öncesi pay yok');
+assert.deepStrictEqual(Object.keys(pay([is('satis')])),['proje','satis']); W(pay([is('satis')]).proje,0.7); W(pay([is('satis')]).satis,0.3);
+// iki yan bölümde görev: %30 eşit bölünür
+const B={...A,extraDepts:['satis','teknik']}, iki=pay([is('satis'),is('teknik')],B); W(iki.proje,0.7); W(iki.satis,0.15); W(iki.teknik,0.15);
+assert.strictEqual(pay([is('satis')],{...A,extraDepts:[]}),null);
+// 2) ağırlıklı puan
+c.state.tasks=[is('satis')];
+const sc=c.personelScore(A,'2027-03');
 W(sc.skor,0.7*0.9+0.3*0.6); W(sc.skorGate,sc.skor); W(sc.coverage,1); assert.strictEqual(sc.rows.length,2); W(sc.rows[0].weightEff,0.7); W(sc.rows[1].weightEff,0.3);
 assert(/Satış %30/.test(sc.rows[1].label)); assert.strictEqual(sc.parts.length,2);
-// 3-6) Paylı PRİM (tek Tam Prim, çeyrek dondurma, pay değişimi) 2027 motorunda: tests/prim-2027-motor-test.js (gerçek kodla)
-// 7) görevler: her görev tek payda
+assert.strictEqual(c.personelPrim(A,'2026-03').parts,undefined);
+// 3) görevler: her görev tek payda
 const parts={proje:0.7,satis:0.3}, ctx=dep=>({name:'A',parts,main:'proje',dept:dep});
 const gorevler=[{dept:'satis'},{dept:'satinalma'},{context:'proje'},{dept:'teknik',context:'servis'},{context:'genel'},{dept:'proje',context:'proje'}].map(t=>({...t,assignedTo:'A'}));
 const say=dep=>gorevler.filter(t=>c.payTaskOk(t,ctx(dep)));
 assert.strictEqual(say('proje').length+say('satis').length,gorevler.length); assert.strictEqual(say('satis').length,1);
 assert(c.payTaskOk({dept:'satis',assignedTo:'B'},ctx('proje')),'başkasının görevine dokunulmaz');
 assert(!c.payTaskOk({dept:'satis',assignedTo:'B',assignmentHistory:[{from:'A'}]},ctx('proje')),'devrettiği görev de tek payda');
-// 8) yürürlük çeyreği
-assert.strictEqual(c.payEffectiveQuarter(2027,[]),2); assert.strictEqual(c.payEffectiveQuarter(2028,[]),1); assert.strictEqual(c.payEffectiveQuarter(2026,[]),null);
-assert.strictEqual(c.payEffectiveQuarter(2027,[2]),3); assert.strictEqual(c.payEffectiveQuarter(2027,[4]),null);
-// 9) doğrulama ve kayıt
-const dv=(g2)=>c.payCheck(g2,'proje');
-assert(!dv({proje:'70',satis:'30'}).hata); assert.deepStrictEqual(JSON.parse(JSON.stringify(dv({proje:'70',satis:'30'}).parts)),{proje:70,satis:30});
-assert(/100/.test(dv({proje:'70',satis:'20'}).hata)); assert(/Proje Grubu/.test(dv({satis:'100'}).hata)); assert(dv({proje:'x'}).hata); assert(dv({proje:'',satis:''}).parts===null);
-const H=(list,q,p)=>JSON.parse(JSON.stringify(c.payHistory(list,q,p,'proje')));
-assert.deepStrictEqual(H(undefined,1,{proje:70,satis:30}),[{q:1,parts:{proje:70,satis:30}}]);
-assert.deepStrictEqual(H([{q:1,parts:{proje:70,satis:30}}],3,{proje:50,satis:50}).map(x=>x.q),[1,3]);
-assert.strictEqual(H([{q:1,parts:{proje:70,satis:30}}],3,{proje:70,satis:30}).length,1,'değişiklik yoksa yeni kayıt yok');
-assert.deepStrictEqual(H([{q:1,parts:{proje:70,satis:30}}],3,null)[1].parts,{proje:100});
-assert.deepStrictEqual(H(undefined,1,null),[]);
 assert.deepStrictEqual(JSON.parse(JSON.stringify(c.payDeptChoices('proje',['satis','satinalma','fatura']))),['proje','satis','muhasebe']);
-// 10) ek departman kaldırılınca pay da düşer
-assert(/deptler\.length<2\)\s*\{[^}]*payHistory\(mevcut\[yil\], q, null/.test(html),'kaldırılan departmanın payı sıfırlanır');
-assert(/yil!==recordYear\(\)/.test(html),'hedef uyarısı yanlış yıla yönlendirmez');
+assert(!/payKutusu|payCheck\(/.test(html),'yüzde girişi yok');
 console.log('✅ paylı hesap testleri geçti');

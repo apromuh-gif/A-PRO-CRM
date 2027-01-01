@@ -55,17 +55,21 @@ S.tasks=[{id:'t',assignedTo:'Ali',dueDate:'2027-03-10',completedAt:'2027-05-02',
 assert.strictEqual(E("_QW={from:'2027-04',ay:3}; try{ personelTaskStats('Ali','2027-06',true).total }finally{ _QW=null }"),0);
 assert.strictEqual(c.personelTaskStats('Ali','2027-06',true).total,1,'süzgeç kapalıyken yıl başından');
 assert.strictEqual(E('_QW'),null);
-// 7) paylar: sabit payda sonuç = Σ pay × departman sonucu
+// 7) paylar otomatik: ana %70, yan %30; sonuç = Σ pay × departman sonucu (iki pay da eşik üstünde)
 const u={email:'a@x',displayName:'Ali',department:'satis',extraDepts:['proje'],primBaseByYear:{2027:3}};
-const run=(dept,pay)=>{ const x={...u,department:dept,primPay:pay}; kur(x); S.users.push({email:'p@x',displayName:'P',department:'proje'}); return c.personelPrim(x,'2027-06'); };
-const s1=run('satis'), s2=run('proje'), k=run('satis',{2027:[{q:1,parts:{satis:70,proje:30}}]});
-W(k.earnedToDate,0.7*s1.earnedToDate+0.3*s2.earnedToDate); W(k.ciroKum,0.7*s1.ciroKum+0.3*s2.ciroKum); W(k.base,3); assert(k.earnedToDate>0); assert.strictEqual(k.parts.length,2);
-// 7b) pay yıl ortasında değişirse kaydedilmemiş geçmiş çeyreğin kalitesi kendi payıyla kalır
-E("globalThis.__d={satis:0.9,proje:0.75}; personelCritOran=(k,n,per,d)=>k.kod==='km_tasi'?null:globalThis.__d[d];");
-const iki=(pay)=>{ const x={...u,primBaseByYear:undefined,primPay:pay}; kur(x,{opportunities:[]}); S.users.push({email:'p@x',displayName:'P',department:'proje'}); return c.personelPrim(x,'2027-06'); };
-const bas={2027:[{q:1,parts:{satis:70,proje:30}}]}, deg={2027:[{q:1,parts:{satis:70,proje:30}},{q:2,parts:{satis:20,proje:80}}]};
-const a1=iki(bas), a2=iki(deg);
+const yanIs=aylar=>aylar.map(m=>({id:'y'+m,assignedTo:'Ali',dept:'proje',status:'onaylandi',createdAt:'2027-'+m+'-01',dueDate:'2027-'+m+'-20',completedAt:'2027-'+m+'-19'}));
+const run=(dept,ek,tasks)=>{ const x={...u,department:dept,extraDepts:ek}; kur(x,{tasks}); S.users.push({email:'p@x',displayName:'P',department:'proje'}); return c.personelPrim(x,'2027-06'); };
+const k=run('satis',['proje'],yanIs(['02','05'])); W(k.base,3); assert.strictEqual(k.parts.length,2);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(c.payPartsAt(S.users[0],2027,2))),{satis:0.7,proje:0.30000000000000004});
+assert.strictEqual(c.payPartsAt(S.users[0],2027,3),null,'görev olmayan çeyrek: %100 ana');
+assert.strictEqual(c.payPartsAt(S.users[0],2026,2),null,'2027 öncesi pay yok');
+S.users=[{...u,extraDepts:[]}]; assert.strictEqual(c.payPartsAt(S.users[0],2027,2),null,'ek departman yoksa pay yok');
+// 7b) yan görev bir çeyrekte var diğerinde yok: geçmiş çeyreğin kalitesi kendi payıyla kalır
+E("globalThis.__d={satis:0.9,proje:0.85}; personelCritOran=(k,n,per,d)=>globalThis.__d[d];");
+const iki=aylar=>{ const x={...u,primBaseByYear:undefined}; kur(x,{opportunities:[],tasks:yanIs(aylar)}); S.users.push({email:'p@x',displayName:'P',department:'proje'}); return c.personelPrim(x,'2027-06'); };
+const a1=iki(['02','05']), a2=iki(['02']);
 W(a1.kaliteToplam-a1.kaliteCeyrek, a2.kaliteToplam-a2.kaliteCeyrek); assert(Math.abs(a1.kaliteCeyrek-a2.kaliteCeyrek)>0.01);
+assert.strictEqual(a2.parts,undefined);
 E("globalThis.__q=0.94; personelCritOran=(k,n,per,d)=>k.kod==='km_tasi'?null:globalThis.__q;");
 // 8) 2026 eski formül
 assert.strictEqual(c.personelPrim(kur(ali),'2026-06').kural,undefined);

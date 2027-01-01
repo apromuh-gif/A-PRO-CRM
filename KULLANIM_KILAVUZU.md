@@ -713,15 +713,16 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 
 ## 2027 Prim Kuralı (1 Ocak 2027)
 
-- **Tam Prim maaş sayısıdır:** satış hedefi olan **4 maaş**, hedefsiz personel **2 maaş**. Programa para tutarı girilmez; sonuç "2,50 maaş" biçimindedir. Prim almayacak kişiye 👥 Kullanıcılar'da **0** yazılır.
+- **Tam Prim maaş sayısıdır ve ana göreve göre belirlenir:** satış (hedefi olan) **4 maaş**, proje sorumlusu saha yöneticisi **3 maaş**, diğer herkes **2 maaş**. Programa tutar girilmez; sonuç "2,50 maaş" biçimindedir. Prim almayacak kişide 👥 Kullanıcılar'da **Bu kişi prim almaz** işaretlenir.
+- **Ana / yan görev (otomatik):** ek departmanda o çeyrek görevi olanın primi %70 ana görev, %30 yan görevdir; yüzde girilmez, yan görev yoksa %100 ana görevdir. Birden fazla yan görev %30'u eşit böler. Yan payda satış, servis, şirket ve kârlılık hedefi aranmaz; teklif katkısı hedefi pay kadar küçülür. Ana pay eşiği geçemezse yan pay yarıya iner.
 - **Ciro ve kalite aynı kuralla ödenir:** %80 altı yok · %80'de dörtte biri · %90'da %62,5 · %100'de tamamı.
 - **Şirket kârlılık kapısı (her çeyrek):** 🎯 Hedefler'de yalnız yıllık hedef oran (ör. %25) girilir. Gerçekleşen, Teklif Programı'ndaki onaylı tekliflerde (satış − maliyet) ÷ satış olarak yıl başından otomatik hesaplanır. Sıfır ya da eksi → prim yok; hedefin %80 altı → yarım; üstü → tam. Kesilen tutar sonraki çeyrekte toparlanırsa ödenir. Genel giderler bu orana dahil değildir.
-- **%80 alt sınırı:** satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek hiç prim almaz (kalite ve yönetici payı dahil). Sonraki çeyrekte yakalarsa bekleyen payları ödenir. Hedefsiz personele uygulanmaz.
+- **Eşik:** satışta yıl başından ciro hedefin %80'i, diğer görevlerde çeyrek kalite puanı %80. Eşiği geçemeyen paya yönetici puanı dahil ödeme yapılmaz. Satışta sonraki çeyrekte %80'e ulaşılırsa bekleyen paylar ödenir; kalite eşiği her çeyrek kendi verisiyle ölçülür.
 - **Tahsilat:** hedef, satış kazanılınca sayılır; ciro ve aşım primi yalnız tahsil edilen oranda ödenir. Kalan kısım tahsil edildiği çeyrekte ödenir (yıl geçse de). Fatura vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz.
 - **💶 Tahsilat ekranı:** muhasebe / yönetici her kazanılan işe (satış, servis, bakım) fatura (tarih, tutar, vade) ve gelen ödemeyi (tarih, tutar; €, KDV hariç) girer. € hakedişte "Tahsil edildi" kendiliğinden sayılır; ₺ hakediş ödemesi € karşılığıyla elle girilir. Satışçı kendi işlerinin tahsilat durumunu görür.
 - **Görevsiz kesilen fatura:** "Fatura Edilmemiş İş" listesinde **🧾 Fatura / tahsilat gir** ile faturayı ve ödemeyi girin; iş listeden çıkar. Önceki yılların işleri de girilebilir, primi etkilemez.
 - **Yönetici puanı primin %25’idir** (4 maaşta 1, 2 maaşta 0,5) ve ayrı ödenir. Dört başlık 1–5 puanlanır, ortalaması alınır: kurallara uyum · sorumluluk · şirketi düşünmek · artı değer. Ödenen: 1 → %0 · 2 → %40 · 3 (beklenen) → %75 · 4 → %90 · 5 → %100.
-- **Aşım (yıl sonu, yalnız satış hedefi olanlar):** satış/servis cirosu %100'den %125'e çıktıkça ek 1 maaşa kadar (toplam 5). Şart: yılın kalite puanı en az %80, satışçıda kârlılık en az %80. Teklif katkısı, şirket hedefi ve kârlılık aşım getirmez.
+- **Aşım (yıl sonu, yalnız ana görevi satış olanlar):** satış cirosu %100'den %125'e çıktıkça ek 1 maaşa kadar; yan görevi olanda ana payı kadar (en çok 0,7 maaş). Şart: yılın kalite puanı en az %80, kârlılık en az %80.
 
 ## Yıl Geçişi ve Prim Yılı (26 Aralık 2026)
 

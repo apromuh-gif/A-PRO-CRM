@@ -92,7 +92,8 @@ kurQ(); odeme(S.opportunities[0],40000); odeme(S.opportunities[1],300000); p=pri
 const pu={email:'p@x',displayName:'Pro',department:'proje',evalNA:{2027:{birey_hedef:{reason:'x'},servis_hedef:{reason:'x'}}}};
 const proje=tutar=>{ kur(pu,{evaluations:[{id:'e',personEmail:'p@x',personName:'Pro',period:'2027-03',qScore:3}]}); NOW='2027-04-05'; S.users=[pu]; S.targetsByYear[2027].company=100000;
   S.opportunities=[odeme(opp('a','Veli',100000,'02'),tutar)]; S.proposals=[{id:'q',opportunityId:'a',preparedBy:'Pro',status:'Gönderildi'}]; return c.personelPrim(pu,'2027-03'); };
-const p0=proje(0), p1=proje(100000); assert(p1.ciroOdenecek>0.05,'teklif katkısı ödenir: '+p1.ciroOdenecek); W(p0.ciroOdenecek,0);
+E("globalThis.__q=0.76"); W(proje(100000).ciroOdenecek,0);   // kalite %80 altı: teklif katkısı da ödenmez
+E("globalThis.__q=0.9"); const p0=proje(0), p1=proje(100000); assert(p1.ciroOdenecek>0.05,'teklif katkısı ödenir: '+p1.ciroOdenecek); W(p0.ciroOdenecek,0);
 // teknik: servis ve bakım 0 / %100
 const tek={email:'t@x',displayName:'Tek',department:'teknik'};
 const teknik=(sv,mt)=>{ kur(tek,{evaluations:[{id:'e',personEmail:'t@x',personName:'Tek',period:'2027-03',qScore:3}]}); NOW='2027-04-05'; S.users=[tek]; S.targetsByYear[2027].serviceReps={Tek:20000}; S.targetsByYear[2027].reps={}; S.opportunities=[];

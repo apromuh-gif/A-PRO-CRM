@@ -51,7 +51,7 @@ assert.strictEqual(c._puanMuaf(yon,2026),false);
   hazir([]); NOW='2027-05-20'; assert.strictEqual(await calis(),0,'Haziran/Aralık dışında yok');
   hazir([], [sam], sam); assert.strictEqual(await calis(),0,'personel oturumunda çalışmaz');
   hazir([], [{...sam,isAdmin:true,primBaseByYear:{2027:0}}]); assert.strictEqual(await calis(),0,'prim almayan yönetici');
-  hazir([], [{...sam,department:'satis',extraDepts:['stok'],primPay:{2027:[{q:1,parts:{satis:70,stok:30}}]}}]); assert.strictEqual(await calis(),1,'paylı hesapta depo payı');
+  hazir([], [{...sam,department:'satis',extraDepts:['stok']}]); S.tasks=[{id:'x',assignedTo:sam.displayName,dept:'stok',status:'yapilacak',createdAt:'2027-05-01',dueDate:'2027-05-20'}]; assert.strictEqual(await calis(),1,'paylı hesapta depo payı');
   // ölçüm verisi yüklü değil: önce yüklenir, yüklenemezse görev açılmaz
   E("globalThis.__y=0; loadPerfKpi=async y=>{ globalThis.__y++; if(globalThis.__yukle){ state.perfKpiStatus[y]='ok'; } else state.perfKpiStatus[y]='fail'; };");
   hazir(['2027-03-01']); S.perfKpiStatus={}; c.__yukle=false; assert.strictEqual(await calis(),0,'veri alınamadı → görev yok'); assert.strictEqual(c.__y,1);
