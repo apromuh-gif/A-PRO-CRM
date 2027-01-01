@@ -17718,7 +17718,7 @@ async function p27PuanKaydet(u, year, q, puan, gerekce){
   const cu=state.currentUser||{};
   if(!cu.isAdmin) return 'Yönetici puanını yalnız yönetici girer.';
   if(u.email && u.email===cu.email) return 'Kendi puanınızı giremezsiniz; ikinci yönetici girmelidir.';
-  if(!_quarterClosed(year,q)) return 'Puan çeyrek bittikten sonra girilir.';
+  if(!puanGirilebilir(year,q)) return 'Q'+q+' puanı '+_toTR(puanAcilis(year,q))+' tarihinde açılır.';
   if(!(Number(puan)>=1 && Number(puan)<=5)) return 'Puan (1–5) seçilmelidir.';
   const satir=String(gerekce||'').split('\n').map(x=>x.trim()).filter(Boolean);
   if(satir.length<2) return 'Gerekçe en az iki satır girilmelidir.';
@@ -17898,7 +17898,8 @@ function renderPersonelPerformans(period, isAdmin){
         _periodYear(period)>=PRIM_ODEME_ILK_YIL ? (()=>{ const y=_periodYear(period), q=_periodQuarter(period), e=personelEvalFor(u, _p27Ay(y,q)), itz=_p27Itiraz(u.email,y,q);
           return h('span',{style:{display:'flex',alignItems:'center',gap:'6px',flexWrap:'wrap'}},
             u.email===(state.currentUser||{}).email ? h('span',{style:{fontSize:'11.5px',color:'#b45309'}},'Kendi puanınızı ikinci yönetici girer')
-              : btn('⭐ Q'+q+' Yönetici Puanı'+(e&&e.qScore?': '+e.qScore+'/5':' gir'), ()=>setState({modal:{type:'yoneticiPuan', item:{email:u.email, year:y, q}}}), '#fef3c7','#92400e','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #f59e0b'}),
+              : !puanGirilebilir(y,q) ? h('span',{style:{fontSize:'11.5px',color:'#64748b',fontWeight:'600'}},'⭐ Q'+q+' yönetici puanı '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+' arasında girilir')
+              : btn('⭐ Q'+q+' Yönetici Puanı'+(e&&e.qScore?': '+e.qScore+'/5':' gir (son gün '+_toTR(puanSonGun(y,q))+')'), ()=>setState({modal:{type:'yoneticiPuan', item:{email:u.email, year:y, q}}}), '#fef3c7','#92400e','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #f59e0b'}),
             itz ? h('span',{style:{fontSize:'11px',fontWeight:'800',color:'#dc2626'}},'✋ itiraz var') : h('span'));
         })() :
         isAdmin?h('span',{style:{display:'flex',alignItems:'center',gap:'6px',flexWrap:'wrap'}}, msSel,
@@ -19496,26 +19497,34 @@ async function evalEmailBackfill(){
   }
   if(n) console.info('[evalEmailBackfill] '+n+' değerlendirme kaydına e-posta eklendi.');
 }
+// Yönetici puanı takvimi (1.1.2027): çeyreğin son günü açılır, 5 gün sonrası son gündür.
+function puanAcilis(year, q){ return _quarterEndISO(year, q); }
+function puanSonGun(year, q){ return _addDays(puanAcilis(year,q), 5); }
+function puanGirilebilir(year, q){ return today() >= puanAcilis(year, q); }
+// Puanı henüz girilmemiş kişiler (prim almayan yönetici ve N/A hariç) — yıl kapanışıyla aynı liste.
+function puanBekleyen(year, q){
+  const ay = year+'-'+String(q*3).padStart(2,'0');
+  return personelPeople().filter(u=>((personelScore(u, ay)||{}).rows||[]).some(r=>r.kod==='yonetici' && !r.na) && !_puanMuaf(u, year) && !_p27PuanKaydi(u, year, q));
+}
+// Çeyreğin son gününde yöneticiye görev açar; tüm puanlar girilince görevi kapatır.
 function evalManagerScoreSync(){
-  if(!state.currentUser) return;
-  const n0=new Date(), y=n0.getFullYear(), m=n0.getMonth(); // m: 0-tabanlı
-  const Q_END=[2,5,8,11]; // Mart=2, Haziran=5, Eylül=8, Aralık=11
-  const qIdx=Q_END.indexOf(m); if(qIdx===-1||n0.getDate()<15) return;
-  const q=qIdx+1, key='eval_manuel_'+y+'_Q'+q;
-  if((state.tasks||[]).some(t=>t.dedupeKey===key)) return;
-  const lastDay=new Date(y,m+1,0).getDate();
-  const dueDate=y+'-'+String(m+1).padStart(2,'0')+'-'+lastDay;
-  // Manuel kriter listesi kriter yapısından (yıla göre) üretilir — 2027 yapısı değişince görev açıklaması da güncel kalır.
-  const desc='Personel → çalışan → Performans Değerlendirmesi → dönem seç → ilgili kriteri gir.\n\n'+
-    DEPARTMENTS.map(function(d){
-      const man=evalCriteriaFor(d.v, y).filter(function(c){ return !c.auto; }).map(function(c){ return c.kod==='yonetici' ? 'Yönetici Puanı (1–5)' : c.label; });
-      return man.length ? '• '+d.l+': '+man.join(', ') : '';
-    }).filter(Boolean).join('\n');
+  if(!state.currentUser || !state.currentUser.isAdmin || state.userPrivateReady!==true) return;
+  let y=Number(today().slice(0,4)), q=4;
+  while(q>0 && today() < puanAcilis(y,q)) q--;
+  if(!q){ y--; q=4; }
+  if(y<PRIM_ODEME_ILK_YIL) return;
+  const key='eval_manuel_'+y+'_Q'+q, bekleyen=puanBekleyen(y,q);
+  const gorev=(state.tasks||[]).find(t=>t.dedupeKey===key);
+  if(gorev){
+    if(!bekleyen.length && !taskIsClosed(gorev)) personelSaveDoc('tasks', Object.assign({}, gorev, {status:'tamamlandi', completedAt:today()}));
+    return;
+  }
+  if(!bekleyen.length) return;
   autoCreateTask({ id:key, dedupeKey:key,
-    title:'\u{1F4CA} Performans — manuel kriter girişi Q'+q+' '+y,
-    desc:desc,
+    title:'\u{1F4CA} Yönetici puanı — '+y+' Q'+q,
+    desc:'Personel → Performans → kişinin kartında "Q'+q+' Yönetici Puanı" (1–5 ve en az iki satır gerekçe).\nGiriş: '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+'.\n\nPuanı beklenenler:\n'+bekleyen.map(u=>'• '+u.displayName).join('\n'),
     assignedTo:'Erkan KARACAKALE', dept:'muhasebe', context:'idari',
-    dueDate:dueDate, priority:'yuksek' });
+    dueDate:puanSonGun(y,q), priority:'yuksek' });
 }
 // ═══ PERFORMANS BAREM GÖREV TETİKLEYİCİ (25 Kas 2026) ═══
 // Çeyrek kapandıktan sonraki ay, Band 1/2 tespit edilirse otomatik görev açar.
