@@ -168,7 +168,7 @@ try{
       state.strategy=JSON.parse(JSON.stringify(DEFAULT_STRATEGY));
       state.targetsByYear={[y]:{company:1000,serviceCompany:0,reps:{S:1000},serviceReps:{},profitReps:{S:20},activityReps:{}}};
       state.profitByRep={S:{[y+'-02']:200}}; state.revenueByRep={S:{[y+'-02']:1000}}; state.profitStatus='ok'; state.perfKpiStatus={[y]:'ok'};
-      state.sirketKar={[y]:{hedef:1000,q:{1:250,2:500,3:750,4:1000}}}; state.sirketKarDurum='ok'; state.opportunities=[{id:'o1',tahsilat:{odemeler:[{tarih:y+'-02-15',tutar:1000}]},assignedTo:'S',stage:'KAZANILDI',value:1000,wonAt:y+'-02-10',createdAt:y+'-01-10',sector:DEFAULT_STRATEGY.targetSectors[0]}];
+      state.sirketKar={[y]:{oran:20}}; state.sirketKarDurum='ok'; state.profitStatus='ok'; state.svcProfit={revenueByRep:{Z:{[y+'-01']:100}},profitByRep:{Z:{[y+'-01']:40}}}; state.opportunities=[{id:'o1',tahsilat:{odemeler:[{tarih:y+'-02-15',tutar:1000}]},assignedTo:'S',stage:'KAZANILDI',value:1000,wonAt:y+'-02-10',createdAt:y+'-01-10',sector:DEFAULT_STRATEGY.targetSectors[0]}];
       state.proposals=[]; state.tasks=[]; state.appointments=[];
       state.visits=Array.from({length:240},(_,i)=>({id:'v'+i,assignedTo:'S',date:y+'-01-15'}));
       state.evaluations=[{id:'e1',personName:'S',personEmail:S.email,period:y+'-02',managerScore:5,criteria:{}},{id:'e2',personName:'S',personEmail:S.email,period:y+'-03',qScore:5,criteria:{}}]; };   // 2027+: çeyrek puanı

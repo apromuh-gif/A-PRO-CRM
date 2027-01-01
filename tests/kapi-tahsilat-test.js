@@ -18,12 +18,14 @@ const kur=(u,extra)=>{ Object.assign(S,{users:[u],tasks:[],proposals:[],services
 const ali={email:'a@x',displayName:'Ali',department:'satis'};
 // 2027 şirket kâr kapısı, %80 alt sınırı ve tahsilat (1.1.2027)
 const odeme=(o,tutar,tarih)=>{ o.tahsilat={odemeler:tutar?[{tarih:tarih||'2027-03-01',tutar}]:[]}; return o; };
+const marj=(liste)=>{ S.profitStatus='ok'; S.revenueByRep={X:{}}; S.profitByRep={X:{}}; S.svcProfit={}; liste.forEach((m,i)=>{ const k='2027-'+['02','05','08','11'][i]; S.revenueByRep.X[k]=1000; S.profitByRep.X[k]=m; }); };
+const kum=(oranlar)=>{ let onceki=0; return oranlar.map((o,i)=>{ const t=o*10*(i+1), ay=t-onceki; onceki=t; return ay; }); };   // yıl başından %oran olacak aylık kârlar
 const prim=(q)=>c.personelPrim(ali,'2027-'+['03','06','09','12'][q-1]);
 const kurQ=()=>{ kur(ali,{evaluations:[3,6,9,12].map(m=>({id:'e'+m,personEmail:'a@x',personName:'Ali',period:'2027-'+String(m).padStart(2,'0'),qScore:3,updatedAt:'2027-01-01'}))});
   S.opportunities=[odeme(opp('a','Ali',100000,'02'),100000),odeme(opp('b','Veli',900000,'02'),900000)]; };
 const kaydet=(q,p)=>{ const y=(S.primLedger[2027]=S.primLedger[2027]||{}), a=(y['a@x']=y['a@x']||{quarters:{}}); a.quarters[q]={amount:p.thisQuarterPayable, ciro:p.ciroOdenecek, kalite:p.kaliteOdenecek, kaliteHak:p.kaliteCeyrek, bekleyenIsler:p.bekleyenIsler, gecmis:p.gecmis}; };
-const yil=(kapilar)=>{ kurQ(); S.currentUser={isAdmin:true}; S.sirketKarDurum='ok'; S.sirketKar={2027:{hedef:1000,q:{}}}; let top=0, son=[];
-  kapilar.forEach((g,i)=>{ const q=i+1; NOW=['2027-04-05','2027-07-05','2027-10-05','2027-12-31'][i]; S.sirketKar[2027].q[q]=g===1?1000*q/4:g===0.5?100*q/4:-5; const p=prim(q); kaydet(q,p); top+=p.thisQuarterPayable; son.push(p.thisQuarterPayable); }); return {top,son}; };
+const yil=(kapilar)=>{ kurQ(); S.currentUser={isAdmin:true}; S.sirketKarDurum='ok'; S.sirketKar={2027:{oran:25}}; const ayKar=kum(kapilar.map(g=>g===1?25:g===0.5?10:-5)); let top=0, son=[];
+  kapilar.forEach((g,i)=>{ const q=i+1; NOW=['2027-04-05','2027-07-05','2027-10-05','2027-12-31'][i]; marj(ayKar.slice(0,q)); const p=prim(q); kaydet(q,p); top+=p.thisQuarterPayable; son.push(p.thisQuarterPayable); }); return {top,son}; };
 const tam=yil([1,1,1,1]).top; assert(tam>3);
 W(yil([0.5,0.5,0.5,0.5]).top, tam/2);
 W(yil([0.5,0.5,0.5,1]).top, tam);
@@ -31,7 +33,11 @@ const z=yil([0,1,1,1]); W(z.son[0],0); W(z.top,tam);
 // kâr girilmemiş → bekler; personel oturumunda kapı uygulanmaz ve kâr görünmez
 kurQ(); NOW='2027-04-05'; S.sirketKar={}; let p=prim(1); assert(!p.pass && /kâr kapısı/.test(p.failReason), p.failReason);
 S.currentUser={isAdmin:false}; p=prim(1); assert(p.pass);
-S.currentUser={isAdmin:true}; S.sirketKar={2027:{hedef:1000,q:{1:250,2:500,3:750,4:1000}}};
+S.currentUser={isAdmin:true}; S.sirketKar={2027:{oran:25}}; marj([]); assert(/onaylı teklif yok/.test(prim(1).failReason)); S.profitStatus='fail'; assert(/alınamadı/.test(prim(1).failReason));
+// gerçekleşen: satış + servis, yalnız o yılın çeyrek sonuna kadar
+S.profitStatus='ok'; S.revenueByRep={X:{'2027-02':1000,'2027-07':9000,'2026-05':9000}}; S.profitByRep={X:{'2027-02':300,'2027-07':0,'2026-05':0}}; S.svcProfit={revenueByRep:{Y:{'2027-03':1000}},profitByRep:{Y:{'2027-03':100}}};
+W(c.p27SirketMarj(2027,1),20); W(c.p27SirketKapi(2027,1),1); S.sirketKar={2027:{oran:26}}; W(c.p27SirketKapi(2027,1),0.5); S.svcProfit={};
+S.currentUser={isAdmin:true}; S.sirketKar={2027:{oran:25}}; marj([250,250,250,250]);
 // %80 alt sınırı: Q1'de altında → hiç; Q2'de yakalayınca Q1'in kalite ve yönetici payı da ödenir
 kurQ(); S.opportunities=[odeme(opp('a','Ali',15000,'02'),15000)]; p=prim(1); assert.strictEqual(p.altSinir,0); W(p.thisQuarterPayable,0); assert(p.kesintiSatirlar.some(x=>/%80 altında/.test(x[0]))); kaydet(1,p);
 const q1Hak=p.kaliteCeyrek; NOW='2027-07-05'; S.opportunities.push(odeme(opp('c','Ali',85000,'05'),85000,'2027-05-20'));
@@ -76,7 +82,7 @@ for(const k of ['match /opportunities/{id}','match /services/{id}','match /maint
 console.log('✅ tahsilat erişim kuralı testleri geçti');
 
 // Yıl sonu bekleyen prim her ölçütün KENDİ işlerine bağlanır (toplam = tahsilat bekleyen ciro primi)
-S.currentUser={isAdmin:true}; S.sirketKarDurum='ok'; S.sirketKar={2027:{hedef:1000,q:{1:250,2:500,3:750,4:1000}}};
+S.currentUser={isAdmin:true}; S.sirketKarDurum='ok'; S.sirketKar={2027:{oran:25}}; marj([250,250,250,250]);
 const bekleyenTop=p=>p.bekleyenIsler.reduce((a,x)=>a+x.tutar,0);
 const acikCiro=p=>-(p.kesintiSatirlar.find(x=>/Tahsilatı bekleyen/.test(x[0]))||['',0])[1];
 kurQ(); NOW='2027-12-31'; odeme(S.opportunities[1],0); p=prim(4);   // kendi işi tam tahsil, başkasınınki hiç

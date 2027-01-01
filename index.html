@@ -1744,7 +1744,7 @@ let state = {
   targetsByYear: {},                     // { '2026': {company,reps,...}, '2027': {...} } — yıl bazlı hedefler
   fiscalYear: new Date().getFullYear(),  // aktif mali yıl (prim/hedef bu yıla göre hesaplanır)
   activeFiscalYear: new Date().getFullYear(), // GLOBAL aktif mali yıl (settings/config; mercek + yeni kayıt damgası)
-  sirketKar: {},                         // { yıl: {hedef, q:{1..4: yıl başından gerçekleşen kâr}} } — yalnız yönetici
+  sirketKar: {},                         // { yıl: {oran: hedef teklif kârlılığı %} } — yalnız yönetici
   primLedger: {},                        // { yıl: { isim: { paid, quarters:{Q:{amount,earned,skor,date}} } } }
   profitByRep: {}, revenueByRep: {},     // Teklif Programı'ndan ham kâr+ciro (YTD kümülatif blended marj için)
   geminiKey: '',
@@ -6286,13 +6286,15 @@ function buildTargetsModal() {
 
     const _ky=recordYear(), karlar={};
     [_ky-1,_ky].filter(y=>y>=PRIM_ODEME_ILK_YIL).forEach(y=>{
-      const kar=karlar[y]=JSON.parse(JSON.stringify((state.sirketKar||{})[y]||{})); kar.q=kar.q||{};
-      const kutu=(ad, deger, yaz)=>{ const el=h('input',{type:'number',style:{width:'100%',boxSizing:'border-box',padding:'8px',border:'1px solid #b0c8e0',borderRadius:'8px',fontSize:'14px',fontWeight:'700'}}); el.value=deger===undefined||deger===null?'':deger; el.addEventListener('input',()=>yaz(el.value===''?'':Number(el.value))); return field(ad, el); };
+      const kar=karlar[y]={oran:((state.sirketKar||{})[y]||{}).oran};
+      const el=h('input',{type:'number',placeholder:'örn. 25',style:{width:'100%',boxSizing:'border-box',padding:'8px',border:'1px solid #b0c8e0',borderRadius:'8px',fontSize:'14px',fontWeight:'700'}});
+      el.value=kar.oran||''; el.addEventListener('input',()=>{ kar.oran=el.value===''?'':Number(el.value); });
+      const yuzde=q=>{ const m=today()<y+'-'+String(q*3-2).padStart(2,'0')+'-01' ? null : p27SirketMarj(y,q); return 'Q'+q+': '+(m==null?'—':'%'+m.toFixed(1).replace('.',',')); };
       container.appendChild(h('div',{style:{marginTop:'14px',background:'#fffbeb',border:'2px solid #f59e0b',borderRadius:'12px',padding:'12px'}},
-        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kâr kapısı — '+y+' (yalnız yönetici görür)'),
-        h('div',{style:{fontSize:'12px',color:'#451a03',marginBottom:'8px'}},'Çeyrek kârı YIL BAŞINDAN toplamdır (muhasebeden). Zarar → prim yok · hedef diliminin %80 altı → yarım · üstü → tam. Boş çeyreğin primi bekler.'),
-        kutu('Yıllık şirket kâr hedefi (€)', kar.hedef, v=>kar.hedef=v),
-        ...[1,2,3,4].map(q=>kutu('Q'+q+' sonu gerçekleşen kâr (€, zararsa eksi)', kar.q[q], v=>kar.q[q]=v))));
+        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kârlılık hedefi — '+y+' (yalnız yönetici görür)'),
+        h('div',{style:{fontSize:'12px',color:'#451a03',marginBottom:'8px'}},'Gerçekleşen, onaylı tekliflerin satış ve maliyetinden otomatik hesaplanır (yıl başından). Kârlılık yoksa prim yok · hedefin %80 altı → yarım · üstü → tam.'),
+        field('Hedef kârlılık (%)', el),
+        h('div',{style:{fontSize:'12px',color:'#334155',fontWeight:'700'}}, state.profitStatus==='ok' ? 'Gerçekleşen (otomatik): '+[1,2,3,4].map(yuzde).join(' · ') : '⚠ Teklif Programı kâr verisi henüz alınamadı.')));
     });
     // Kaydet / Kapat
     container.appendChild(
@@ -6891,7 +6893,8 @@ function buildFaturaModal(yokIds, kismiIds){
     const acik=tasks.filter(t=>t.linkId===id && String(t.title||'').indexOf('Fatura')>=0 && !taskIsClosed(t));
     const durum=(kismi?'Kısmi fatura · ':'')+(acik.length ? 'Açık fatura görevi: '+acik.map(t=>(t.assignedTo||'-')+(t.dueDate?' ('+_toTR(t.dueDate)+')':'')).join(', ') : kismi ? 'Devamı faturalanacak' : 'Fatura görevi henüz açılmadı');
     return [ btn(o.title||'(başlıksız)',()=>setState({modal: o.execActive ? {type:'proje',oppId:o.id} : {type:'opportunity',item:o}}),'#eff6ff','#1d4ed8','5px 9px',{fontSize:'12px',textAlign:'left'}),
-      _custName(o.customerId)||'-', eur(Number(o.value)||0), o.wonAt?_toTR(String(o.wonAt).slice(0,10)):'-', o.assignedTo||'-', durum ];
+      _custName(o.customerId)||'-', eur(Number(o.value)||0), o.wonAt?_toTR(String(o.wonAt).slice(0,10)):'-', o.assignedTo||'-',
+      _tahsilYetki() ? h('div',{}, h('div',{style:{marginBottom:'4px'}},durum), btn('🧾 Fatura / tahsilat gir',()=>setState({modal:{type:'tahsilat',sec:'opportunities/'+id}}),'#1d4ed8','#fff','4px 9px',{fontSize:'11px'})) : durum ];
   };
   const head=['İş','Müşteri','Tutar','Kazanılma','Sorumlu','Fatura durumu'];
   const yok=yokIds.map(i=>satir(i,false)).filter(Boolean), kismi=kismiIds.map(i=>satir(i,true)).filter(Boolean);
@@ -6908,6 +6911,9 @@ function faturaDurumu(y, inRange){
   const yok=[], kismi=[];
   won.forEach(o=>{
     const ts=tasks.filter(t=>t.linkId===o.id), fat=ts.filter(t=>String(t.title||'').indexOf('Fatura')>=0), hk=o.hakedisler||[];
+    // 💶 Tahsilat'a girilen fatura esastır (görevsiz kesilen fatura): tamamı girildiyse listeden çıkar.
+    const kesilen=((o.tahsilat||{}).faturalar||[]).reduce((a,f)=>a+(Number(f.tutar)||0),0);
+    if(kesilen>0){ if(kesilen<(Number(o.value)||0)-0.5) kismi.push(o); return; }
     if(!fat.some(taskIsClosed)) yok.push(o);
     else if(fat.some(t=>!taskIsClosed(t)) || ts.some(t=>/^sevkiyat_/.test(t.dedupeKey||'') && !taskIsClosed(t))
       || (hk.length && (projIsActive(o) || hk.some(x=>Number(x.amount)>0 && !_HK_FATURA_SONRASI[x.status])))) kismi.push(o);
@@ -11612,14 +11618,28 @@ function p27Odeme(ciroKum, ciroOdenen, kalite){
 }
 // ═══ 2027 KURAL ÇEKİRDEĞİ SONU ═══
 // ═══ 2027 ŞİRKET KÂR KAPISI · %80 ALT SINIRI · TAHSİLAT (1 Ocak 2027) ═══
-// Kapı (yıl başından kâr, çeyrek hedef dilimine): zarar → 0 · hedefin %80 altı → ½ · üstü → tam · veri yok → null (çeyrek bekler).
-// Kâr verisi yalnız yöneticide (settings/sirketKar); personel oturumunda kapı uygulanmaz, tutar da gösterilmez.
+// Kapı: şirketin yıl başından çeyrek sonuna TEKLİF kârlılığı (onaylı tekliflerde satış − net maliyet ÷ satış; satış + servis)
+// hedef orana bakılır: ≤0 → 0 · hedefin %80 altı → ½ · üstü → tam · hedef ya da veri yok → null (çeyrek bekler).
+// Gerçekleşen elle girilmez. Hedef yalnız yöneticide (settings/sirketKar); personel oturumunda kapı uygulanmaz.
+function p27SirketMarj(year, q){
+  const svc=state.svcProfit||{}; let kar=0, ciro=0;
+  [[state.profitByRep, state.revenueByRep], [svc.profitByRep, svc.revenueByRep]].forEach(([pr, rv])=>Object.keys(rv||{}).forEach(ad=>Object.keys(rv[ad]||{}).forEach(k=>{
+    if(Number(k.slice(0,4))!==Number(year) || Number(k.slice(5,7))>q*3) return;
+    ciro+=Number(rv[ad][k])||0; kar+=Number(((pr||{})[ad]||{})[k])||0;
+  })));
+  return ciro>0 ? kar/ciro*100 : null;
+}
+function p27KapiEksik(year, q){
+  if(state.sirketKarDurum==='fail') return 'şirket kârlılık hedefi okunamadı';
+  if(!(Number(((state.sirketKar||{})[year]||{}).oran)>0)) return year+' şirket kârlılık hedefi (%) girilmemiş (🎯 Hedefler)';
+  if(state.profitStatus!=='ok') return 'Teklif Programı kâr verisi alınamadı';
+  return p27SirketMarj(year, q)==null ? 'Q'+q+' sonuna kadar onaylı teklif yok' : '';
+}
 function p27SirketKapi(year, q){
   if(!(state.currentUser||{}).isAdmin) return 1;
-  if(state.sirketKarDurum==='fail') return null;
-  const r=(state.sirketKar||{})[year]||{}, hedef=Number(r.hedef), g=(r.q||{})[q];
-  if(!(hedef>0) || g===undefined || g===null || g==='') return null;
-  return Number(g)<=0 ? 0 : Number(g) < 0.80*hedef*q/4-1e-9 ? 0.5 : 1;
+  if(p27KapiEksik(year, q)) return null;
+  const hedef=Number(state.sirketKar[year].oran), g=p27SirketMarj(year, q);
+  return g<=0 ? 0 : g < 0.80*hedef-1e-9 ? 0.5 : 1;
 }
 async function loadSirketKar(){
   try{ const sn=await db.collection('settings').doc('sirketKar').get(); state.sirketKar=(sn.exists&&sn.data())||{}; state.sirketKarDurum='ok'; }
@@ -11911,7 +11931,7 @@ function _p27PrimHesap(person, period, karar, kesim){
   const ciroTahsil=rows.filter(r=>r.ciro).reduce((a,r)=>a+r.amt*p27TahsilOrani(p27KodIsleri(r.kod, name, isler), kesim),0)
     + (overDue ? asim*p27TahsilOrani(kisiIs, kesim) : 0);
   const kapi=p27SirketKapi(year, quarter), carpan=(kapi==null?0:kapi)*altSinir;
-  if(kapi==null) bekliyor.push('Şirket kâr kapısı: '+year+' kâr hedefi ve Q'+quarter+' gerçekleşen kâr girilmemiş (🎯 Hedefler)');
+  if(kapi==null) bekliyor.push('Şirket kâr kapısı: '+p27KapiEksik(year, quarter));
   const onceki=alan=>[1,2,3].filter(k=>k<quarter).reduce((a,k)=>a+(defter[k] ? Number(alan==='ciro' && defter[k].ciro==null ? defter[k].amount : defter[k][alan])||0 : 0),0);
   const ciroOdenen=onceki('ciro'), kaliteOdenen=onceki('kalite');
   const o=p27Odeme(carpan*ciroTahsil, ciroOdenen, Math.max(0, carpan*kaliteToplam-kaliteOdenen));
@@ -11929,7 +11949,7 @@ function _p27PrimHesap(person, period, karar, kesim){
   const paidBefore=_paidBeforeQuarter(year, person, quarter);
   const earned=ciroKum+overAmount+kaliteToplam;
   const kesintiSatirlar=(ciroHak-ciroTahsil>0.005 ? [['Tahsilatı bekleyen ciro primi (henüz ödenmez)', ciroTahsil-ciroHak]] : [])
-    .concat(kapi!=null && kapi<1 ? [['Şirket kâr kapısı: '+(kapi?'yarım ödenir':'zarar, ödenmez'), (ciroTahsil+kaliteToplam)*(kapi-1)]] : [])
+    .concat(kapi!=null && kapi<1 ? [['Şirket kâr kapısı: '+(kapi?'yarım ödenir':'kârlılık yok, ödenmez'), (ciroTahsil+kaliteToplam)*(kapi-1)]] : [])
     .concat(!altSinir ? [['Ciro hedefi yıl başından %80 altında: ödenmez', -(ciroTahsil+kaliteToplam)*(kapi==null?0:kapi)]] : [])
     .concat(gecmisTop>0 ? [['Geçmiş yıl tahsilatından prim', gecmisTop]] : []);
   const bekliyorTek=[...new Set(bekliyor)];
@@ -11938,7 +11958,7 @@ function _p27PrimHesap(person, period, karar, kesim){
   const breakdown={}; rows.forEach(r=>{ breakdown[r.kod]=(breakdown[r.kod]||0)+r.amt; });
   const karKisi=rows.some(r=>r.kod==='karlilik') && Number((targetsForYear(year).profitReps||{})[name])>0;
   return { ...skorlar, kural:2027, rows, avail:rows, missing, parts:parts.length>1?parts:undefined, cfg:{...mainCfg, threshold:0.80},
-    pass, failReason: pass?'' : bekliyorTek.length ? 'Çeyrek bekliyor — '+bekliyorTek.join(' · ') : carpan===0 && !altSinir ? 'Ciro hedefi yıl başından %80 altında' : carpan===0 ? 'Şirket bu dönemde zararda' : ciroHak>ciroTahsil+0.005 ? 'Kazanılan işlerin tahsilatı bekleniyor' : 'Ciro ve kalite %80 eşiğinin altında',
+    pass, failReason: pass?'' : bekliyorTek.length ? 'Çeyrek bekliyor — '+bekliyorTek.join(' · ') : carpan===0 && !altSinir ? 'Ciro hedefi yıl başından %80 altında' : carpan===0 ? 'Şirket kârlılığı sıfır ya da eksi' : ciroHak>ciroTahsil+0.005 ? 'Kazanılan işlerin tahsilatı bekleniyor' : 'Ciro ve kalite %80 eşiğinin altında',
     gateOk:puan>=0.80-1e-9, covOk:olculen>=0.70-1e-9, coverage:olculen, skorGate:puan, minCoverage:0.70,
     kalemler:[].concat(...Object.keys(sim).map(d=>sim[d].x.kalite.map(i=>({...i, dept:d, pay:sim[d].pay})))),
     ekSatirlar:[['Önceki çeyreklerin kalite payı', kaliteToplam-kaliteCeyrek], ['Kayıtlı kalite tutarı ile güncel veri farkı', kaliteCeyrek-rows.filter(r=>!r.ciro).reduce((a,r)=>a+r.amt,0)]].filter(x=>Math.abs(x[1])>0.005),
@@ -18352,7 +18372,7 @@ function renderPerfMe(){
 
 const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır: satış hedefi olan 4, hedefsiz 2 maaş. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
   + 'Ölçülen kalite ağırlığı %70 altıysa yönetim kararı gerekir. Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. '
-  + 'Satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek prim almaz. Ciro primi tahsil edilen oranda ödenir; vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz. Şirket zarardaysa prim ödenmez, kâr hedefinin %80 altındaysa yarısı ödenir (sonraki çeyrekte toparlanırsa fark ödenir). Aşım yalnız yıl sonunda ve satış hedefi olanlara: satış/servis cirosu %100’den %125’e çıktıkça ek 1 maaşa kadar (kalite en az %80, satışçıda kârlılık en az %80). Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
+  + 'Satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek prim almaz. Ciro primi tahsil edilen oranda ödenir; vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz. Şirketin yıl başından teklif kârlılığı sıfır ya da eksiyse prim ödenmez, hedefin %80 altındaysa yarısı ödenir (sonraki çeyrekte toparlanırsa fark ödenir). Aşım yalnız yıl sonunda ve satış hedefi olanlara: satış/servis cirosu %100’den %125’e çıktıkça ek 1 maaşa kadar (kalite en az %80, satışçıda kârlılık en az %80). Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
 function renderPersonelPrim(period){
   const people = personelPeople();
   if(!people.length){
@@ -18535,7 +18555,9 @@ const _tahsilYetki = () => { const cu=state.currentUser||{}; const u=(state.user
 function _tahsilKayitlar(){
   const y=PRIM_ODEME_ILK_YIL, out=[];
   const ekle=(kol, rec, ad, deger)=>{ if(deger>0) out.push({kol, rec, ad, deger}); };
-  (state.opportunities||[]).filter(o=>o.stage==='KAZANILDI' && _isSalesOpp(o) && recFY(o)>=y).forEach(o=>ekle('opportunities', o, o.title||'', Number(o.value)||0));
+  // Önceki yıllardan faturası açıkta kalan işler de girilebilir (prim 2027'den önceki işleri saymaz).
+  const fd=faturaDurumu(9999), acikEski=new Set(fd.yok.concat(fd.kismi).map(o=>o.id));
+  (state.opportunities||[]).filter(o=>o.stage==='KAZANILDI' && _isSalesOpp(o) && (recFY(o)>=y || o.tahsilat || acikEski.has(o.id))).forEach(o=>ekle('opportunities', o, o.title||'', Number(o.value)||0));
   (state.services||[]).filter(s=>_svcIsWon(s) && recFY(s)>=y).forEach(s=>ekle('services', s, s.jobName||s.title||'Servis', Number(s.amount)||0));
   (state.maintenances||[]).forEach(m=>ekle('maintenances', m, 'Bakım sözleşmesi', _maintWonEntries(m).filter(t=>Number(t.year)>=y).reduce((a,t)=>a+(Number(t.amount)||0),0)));
   return out;
@@ -18562,7 +18584,7 @@ function buildTahsilatModal(){
         h('div',{}, h('div',{style:{fontWeight:'700',fontSize:'13px'}},k.ad), h('div',{style:kucuk},(_custName(k.rec.customerId)||'')+' · '+(k.rec.assignedTo||'-')+' · '+eur(k.deger))),
         h('div',{style:{textAlign:'right',whiteSpace:'nowrap'}}, h('div',{style:{fontWeight:'800',color:y>=100?'#16a34a':y?'#d97706':'#64748b'}},'%'+y+' tahsil'),
           g ? h('div',{style:{fontSize:'11px',color:'#dc2626',fontWeight:'700'}},'vadesi '+g+' gün geçti'+(g>180?' · ciroya sayılmaz':'')) : h('span'))); }))
-      : h('div',{style:kucuk},'Henüz kazanılmış iş yok (2027 ve sonrası).')
+      : h('div',{style:kucuk},'Fatura ya da tahsilat girilecek iş yok.')
   ), kapat, '640px');
   const t=x.rec.tahsilat||{}, F=t.faturalar||[], O=t.odemeler||[];
   const d=state.modal.draft || (state.modal.draft={f:{tarih:'',tutar:'',vade:''}, o:{tarih:'',tutar:''}});

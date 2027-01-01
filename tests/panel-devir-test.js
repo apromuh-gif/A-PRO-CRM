@@ -54,3 +54,11 @@ eq('rapor: NO GO fırsat ve teklifi hiçbir toplamda yok',[500,40,70],[r2.totalP
 eq('kayıp bildirimi yalnız KAÇTI',true,/o\.stage==='KAÇTI' && o\.stageAt[^\n]*\n\s*showNotification\('opp_lose_'/.test(html));
 eq('rapor: bekleyen teklif devreder, onaylanan devretmez',[70,30],[r.propPending,r.propWon]);
 console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);
+
+// 💶 Tahsilat'a girilen fatura esastır: tamamı → listeden çıkar, eksik → kısmi
+{ const o=ctx.state.opportunities.find(x=>x.id==='hic'), v=o.value;
+  o.value=451; o.tahsilat={faturalar:[{tutar:451}]}; let r=ctx.faturaDurumu(2027);
+  require('assert').ok(!r.yok.some(x=>x.id==='hic') && !r.kismi.some(x=>x.id==='hic'));
+  o.tahsilat={faturalar:[{tutar:100}]}; r=ctx.faturaDurumu(2027);
+  require('assert').ok(r.kismi.some(x=>x.id==='hic') && !r.yok.some(x=>x.id==='hic'));
+  delete o.tahsilat; o.value=v; console.log('✅ tahsilat faturası listesi testi geçti'); }
