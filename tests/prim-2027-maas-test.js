@@ -7,6 +7,7 @@ let NOW='2027-07-20';
 class D extends Date{ constructor(...a){ a.length?super(...a):super(NOW+'T12:00:00'); } static now(){ return new D().getTime(); } }
 const c={console:{log(){},warn(){},error(){}},setTimeout:()=>0,setInterval:()=>0,clearTimeout(){},window:el(),document:el(),navigator:el(),localStorage:{getItem:()=>null,setItem(){}},sessionStorage:{getItem:()=>null,setItem(){}},firebase:el(),location:el(),fetch:()=>new Promise(()=>{}),Intl,Date:D,Math,JSON};
 vm.createContext(c); vm.runInContext(main+'\n;globalThis.__S=state;globalThis.__E=code=>eval(code);',c); c.window={};
+c.__E("p27SirketMarj=()=>100");   // kâr kapısı açık (ayrı test edilir)
 const S=c.__S, E=c.__E, W=(x,y)=>assert(Math.abs(x-y)<1e-6, x+' ≠ '+y);
 E("_cumMarginPct=()=>18; globalThis.__q=0.76; personelCritOran=(k,n,per,d)=>k.kod==='km_tasi'?null:globalThis.__q;");
 const opp=(id,who,value,ay)=>({id,assignedTo:who,value,stage:'KAZANILDI',wonAt:'2027-'+ay+'-10',createdAt:'2027-'+ay+'-01',fiscalYear:2027,salesType:'proje',title:id});
@@ -107,4 +108,8 @@ kur(ali); S.targetsByYear[2027].karOran=10; S.targetsByYear[2027].profitReps={Al
 delete S.targetsByYear[2027].karOran; S.sirketKar={2027:{oran:12}}; T(c.karHedef(2027,'Ali'),12,'yöneticide kapı oranı'); S.sirketKar={}; T(c.karHedef(2027,'Ali'),0);
 // aktivite hedefi: boşsa 20, yan görevli çeyrekte ana payı kadar
 hazir([gorev('02')],'2027-04-05'); T(c.aktiviteHedef('Ali','2027-03'),14,'20 × %70'); hazir([],'2027-04-05'); T(c.aktiviteHedef('Ali','2027-03'),20);
+// kâr kapısı personel ekranında da yönetici ekranıyla aynı (hedef: targets.karOran)
+{ const gor=(admin,marj)=>{ E("p27SirketMarj=()=>"+marj); S.currentUser={isAdmin:admin}; S.profitStatus='ok'; S.sirketKarDurum=admin?'ok':'fail'; S.sirketKar=admin?{2027:{oran:25}}:{}; S.targetsByYear={2027:{karOran:25}}; return c.p27SirketKapi(2027,1); };
+  for(const [m,beklenen] of [[-1,0],[17.5,0.5],[20,1],[30,1]]){ T(gor(true,m),beklenen,'yönetici '+m); T(gor(false,m),beklenen,'personel '+m); }
+  gor(false,30); delete S.targetsByYear[2027].karOran; assert.strictEqual(c.p27SirketKapi(2027,1),null,'oran yoksa personelde de bekler'); }
 console.log('✅ maaş bazlı prim testleri geçti');

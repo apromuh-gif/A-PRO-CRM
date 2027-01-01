@@ -8,6 +8,7 @@ let NOW='2027-10-20';
 class D extends Date{ constructor(...a){ a.length?super(...a):super(NOW+'T12:00:00'); } static now(){ return new D().getTime(); } }
 const c={console:{log(){},warn(){},error(){}},setTimeout:()=>0,setInterval:()=>0,clearTimeout(){},window:el(),document:el(),navigator:el(),localStorage:{getItem:()=>null,setItem(){}},sessionStorage:{getItem:()=>null,setItem(){}},firebase:el(),location:el(),fetch:()=>new Promise(()=>{}),Intl,Date:D,Math,JSON};
 vm.createContext(c); vm.runInContext(main+'\n;globalThis.__S=state;globalThis.__E=code=>eval(code);',c); c.window={};
+c.__E("p27SirketMarj=()=>100");   // kâr kapısı açık (ayrı test edilir)
 const S=c.__S, E=c.__E;
 const ali={email:'a@x',displayName:'Ali',department:'saha'};
 const q2=(kod,dept)=>E("_QW={from:'2027-04',ay:3}; try{ personelCritOran(evalCriteriaFor('"+dept+"',2027).find(k=>k.kod==='"+kod+"')||{kod:'"+kod+"',auto:true},'Ali','2027-06','"+dept+"',null,null) }finally{ _QW=null }");
