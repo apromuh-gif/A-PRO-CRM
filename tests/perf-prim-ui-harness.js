@@ -4,7 +4,7 @@
 (function(){
 if(typeof state==='undefined' || typeof db==='undefined'){ console.log('Bu düzenek canlı CRM sayfasında (tarayıcı konsolu) çalışır; Node ile çalışmaz. Dosyanın başındaki nota bakın.'); return 'TARAYICI_GEREKLI'; }
 const RD=Date;
-const KEYS=['activeFiscalYear','personelTab','personelPeriod','tab','users','tasks','opportunities','proposals','services','maintenances','visits','appointments','fieldReports','evaluations','targetsByYear','profitByRep','revenueByRep','profitStatus','perfKpi','perfKpiStatus','primLedger','strategy','evalConfig','testMode','sandbox'];
+const KEYS=['view','loading','currentUser','activeFiscalYear','personelTab','personelPeriod','tab','users','tasks','opportunities','proposals','services','maintenances','visits','appointments','fieldReports','evaluations','targetsByYear','profitByRep','revenueByRep','profitStatus','perfKpi','perfKpiStatus','primLedger','strategy','evalConfig','testMode','sandbox'];
 const before={opp:(state.opportunities||[]).length,tasks:(state.tasks||[]).length,ev:(state.evaluations||[]).length,users:(state.users||[]).length};
 const had={}, saved={}; KEYS.forEach(k=>{ had[k]=Object.prototype.hasOwnProperty.call(state,k); saved[k]=state[k]; });
 const dbColl=db.collection;
@@ -94,6 +94,8 @@ function runUI(Y,mo,day,per,tweak,fn){
   KEYS.forEach(k=>{ if(k in F) state[k]=F[k]; });
   state.activeFiscalYear=Y; state.personelTab='prim'; state.personelPeriod=per; state.tab='personel';
   state.testMode=true; state.sandbox=true;
+  // Giriş yapılmamış (yerel) sayfada render() giriş formunu çizer ve kartlar bulunamaz: uygulama ekranı taklit edilir, sonra geri yüklenir.
+  if(!state.currentUser || state.view!=='app'){ state.view='app'; state.loading=false; state.currentUser={isAdmin:true, displayName:'ZT Yönetici', email:'zt-yon@test.local'}; }
   F.users.forEach(u=>PMOD.primOpen[u.email]=true);
   db.collection=function(){ throw new Error('ZT: veritabanı erişimi engellendi'); };
   setNow(Y,mo,day);
