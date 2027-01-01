@@ -6323,7 +6323,7 @@ function buildTargetsModal() {
             if(!(Number(targets.teklifOran)>0)) targets.teklifOran=0.8;
             if(!(Number(targets.teklifKisi)>0)) targets.teklifKisi=state.users.filter(u=>u.active!==false&&u.department==='proje').length;
           }
-          if(karlar[_ky]) targets.karOran = karlar[_ky].oran||'';   // personel kendi kârlılık puanını bu kopyayla görür
+          if(karlar[_ky] && state.sirketKarDurum!=='fail') targets.karOran = karlar[_ky].oran||'';   // personel kendi kârlılık puanını bu kopyayla görür
           await saveTargets(targets);
           setState({modal:null});
         }, 'linear-gradient(135deg,#2563eb,#1d4ed8)', '#fff', '12px 18px', {flex:'1',fontSize:'15px',fontWeight:'700',borderRadius:'10px'}),
@@ -6349,7 +6349,7 @@ function primAlmazKutusu(eu, yil){
   cb.checked=!!eu._primAlmaz; cb.addEventListener('change',()=>{ eu._primAlmaz=cb.checked; });
   return h('div',{style:{background:'#fffbeb',border:'2px solid #f59e0b',borderRadius:'12px',padding:'12px 14px',margin:'6px 0 14px'}},
     h('div',{style:{fontSize:'14px',fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'💰 Prim — '+yil),
-    h('div',{style:{fontSize:'12px',color:'#451a03',lineHeight:'1.5',marginBottom:'8px'}},'Tutar girilmez. Tam Prim ana göreve göre otomatiktir: satış (hedefi olan) 4 · proje sorumlusu saha yöneticisi 3 · diğer 2 maaş. Ek departmanda görevi olan çeyrekte pay kendiliğinden %70 ana, %30 yan görev olur (satış yan görevi prime girmez).'),
+    h('div',{style:{fontSize:'12px',color:'#451a03',lineHeight:'1.5',marginBottom:'8px'}},'Tutar girilmez. Tam Prim ana göreve göre otomatiktir: satış (hedefi olan) 4 · proje sorumlusu saha yöneticisi 3 · diğer 2 maaş. Ek departmanda görevi olan çeyrekte pay kendiliğinden %70 ana, %30 yan görev olur (satış, yan görev olarak pay doğurmaz).'),
     h('label',{style:{display:'flex',alignItems:'center',gap:'8px',fontSize:'14px',fontWeight:'800',color:'#1f2937',cursor:'pointer'}},cb,h('span',{},'Bu kişi prim almaz')));
 }
 function buildAdminModal() {
@@ -18269,7 +18269,7 @@ function renderPerfMe(){
   return h('div',{}, head, note, statusCard, actsCard, critCard, badgeCard);
 }
 
-const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır ve ana göreve göre belirlenir: satış (hedefi olan) 4, proje sorumlusu saha yöneticisi 3, diğer herkes 2 maaş. Yan departmanda görevi olan çeyrekte pay %70 ana, %30 yan görevdir; satış yalnız ana görevse prime girer. Kârlılık şirket kârlılık oranıyla ölçülür. Satışta hedefin, diğer görevlerde kalite puanının %80 altında kalan paya yönetici puanı dahil ödeme yapılmaz; ana pay tutmazsa yan pay yarıya iner. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
+const P27_KURAL_METNI = 'Tam Prim maaş sayısıdır ve ana göreve göre belirlenir: satış (hedefi olan) 4, proje sorumlusu saha yöneticisi 3, diğer herkes 2 maaş. Yan departmanda görevi olan çeyrekte pay %70 ana, %30 yan görevdir; satış, yan görev olarak pay doğurmaz. Kârlılık şirket kârlılık oranıyla ölçülür. Satışta hedefin, diğer görevlerde kalite puanının %80 altında kalan paya yönetici puanı dahil ödeme yapılmaz; ana pay tutmazsa yan pay yarıya iner. Ciro (her hedef ayrı, yıl başından birikimli çeyrek dilimine oranla) ve kalite (yalnız o çeyreğin verisi) AYNI eğriyle ödenir: %80 altı 0, %80’de %25, %100’de tam, arası doğrusal (kârlılık, bireysel satış %80 ise ödenir). Yönetici puanı her kişide primin %25’idir ve ayrı ödenir (dört başlığın ortalaması: 1=%0, 2=%40, 3=%75, 4=%90, 5=%100). '
   + 'Ölçülen kalite ağırlığı %70 altıysa yönetim kararı gerekir. Ödenecek = yıl başından ciro − ödenen ciro (eksiye düşmez) + bu çeyreğin kalite payı. '
   + 'Satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek prim almaz. Ciro primi tahsil edilen oranda ödenir; vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz. Şirketin yıl başından teklif kârlılığı sıfır ya da eksiyse prim ödenmez, hedefin %80 altındaysa yarısı ödenir (sonraki çeyrekte toparlanırsa fark ödenir). Aşım yalnız yıl sonunda ve satış hedefi olanlara: satış/servis cirosu %100’den %125’e çıktıkça ek 1 maaşa kadar (kalite en az %80, satışçıda kârlılık en az %80). Ödenen çeyrek geri alınmaz. Çeyrek primi çeyrek kapandıktan sonra kaydedilir. Stok sayımı 6 ayda bir zorunludur.';
 function renderPersonelPrim(period){
