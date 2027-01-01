@@ -1892,6 +1892,11 @@ async function loadCollection(name) {
 }
 
 async function saveDoc(collection, id, data) {
+  // Fatura/tahsilat yalnız 💶 Tahsilat ekranından değişir: kaydı tümden yazan formlar eski ya da boş değerle ezemez.
+  if(collection==='opportunities' || collection==='services' || collection==='maintenances'){
+    const cur=(state[collection]||[]).find(x=>String(x.id)===String(id));
+    if(cur){ data=Object.assign({}, data); if(cur.tahsilat) data.tahsilat=cur.tahsilat; else delete data.tahsilat; }
+  }
   await db.collection(collection).doc(String(id)).set(data);
 }
 
@@ -6279,22 +6284,23 @@ function buildTargetsModal() {
       );
     });
 
-    const _ky=recordYear(), kar=JSON.parse(JSON.stringify((state.sirketKar||{})[_ky]||{})); kar.q=kar.q||{};
-    if(_ky>=PRIM_ODEME_ILK_YIL){
+    const _ky=recordYear(), karlar={};
+    [_ky-1,_ky].filter(y=>y>=PRIM_ODEME_ILK_YIL).forEach(y=>{
+      const kar=karlar[y]=JSON.parse(JSON.stringify((state.sirketKar||{})[y]||{})); kar.q=kar.q||{};
       const kutu=(ad, deger, yaz)=>{ const el=h('input',{type:'number',style:{width:'100%',boxSizing:'border-box',padding:'8px',border:'1px solid #b0c8e0',borderRadius:'8px',fontSize:'14px',fontWeight:'700'}}); el.value=deger===undefined||deger===null?'':deger; el.addEventListener('input',()=>yaz(el.value===''?'':Number(el.value))); return field(ad, el); };
       container.appendChild(h('div',{style:{marginTop:'14px',background:'#fffbeb',border:'2px solid #f59e0b',borderRadius:'12px',padding:'12px'}},
-        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kâr kapısı — '+_ky+' (yalnız yönetici görür)'),
+        h('div',{style:{fontWeight:'800',color:'#92400e',marginBottom:'4px'}},'🏢 Şirket kâr kapısı — '+y+' (yalnız yönetici görür)'),
         h('div',{style:{fontSize:'12px',color:'#451a03',marginBottom:'8px'}},'Çeyrek kârı YIL BAŞINDAN toplamdır (muhasebeden). Zarar → prim yok · hedef diliminin %80 altı → yarım · üstü → tam. Boş çeyreğin primi bekler.'),
         kutu('Yıllık şirket kâr hedefi (€)', kar.hedef, v=>kar.hedef=v),
         ...[1,2,3,4].map(q=>kutu('Q'+q+' sonu gerçekleşen kâr (€, zararsa eksi)', kar.q[q], v=>kar.q[q]=v))));
-    }
+    });
     // Kaydet / Kapat
     container.appendChild(
       h('div',{style:{display:'flex',gap:'10px',marginTop:'16px'}},
         btn('💾 Hedefleri Kaydet', async ()=>{
-          if(_ky>=PRIM_ODEME_ILK_YIL){
+          if(Object.keys(karlar).length){
             if(state.sirketKarDurum==='fail') showToast('⚠ Şirket kârı okunamadı — kâr alanları kaydedilmedi. Sayfayı yenileyin.','#dc2626');
-            else try{ await saveSirketKar({...(state.sirketKar||{}), [_ky]:kar}); }catch(e){ showToast('❌ Şirket kârı kaydedilemedi.','#dc2626'); return; }
+            else try{ await saveSirketKar({...(state.sirketKar||{}), ...karlar}); }catch(e){ showToast('❌ Şirket kârı kaydedilemedi.','#dc2626'); return; }
           }
           if(recordYear()>=PRIM_ODEME_ILK_YIL){   // teklif katkısı hedefinin paydası hedefle birlikte saklanır (personel değişimi geçmişi oynatmaz)
             if(!(Number(targets.teklifOran)>0)) targets.teklifOran=0.8;
@@ -11647,12 +11653,14 @@ function p27Isler(period){
     out.push({key:'opportunities/'+o.id, rec:o, deger:Number(o.value)||0, kim:o.assignedTo, teklif:_winningPreparer(o), tur:'satis'}));
   (state.services||[]).filter(s=>_svcIsWon(s) && recFY(s)===fy && !_yazildi(s) && _pYtdInPeriod(s.wonAt||s.execStartedAt||s.createdAt||(fy+'-01-01'), period)).forEach(s=>
     out.push({key:'services/'+s.id, rec:s, deger:Number(s.amount)||0, kim:s.assignedTo, tur:'servis'}));
-  (state.maintenances||[]).forEach(m=>{ if(_yazildi(m)) return; const hepsi=_maintWonEntries(m), payda=hepsi.filter(t=>Number(t.year)>=PRIM_ODEME_ILK_YIL).reduce((a,t)=>a+(Number(t.amount)||0),0), kisi={};
+  (state.maintenances||[]).forEach(m=>{ if(_yazildi(m)) return; const hepsi=_maintWonEntries(m), kisi={};
+    const topla=f=>hepsi.filter(t=>f(Number(t.year))).reduce((a,t)=>a+(Number(t.amount)||0),0);
+    const payda=topla(y=>y===fy), once=topla(y=>y>=PRIM_ODEME_ILK_YIL && y<fy);
     hepsi.forEach(t=>{ if(Number(t.year)===fy && _pYtdInPeriod(t.date||(fy+'-01-01'), period)) kisi[t.assignedTo]=(kisi[t.assignedTo]||0)+(Number(t.amount)||0); });
-    Object.keys(kisi).forEach(k=>out.push({key:'maintenances/'+m.id, rec:m, deger:kisi[k], payda, kim:k, tur:'servis'})); });
+    Object.keys(kisi).forEach(k=>out.push({key:'maintenances/'+m.id, rec:m, deger:kisi[k], payda, once, kim:k, tur:'servis'})); });
   return out.filter(x=>x.deger>0);
 }
-const p27IsOrani = (x, kesim) => Math.min(1, tahsilEdilen(x.rec, kesim)/(x.payda||x.deger));
+const p27IsOrani = (x, kesim) => Math.max(0, Math.min(1, (tahsilEdilen(x.rec, kesim)-(x.once||0))/(x.payda||x.deger)));
 function p27TahsilOrani(list, kesim){
   const top=list.reduce((a,x)=>a+x.deger,0);
   return top ? list.reduce((a,x)=>a+x.deger*p27IsOrani(x,kesim),0)/top : 0;
@@ -11670,7 +11678,7 @@ function p27Gecmis(person, year, quarter){
     const q4=(_ledgerRec(y, person).quarters||{})[4];
     ((q4&&q4.bekleyenIsler)||[]).forEach(b=>{
       const [kol,id]=b.key.split('/'), rec=(state[kol]||[]).find(r=>String(r.id)===id); if(!rec || !(b.oran<1)) return;
-      const simdi=Math.min(1, tahsilEdilen(rec, _quarterEndISO(year,quarter))/(b.payda||b.deger)), k=y+'|'+b.key;
+      const simdi=Math.min(1, (tahsilEdilen(rec, _quarterEndISO(year,quarter))-(b.once||0))/(b.payda||b.deger)), k=y+'|'+b.key;
       let odendi=0;
       for(let z=y+1; z<=year; z++){ const qs=_ledgerRec(z, person).quarters||{}; Object.keys(qs).forEach(n=>{ if(z<year || Number(n)<quarter) odendi+=Number((qs[n].gecmis||{})[k])||0; }); }
       const t=b.tutar*Math.max(0,(simdi-b.oran)/(1-b.oran))-odendi;
@@ -11911,9 +11919,13 @@ function _p27PrimHesap(person, period, karar, kesim){
   const gecmis=p27Gecmis(person, year, quarter), gecmisTop=Object.values(gecmis).reduce((a,x)=>a+x,0);
   // Yıl sonunda tahsil edilmemiş ciro primi iş bazında dondurulur.
   const ciroHak=ciroKum+overAmount, bekleyenPrim=carpan*Math.max(0, ciroHak-ciroTahsil);
-  const acik=(kisiIs.length?kisiIs:isler).map(x=>({key:x.key, deger:x.deger, payda:x.payda||x.deger, oran:p27IsOrani(x,kesim)})).filter(x=>x.oran<1);
-  const acikTop=acik.reduce((a,x)=>a+x.deger*(1-x.oran),0);
-  const bekleyenIsler=quarter===4 && bekleyenPrim>0 && acikTop>0 ? acik.map(x=>({...x, tutar:bekleyenPrim*x.deger*(1-x.oran)/acikTop})) : [];
+  const bekleyen={};
+  const dagit=(list, tutar)=>{ const top=list.reduce((a,x)=>a+x.deger,0); if(!top || !(tutar>0)) return;
+    list.forEach(x=>{ const oran=p27IsOrani(x,kesim); if(oran>=1) return;
+      const e=bekleyen[x.key]||(bekleyen[x.key]={key:x.key, deger:x.deger, payda:x.payda||x.deger, once:x.once||0, oran, tutar:0});
+      e.tutar+=carpan*tutar*x.deger*(1-oran)/top; }); };
+  if(quarter===4 && carpan>0){ rows.filter(r=>r.ciro).forEach(r=>dagit(p27KodIsleri(r.kod, name, isler), r.amt)); if(overDue) dagit(kisiIs, asim); }
+  const bekleyenIsler=Object.values(bekleyen);
   const paidBefore=_paidBeforeQuarter(year, person, quarter);
   const earned=ciroKum+overAmount+kaliteToplam;
   const kesintiSatirlar=(ciroHak-ciroTahsil>0.005 ? [['Tahsilatı bekleyen ciro primi (henüz ödenmez)', ciroTahsil-ciroHak]] : [])
@@ -18528,10 +18540,11 @@ function _tahsilKayitlar(){
   (state.maintenances||[]).forEach(m=>ekle('maintenances', m, 'Bakım sözleşmesi', _maintWonEntries(m).filter(t=>Number(t.year)>=y).reduce((a,t)=>a+(Number(t.amount)||0),0)));
   return out;
 }
-async function tahsilatKaydet(kol, rec, tahsilat){
+async function tahsilatKaydet(kol, rec, tahsilat, kaydedilince){
   if(!_tahsilYetki()){ showToast('⚠ Fatura ve tahsilatı yalnız muhasebe ya da yönetici girer.','#dc2626'); return false; }
   try{ if(!state.testMode) await db.collection(kol).doc(String(rec.id)).set({tahsilat, ...stamp()},{merge:true}); }
   catch(e){ showToast('❌ Kaydedilemedi: '+((e&&e.message)||e),'#dc2626'); return false; }
+  if(kaydedilince) kaydedilince();
   setState({[kol]:(state[kol]||[]).map(x=>x.id===rec.id?Object.assign({},x,{tahsilat}):x)});
   return true;
 }
@@ -18554,7 +18567,7 @@ function buildTahsilatModal(){
   const t=x.rec.tahsilat||{}, F=t.faturalar||[], O=t.odemeler||[];
   const d=state.modal.draft || (state.modal.draft={f:{tarih:'',tutar:'',vade:''}, o:{tarih:'',tutar:''}});
   const alan=(obj,k,tip,ad)=>{ const el=h('input',{type:tip,style:{padding:'7px',border:'1px solid #b0c8e0',borderRadius:'8px',width:'100%',boxSizing:'border-box'}}); el.value=obj[k]; el.addEventListener('input',()=>{ obj[k]=el.value; }); return field(ad, el, true); };
-  const yaz=async(yeni)=>{ if(await tahsilatKaydet(x.kol, x.rec, yeni)) showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Kaydedildi'); };
+  const yaz=async(yeni, temizle)=>{ if(await tahsilatKaydet(x.kol, x.rec, yeni, temizle)) showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Kaydedildi'); };
   const satir=(metin, alanAdi, id)=>h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',fontSize:'13px',padding:'4px 0'}}, h('span',{},metin),
     yetki ? btn('Sil',()=>{ if(confirm('Kayıt silinsin mi?\n\n'+metin)) yaz({faturalar:F, odemeler:O, [alanAdi]:(alanAdi==='faturalar'?F:O).filter(r=>r.id!==id)}); },'#fee2e2','#991b1b','3px 9px',{fontSize:'11px'}) : h('span'));
   const hk=_hkEur(x.rec,['faturalandi','tahsil']);
@@ -18566,12 +18579,12 @@ function buildTahsilatModal(){
     ...F.map(f=>satir(_toTR(f.tarih)+' · '+eur(f.tutar)+' · vade '+_toTR(f.vade),'faturalar',f.id)),
     yetki ? h('div',{}, row(alan(d.f,'tarih','date','Fatura tarihi'), alan(d.f,'tutar','number','Tutar (€, KDV hariç)'), alan(d.f,'vade','date','Vade')),
       btn('+ Fatura ekle',()=>{ if(!d.f.tarih || !(Number(d.f.tutar)>0) || !d.f.vade){ showToast('⚠ Fatura tarihi, tutarı ve vadesi girilmelidir.','#dc2626'); return; }
-        const yeni={faturalar:F.concat([{id:genId(), tarih:d.f.tarih, tutar:Number(d.f.tutar), vade:d.f.vade, by:me}]), odemeler:O}; d.f={tarih:'',tutar:'',vade:''}; yaz(yeni); },'#1d4ed8','#fff','8px 14px',{fontSize:'13px',marginTop:'4px'})) : h('span'),
+        const yeni={faturalar:F.concat([{id:genId(), tarih:d.f.tarih, tutar:Number(d.f.tutar), vade:d.f.vade, by:me}]), odemeler:O}; yaz(yeni, ()=>{ d.f={tarih:'',tutar:'',vade:''}; }); },'#1d4ed8','#fff','8px 14px',{fontSize:'13px',marginTop:'4px'})) : h('span'),
     h('div',{style:{fontWeight:'700',marginTop:'14px'}},'💰 Gelen ödemeler'),
     ...O.map(o=>satir(_toTR(o.tarih)+' · '+eur(o.tutar),'odemeler',o.id)),
     yetki ? h('div',{}, row(alan(d.o,'tarih','date','Paranın geldiği tarih'), alan(d.o,'tutar','number','Tutar (€, KDV hariç)')),
       btn('+ Ödeme ekle',()=>{ if(!d.o.tarih || d.o.tarih>bugun || !(Number(d.o.tutar)>0)){ showToast('⚠ Ödeme tarihi (ileri tarih olamaz) ve tutarı girilmelidir.','#dc2626'); return; }
-        const yeni={faturalar:F, odemeler:O.concat([{id:genId(), tarih:d.o.tarih, tutar:Number(d.o.tutar), by:me}])}; d.o={tarih:'',tutar:''}; yaz(yeni); },'#1d4ed8','#fff','8px 14px',{fontSize:'13px',marginTop:'4px'})) : h('span')
+        const yeni={faturalar:F, odemeler:O.concat([{id:genId(), tarih:d.o.tarih, tutar:Number(d.o.tutar), by:me}])}; yaz(yeni, ()=>{ d.o={tarih:'',tutar:''}; }); },'#1d4ed8','#fff','8px 14px',{fontSize:'13px',marginTop:'4px'})) : h('span')
   ), kapat, '640px');
 }
 function renderPersonelSettings(){

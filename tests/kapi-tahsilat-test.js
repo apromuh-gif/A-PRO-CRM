@@ -74,3 +74,36 @@ assert.strictEqual(dene({department:'satis'},T,{}), false, 'satışçı silemez'
 for(const u of [{isAdmin:true},{department:'muhasebe'},{department:'fatura'},{department:'satis',extraDepts:['fatura']}]) assert.strictEqual(dene(u,{},T), true, JSON.stringify(u));
 for(const k of ['match /opportunities/{id}','match /services/{id}','match /maintenances/{id}']){ const b=rules.slice(rules.indexOf(k)).split('allow delete')[0]+rules.slice(rules.indexOf(k)).split('\n    }')[0]; assert(/allow update:[^;]*tahsilatAyni\(\)/.test(b), k); }
 console.log('✅ tahsilat erişim kuralı testleri geçti');
+
+// Yıl sonu bekleyen prim her ölçütün KENDİ işlerine bağlanır (toplam = tahsilat bekleyen ciro primi)
+S.currentUser={isAdmin:true}; S.sirketKarDurum='ok'; S.sirketKar={2027:{hedef:1000,q:{1:250,2:500,3:750,4:1000}}};
+const bekleyenTop=p=>p.bekleyenIsler.reduce((a,x)=>a+x.tutar,0);
+const acikCiro=p=>-(p.kesintiSatirlar.find(x=>/Tahsilatı bekleyen/.test(x[0]))||['',0])[1];
+kurQ(); NOW='2027-12-31'; odeme(S.opportunities[1],0); p=prim(4);   // kendi işi tam tahsil, başkasınınki hiç
+assert(acikCiro(p)>0); W(bekleyenTop(p), acikCiro(p)); assert(p.bekleyenIsler.length===1 && p.bekleyenIsler[0].key==='opportunities/b');
+kurQ(); odeme(S.opportunities[0],40000); odeme(S.opportunities[1],300000); p=prim(4); W(bekleyenTop(p), acikCiro(p)); assert.strictEqual(p.bekleyenIsler.length,2);
+// proje personeli: hazırladığı teklif tahsil edilince ödenir
+const pu={email:'p@x',displayName:'Pro',department:'proje',evalNA:{2027:{birey_hedef:{reason:'x'},servis_hedef:{reason:'x'}}}};
+const proje=tutar=>{ kur(pu,{evaluations:[{id:'e',personEmail:'p@x',personName:'Pro',period:'2027-03',qScore:3}]}); NOW='2027-04-05'; S.users=[pu]; S.targetsByYear[2027].company=100000;
+  S.opportunities=[odeme(opp('a','Veli',100000,'02'),tutar)]; S.proposals=[{id:'q',opportunityId:'a',preparedBy:'Pro',status:'Gönderildi'}]; return c.personelPrim(pu,'2027-03'); };
+const p0=proje(0), p1=proje(100000); assert(p1.ciroOdenecek>0.05,'teklif katkısı ödenir: '+p1.ciroOdenecek); W(p0.ciroOdenecek,0);
+// teknik: servis ve bakım 0 / %100
+const tek={email:'t@x',displayName:'Tek',department:'teknik'};
+const teknik=(sv,mt)=>{ kur(tek,{evaluations:[{id:'e',personEmail:'t@x',personName:'Tek',period:'2027-03',qScore:3}]}); NOW='2027-04-05'; S.users=[tek]; S.targetsByYear[2027].serviceReps={Tek:20000}; S.targetsByYear[2027].reps={}; S.opportunities=[];
+  S.services=[odeme({id:'s',assignedTo:'Tek',status:'Kazanıldı',amount:10000,wonAt:'2027-02-01'},sv)];
+  S.maintenances=[odeme({id:'m',assignedTo:'Tek',amount:10000,mtTermYear:2027,mtTermDate:'2027-02-01',createdAt:'2027-02-01'},mt)]; return c.personelPrim(tek,'2027-03'); };
+const k0=teknik(0,0), k1=teknik(10000,0), k2=teknik(10000,10000);
+W(k0.ciroOdenecek,0); assert(k1.ciroOdenecek>0, 'servis tahsilatı'); W(k2.ciroOdenecek, 2*k1.ciroOdenecek);
+// bakım: ödeme önce eski döneme sayılır
+const mrec=odeme({id:'m'},10000);
+W(E("p27IsOrani")({rec:mrec,deger:10000,payda:10000,once:0},'2028-03-31'),1); W(E("p27IsOrani")({rec:mrec,deger:10000,payda:10000,once:10000},'2028-03-31'),0);
+assert.strictEqual(c._toISO('05.01.2027'),'2027-01-05');
+// kaydı tümden yazan formlar tahsilatı ezemez ve kopyaya taşımaz
+(async()=>{
+  const k=html.indexOf('async function saveDoc('), son=html.indexOf('\n}\n',k)+3; let yazilan;
+  const C={state:{opportunities:[{id:'z',tahsilat:{n:1}},{id:'y'}]}, db:{collection:()=>({doc:()=>({set:async d=>{ yazilan=d; }})})}}; vm.createContext(C); vm.runInContext(html.slice(k,son),C);
+  await C.saveDoc('opportunities','z',{id:'z',title:'t'}); assert.strictEqual(yazilan.tahsilat.n,1,'eski form silemez');
+  await C.saveDoc('opportunities','z',{id:'z',tahsilat:{n:9}}); assert.strictEqual(yazilan.tahsilat.n,1,'eski değerle ezemez');
+  await C.saveDoc('opportunities','y',{id:'y',tahsilat:{n:9}}); assert(!('tahsilat' in yazilan),'kopyadan taşınmaz');
+  console.log('✅ bekleyen prim, bölüm, bakım ve kayıt koruması testleri geçti');
+})().catch(e=>{ console.error(e); process.exit(1); });
