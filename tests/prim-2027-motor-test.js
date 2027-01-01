@@ -9,7 +9,7 @@ const c={console:{log(){},warn(){},error(){}},setTimeout:()=>0,setInterval:()=>0
 vm.createContext(c); vm.runInContext(main+'\n;globalThis.__S=state;globalThis.__E=code=>eval(code);',c); c.window={};
 const S=c.__S, E=c.__E, W=(x,y)=>assert(Math.abs(x-y)<1e-6, x+' ≠ '+y);
 E("_cumMarginPct=()=>18; globalThis.__q=0.76; personelCritOran=(k,n,per,d)=>k.kod==='km_tasi'?null:globalThis.__q;");
-const opp=(id,who,value,ay)=>({id,assignedTo:who,value,stage:'KAZANILDI',wonAt:'2027-'+ay+'-10',createdAt:'2027-'+ay+'-01',fiscalYear:2027,salesType:'proje',title:id});
+const opp=(id,who,value,ay)=>({tahsilat:{odemeler:[{tarih:'2027-01-02',tutar:value}]},id,assignedTo:who,value,stage:'KAZANILDI',wonAt:'2027-'+ay+'-10',createdAt:'2027-'+ay+'-01',fiscalYear:2027,salesType:'proje',title:id});
 const kur=(u,extra)=>{ Object.assign(S,{users:[u],tasks:[],proposals:[],services:[],maintenances:[],visits:[],appointments:[],fieldReports:[],primLedger:{},profitStatus:'ok',perfKpiStatus:{2027:'ok'},
   evalConfig:{satis:{primBase:2000},proje:{primBase:2000},teknik:{primBase:2000}},
   targetsByYear:{2027:{company:1000000,serviceCompany:0,reps:{Ali:100000},serviceReps:{},profitReps:{Ali:20},activityReps:{}}},
@@ -19,15 +19,17 @@ const ali={email:'a@x',displayName:'Ali',department:'satis'};
 // 1) politika örneği: 2. çeyrek = 761 € (1. çeyrekte ciro yok, kalitesi ayrı)
 kur(ali);
 E("__q=0.94"); let p=c.personelPrim(ali,'2027-06'); assert.strictEqual(p.kural,2027); W(p.base,4);
-W(p.ciroKum,0.7625); W(p.kaliteCeyrek,0.22625); W(p.thisQuarterPayable,0.98875); W(p.coverage,1); assert.strictEqual(p.bekliyor.length,0);
+W(p.ciroKum,0.7625); W(p.kaliteCeyrek,0.22625); W(p.thisQuarterPayable,0.7625+0.22625*2);   // Ç1 kalitesi henüz ödenmediyse Ç2'de birlikte ödenir
+ W(p.coverage,1); assert.strictEqual(p.bekliyor.length,0);
 W(p.earnedToDate,0.7625+0.22625*2); W(p.rows.reduce((a,r)=>a+r.amt,0),0.98875);
 // 2) kaydedilen çeyrek kesin; ciro düşse kalite kesilmez, fazla ciro devreder; üst kademede fark ödenir
 S.primLedger={2027:{'a@x':{quarters:{1:{amount:0.22625,ciro:0,kalite:0.22625,date:'2027-04-12'},2:{amount:0.98875,ciro:0.7625,kalite:0.22625,date:'2027-07-12'}}}}};
-S.opportunities=[opp('b','Veli',366000,'05')];
+S.primLedger[2027]['a@x'].quarters[2]={amount:3.22625,ciro:3,kalite:0.22625,date:'x'};   // ciro fazlası devreder
+S.opportunities=[opp('a','Ali',62000,'05'),opp('b','Veli',366000,'05')];
 S.evaluations.push({id:'e9',personEmail:'a@x',personName:'Ali',period:'2027-09',qScore:3,updatedAt:'2027-10-01'});
 NOW='2027-10-20';
 p=c.personelPrim(ali,'2027-09'); W(p.thisQuarterPayable,0.22625); assert(p.carry>0);
-S.opportunities=[opp('a','Ali',75000,'08'),opp('b','Veli',800000,'05')];
+S.primLedger[2027]['a@x'].quarters[2].ciro=0.7625; S.opportunities=[opp('a','Ali',75000,'08'),opp('b','Veli',800000,'05')];
 p=c.personelPrim(ali,'2027-09'); W(p.ciroKum, 4*0.75*(0.35+0.25*0.625+0.10)); W(p.thisQuarterPayable, p.ciroKum-0.7625+0.22625);
 NOW='2027-07-20';
 // 3) yönetici puanı yoksa çeyrek bekler; hedef yoksa bekler
@@ -73,7 +75,7 @@ NOW='2027-07-20'; kur(ali); E("globalThis.__q=0.94");
 const topla=x=>x.rows.reduce((a,r)=>a+r.amt,0)+x.ekSatirlar.reduce((a,r)=>a+r[1],0);
 p=c.personelPrim(ali,'2027-06'); assert(p.kaliteToplam>p.kaliteCeyrek); W(topla(p),p.baseAmount);
 NOW='2027-10-20'; S.evaluations.push({id:'e9',personEmail:'a@x',period:'2027-09',qScore:3});
-S.primLedger={2027:{'a@x':{quarters:{1:{amount:0.22625,ciro:0,kalite:0.22625,date:'x'},2:{amount:0.98875,ciro:0.7625,kalite:0.22625,date:'x'}}}}}; S.opportunities=[opp('b','Veli',366000,'05')];
+S.primLedger={2027:{'a@x':{quarters:{1:{amount:0.22625,ciro:0,kalite:0.22625,date:'x'},2:{amount:0.98875,ciro:0.7625,kalite:0.22625,date:'x'}}}}}; S.primLedger[2027]['a@x'].quarters[2].ciro=3; S.opportunities=[opp('a','Ali',62000,'05'),opp('b','Veli',366000,'05')];
 p=c.personelPrim(ali,'2027-09'); W(topla(p),p.baseAmount); assert(p.carry>0); W(p.thisQuarterPayable,p.kaliteCeyrek);
 assert.strictEqual(c._evalManagerAvg('Ali','2027-09'),3,'2027 ortalaması çeyrek puanından');
 console.log('✅ kırılım toplamı testleri geçti');

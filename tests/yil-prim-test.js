@@ -10,7 +10,7 @@ const RD=Date; let NOW=new RD(2027,2,31,12).getTime();
 class FD extends RD{ constructor(...a){ if(!a.length) super(NOW); else super(...a); } static now(){ return NOW; } }
 const ctx={state:{}, Date:FD, PUAN_DUZELTME_YIL:2027, _PAY:null, _QW:null}; vm.createContext(ctx);
 vm.runInContext([line('_LOST_STAGES'), line('_CARRY_OPEN_STAGES'),
-  'function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
+  'function _yazildi(){return false;} function activeFiscalYear(){return 2027;} function today(){return new Date().toISOString().slice(0,10);}',
   'function normTask(t){return t;} function projStage(o){return o.execStage||"teknik";}',
   'function taskIsClosed(t){return t.status==="onaylandi"||(t.status==="tamamlandi"&&!t.needsApproval);}',
   line('TR_SABIT_TATIL'), html.match(/^const TR_DINI_TATIL = \{[\s\S]*?\n\};/m)[0],

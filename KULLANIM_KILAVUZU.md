@@ -715,6 +715,10 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 
 - **Tam Prim maaş sayısıdır:** satış hedefi olan **4 maaş**, hedefsiz personel **2 maaş**. Programa para tutarı girilmez; sonuç "2,50 maaş" biçimindedir. Prim almayacak kişiye 👥 Kullanıcılar'da **0** yazılır.
 - **Ciro ve kalite aynı kuralla ödenir:** %80 altı yok · %80'de dörtte biri · %90'da %62,5 · %100'de tamamı.
+- **Şirket kâr kapısı (her çeyrek):** yıl başından şirket zarardaysa prim ödenmez; kâr, hedef diliminin (%25/50/75/100) %80'inin altındaysa yarısı ödenir; üstündeyse tamamı. Kesilen tutar sonraki çeyrekte şirket toparlarsa ödenir. Yönetici 🎯 Hedefler'de yıllık kâr hedefini ve her çeyreğin kârını (yıl başından toplam) girer; girilmeden çeyrek bekler.
+- **%80 alt sınırı:** satış hedefi olan, yıl başından ciro hedefinin %80 altındaysa o çeyrek hiç prim almaz (kalite ve yönetici payı dahil). Sonraki çeyrekte yakalarsa bekleyen payları ödenir. Hedefsiz personele uygulanmaz.
+- **Tahsilat:** hedef, satış kazanılınca sayılır; ciro ve aşım primi yalnız tahsil edilen oranda ödenir. Kalan kısım tahsil edildiği çeyrekte ödenir (yıl geçse de). Fatura vadesinden 180 gün sonra hiç tahsilat yoksa iş ciroya sayılmaz.
+- **💶 Tahsilat ekranı:** muhasebe / yönetici her kazanılan işe (satış, servis, bakım) fatura (tarih, tutar, vade) ve gelen ödemeyi (tarih, tutar; €, KDV hariç) girer. € hakedişte "Tahsil edildi" kendiliğinden sayılır; ₺ hakediş ödemesi € karşılığıyla elle girilir. Satışçı kendi işlerinin tahsilat durumunu görür.
 - **Yönetici puanı primin %25’idir** (4 maaşta 1, 2 maaşta 0,5) ve ayrı ödenir. Dört başlık 1–5 puanlanır, ortalaması alınır: kurallara uyum · sorumluluk · şirketi düşünmek · artı değer. Ödenen: 1 → %0 · 2 → %40 · 3 (beklenen) → %75 · 4 → %90 · 5 → %100.
 - **Aşım (yıl sonu, yalnız satış hedefi olanlar):** satış/servis cirosu %100'den %125'e çıktıkça ek 1 maaşa kadar (toplam 5). Şart: yılın kalite puanı en az %80, satışçıda kârlılık en az %80. Teklif katkısı, şirket hedefi ve kârlılık aşım getirmez.
 

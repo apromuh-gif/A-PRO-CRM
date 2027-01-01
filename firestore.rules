@@ -43,6 +43,17 @@ service cloud.firestore {
     }
 
     // --- İş verileri: aktif kullanıcı okur/yazar ---
+    // Fatura ve tahsilat (1.1.2027): satış primi tahsil edilen oranda ödendiği için `tahsilat` alanını
+    // yalnız yönetici ile muhasebe / fatura personeli yazar.
+    function tahsilYetki() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.token.email)).data;
+      return u.get('isAdmin', false) == true
+        || u.get('department', '') in ['muhasebe', 'fatura']
+        || u.get('extraDepts', []).hasAny(['muhasebe', 'fatura']);
+    }
+    function tahsilatYok() { return request.resource.data.get('tahsilat', null) == null || tahsilYetki(); }
+    function tahsilatAyni() { return request.resource.data.get('tahsilat', null) == resource.data.get('tahsilat', null) || tahsilYetki(); }
+
     match /customers/{id}     { allow read, write: if isMember(); }
     match /suppliers/{id}     { allow read, write: if isMember(); }
     // Kazanılmış fırsatta prim alanları (aşama, tutar, temsilci, kazanma tarihi) yalnız yöneticinin; boş alan doldurulabilir.
@@ -131,7 +142,7 @@ service cloud.firestore {
     match /opportunities/{id} {
       allow read: if isMember();
       // Silme işareti (deletedAt) ve teklifsiz KAZANILDI geçişi yalnız yönetici: bağlı teklifi (quotationId) olmayan fırsat KAZANILDI'ya ancak yönetici ile alınır.
-      allow update: if isMember() && (isAdmin() || (
+      allow update: if isMember() && tahsilatAyni() && (isAdmin() || (
         request.resource.data.get('deletedAt', '') == ''
         && (request.resource.data.get('stage', '') != 'KAZANILDI'
             || resource.data.get('stage', '') == 'KAZANILDI'
@@ -140,7 +151,7 @@ service cloud.firestore {
       ));
       allow delete: if isAdmin();
       allow create: if isAdmin() || (
-        isMember()
+        isMember() && tahsilatYok()
         && request.resource.data.get('proposalId', '') != ''
         && id == 'opp_' + request.resource.data.proposalId
         && exists(/databases/$(database)/documents/proposals/$(request.resource.data.proposalId))
@@ -167,8 +178,8 @@ service cloud.firestore {
     // Servis/fırsat silme: yalnız admin (imzalı belge bağlı olabilir).
     match /services/{id} {
       allow read: if isMember();
-      allow create: if isMember();
-      allow update: if isMember() && (isAdmin() || svcWonLock());
+      allow create: if isMember() && tahsilatYok();
+      allow update: if isMember() && tahsilatAyni() && (isAdmin() || svcWonLock());
       allow delete: if isAdmin();
     }
     match /serviceOpps/{id} {
@@ -177,8 +188,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /maintenances/{id} {
-      allow read, create: if isMember();
-      allow update: if isMember() && (isAdmin() || maintLock());
+      allow read: if isMember();
+      allow create: if isMember() && tahsilatYok();
+      allow update: if isMember() && tahsilatAyni() && (isAdmin() || maintLock());
       allow delete: if isMember() && (isAdmin() || maintNoRevenue());
     }
     match /visits/{id}        { allow read, write: if isMember(); }
