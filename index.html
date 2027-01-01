@@ -449,6 +449,16 @@ const EVAL_CRITERIA_2027 = {
 // 28 Aralık 2026 onaylı 2027 ağırlıkları (diğer departmanlar değişmez).
 const _P27_SUB={tam:0.4,zam:0.4,dog:0.2};
 const EVAL_CRITERIA_P27 = {
+  // 2 Ocak 2027: İSG, işçilik ve bütçe/malzeme puanı saha kontrol formundan gelir; malzeme ayrı ölçüt değil. 2026 listesi değişmez.
+  saha:[
+    {kod:'termin_uyum',    label:'Termin uyumu',                      auto:true,  weight:0.25},
+    {kod:'proje_butce',    label:'Bütçe ve malzeme yönetimi',         auto:true,  weight:0.15},
+    {kod:'isg_disiplin',   label:'İSG disiplini',                     auto:true,  weight:0.10},
+    {kod:'iscilik_kalite', label:'İşçilik kalitesi',                  auto:true,  weight:0.20},
+    {kod:'saha_rapor',     label:'Saha raporu disiplini',             auto:true,  weight:0.10},
+    {kod:'gorev_disiplin', label:'Görev disiplini',                   auto:true,  weight:0.10, sub:{tam:0.4,zam:0.4,dog:0.2}},
+    {kod:'yonetici',       label:'Yönetici Puanı',                    auto:false, weight:0.10},
+  ],
   teknik: [
     {kod:'servis_hedef',   label:'Servis hedefi (servis + bakım cirosu)', auto:true, weight:0.25},
     {kod:'birey_hedef',    label:'Satış hedefi (temsilci olunan işler)',  auto:true, weight:0.20},
@@ -10607,7 +10617,82 @@ function _missedMaint(M, name, period){
 }
 // 2027+: yıl içinde kapanan projenin eksik raporları kapanışla puandan silinmez.
 function _sahaProjesi(o, period){ return _periodYear(period)<PUAN_DUZELTME_YIL ? projIsActive(o) : o.execActive===true; }
+// ═══ SAHA KONTROL FORMU (2 Ocak 2027) ═══
+// İSG, işçilik ve bütçe/malzeme puanı personelin kendi girdisinden değil, yöneticinin çeyrekte proje başına doldurduğu formdan gelir.
+// Kayıt: sahanın sorumlusunun çeyrek değerlendirmesi → evaluations.sahaKontrol[projeId] (yalnız yönetici yazar).
+const SK_KODS=['isg_disiplin','iscilik_kalite','proje_butce'];
+const SK_SORULAR=[
+  ['ppe','isg_disiplin','Koruyucu donanım (baret, ayakkabı, kemer) kullanılıyor mu?'],
+  ['alan','isg_disiplin','Çalışma alanı güvenli ve düzenli mi?'],
+  ['uyari','isg_disiplin','Önceki İSG uyarıları kapatıldı mı? (uyarı yoksa Evet)'],
+  ['proje','iscilik_kalite','Montaj onaylı projeye uygun mu?'],
+  ['isci','iscilik_kalite','İşçilik ve temizlik kalitesi yeterli mi?'],
+  ['eksik','iscilik_kalite','Müşteri eksik listesindeki kalemler kapatıldı mı? (liste yoksa Evet)'],
+  ['israf','proje_butce','Malzeme ve harcama özenli yönetildi mi? (kaçınılabilir fire ya da fazla harcama yoksa Evet; proje değişikliği, birim fiyatlı iş, teklif hatası sayılmaz)']];
+const SK_CEVAP={e:1, k:0.5, h:0};
+const SK_CEVAP_ETIKET={e:'Evet', k:'Kısmen', h:'Hayır'};
+// O çeyrekte formu doldurulması gereken projeler: sorumlusu olduğu, o çeyrekte sahada iş günü olan (servis/bakım hariç) projeler.
+function skProjeler(name, year, q){
+  const bas=year+'-'+String(q*3-2).padStart(2,'0')+'-01', bit=_quarterEndISO(year,q);
+  return siteOwnedProjects(name,false,_p27Ay(year,q)).filter(o=>o.salesType!=='servis' && o.salesType!=='bakim' && projSiteWorkdays(o, bas, bit)>0);
+}
+function skKayit(name, year, q){ return (personelEvalFor(name, _p27Ay(year,q))||{}).sahaKontrol||{}; }
+const skTamam = f => !!f && SK_SORULAR.every(x=>(f.a||{})[x[0]] in SK_CEVAP);
+function skEksik(name, year, q){ const k=skKayit(name,year,q); return skProjeler(name,year,q).filter(o=>!skTamam(k[o.id])); }
+// Ölçüt puanı: ilgili çeyreklerdeki formların o ölçüte ait cevaplarının ortalaması. Çeyrek kapandıysa eksik formla puan verilmez.
+function skPuan(kod, name, period){
+  const year=_periodYear(period), son=_periodQuarter(period), ilk=_QW ? son : 1, v=[];
+  for(let q=ilk;q<=son;q++){
+    if(_QW && _quarterClosed(year,q) && skEksik(name,year,q).length) return null;
+    const k=skKayit(name,year,q);
+    skProjeler(name,year,q).forEach(o=>{ const f=k[o.id]; if(skTamam(f)) SK_SORULAR.forEach(x=>{ if(x[1]===kod) v.push(SK_CEVAP[f.a[x[0]]]); }); });
+  }
+  return v.length ? v.reduce((a,x)=>a+x,0)/v.length : null;
+}
+async function skKaydet(u, year, q, projeId, cevap, not){
+  const cu=state.currentUser||{};
+  if(!cu.isAdmin) return 'Saha kontrol formunu yalnız yönetici doldurur.';
+  if(u.email && u.email===cu.email) return 'Kendi formunuzu dolduramazsınız; ikinci yönetici doldurmalıdır.';
+  const eksik=SK_SORULAR.find(x=>!((cevap||{})[x[0]] in SK_CEVAP));
+  if(eksik) return '“'+eksik[2]+'” sorusu cevaplanmalıdır.';
+  const metin=String(not||'').trim();
+  if(!metin && SK_SORULAR.some(x=>cevap[x[0]]!=='e')) return 'Kısmen ya da Hayır varsa kısa not girilmelidir.';
+  const period=_p27Ay(year,q), ev=personelEvalFor(u, period);
+  const rec = ev ? { ...ev } : { id:genId(), department:u.department, period, fiscalYear:year, criteria:{}, managerScore:0, createdAt:today() };
+  rec.sahaKontrol={ ...(rec.sahaKontrol||{}), [projeId]:{ a:{...cevap}, not:metin, by:cu.displayName||'', at:today() } };
+  Object.assign(rec, { personName:u.displayName, updatedAt:today() });
+  if(u.email) rec.personEmail=u.email;
+  if(!(await personelSaveDoc('evaluations', rec))) return 'Kaydedilemedi.';
+  return '';
+}
+function buildSahaKontrolModal(item){
+  const u=(state.users||[]).find(x=>x.email===item.email), o=(state.opportunities||[]).find(x=>x.id===item.projectId); if(!u||!o) return h('span');
+  const {year,q}=item, ev=skKayit(u.displayName,year,q)[o.id]||{};
+  const d = state.modal.draft || (state.modal.draft={a:{...(ev.a||{})}, not:ev.not||''});
+  const kapat=()=>setState({modal:null});
+  const sorular=h('div',{}, ...SK_SORULAR.map(x=>field(x[2], sel([{v:'',l:'Seçin'}].concat(Object.keys(SK_CEVAP_ETIKET).map(k=>({v:k,l:SK_CEVAP_ETIKET[k]}))), d.a[x[0]]||'', v=>{ d.a[x[0]]=v; }))));
+  const ta=h('textarea',{placeholder:'Kısmen / Hayır verdiğiniz maddeler için kısa not (personel görür)',
+    style:{width:'100%',minHeight:'80px',boxSizing:'border-box',border:'1px solid #cbd5e1',borderRadius:'8px',padding:'9px 11px',fontSize:'13px',fontFamily:'inherit'}});
+  ta.value=d.not; ta.addEventListener('input',()=>{ d.not=ta.value; });
+  const m=projBudgetInfo(o, _quarterEndISO(year,q), (state.perfKpi||{})[year]||{});
+  return modal('📝 Saha Kontrol Formu — '+u.displayName+' · '+year+' Q'+q, h('div',{},
+    h('div',{style:{fontWeight:'800',marginBottom:'8px',color:'#1e3a8a'}}, o.title||o.customerName||'Proje'),
+    m ? h('div',{style:{fontSize:'11.5px',color:'#64748b',marginBottom:'8px'}},'Bilgi (puana girmez): teklif maliyeti '+eur(m.planned)+' · sevk + saha harcaması '+eur(m.actual)) : h('span'),
+    sorular, field('Not', ta),
+    h('div',{style:{display:'flex',gap:'10px',marginTop:'12px'}},
+      btn('💾 Kaydet', async()=>{ const hata=await skKaydet(u, year, q, o.id, d.a, d.not); if(hata){ showToast('⚠ '+hata,'#dc2626'); return; } showToast(state.testMode?'🧪 Test — kaydedilmedi':'✅ Saha kontrol formu kaydedildi.'); kapat(); }, '#2563eb','#fff','11px 16px',{flex:'1'}),
+      btn('İptal', kapat, '#f1f5f9','#4a6080','11px 16px',{border:'1px solid #b0c8e0'}))
+  ), kapat, '560px');
+}
+// Yönetici ekranı: çeyreğin proje başına form düğmeleri.
+function skDugmeleri(u, year, q){
+  if(!(state.currentUser||{}).isAdmin || u.email===(state.currentUser||{}).email || today()<year+'-'+String(q*3-2).padStart(2,'0')+'-01') return [];
+  const k=skKayit(u.displayName,year,q);
+  return skProjeler(u.displayName,year,q).map(o=>btn('📝 Saha formu: '+String(o.title||o.customerName||'Proje').slice(0,28)+(skTamam(k[o.id])?' ✓':' — bekliyor'),
+    ()=>setState({modal:{type:'sahaKontrol', item:{email:u.email, year, q, projectId:o.id}}}), skTamam(k[o.id])?'#ecfdf5':'#eff6ff', skTamam(k[o.id])?'#065f46':'#1d4ed8', '7px 12px', {fontSize:'12px',fontWeight:'700',border:'1px solid '+(skTamam(k[o.id])?'#a7f3d0':'#93c5fd')}));
+}
 function personelAutoMetric(kod, name, period, dept){
+  if(SK_KODS.indexOf(kod)>=0 && _periodYear(period)>=PRIM_ODEME_ILK_YIL) return skPuan(kod, name, period);
   const ytd = s=>_pYtdInPeriod(s,period);              // yıl başından döneme kümülatif pencere
   const mNum = _monthNum(period)||1;
   const T = targetsForYear(_periodYear(period));        // dönemin mali yılının hedefleri (FY-aware)
@@ -11118,7 +11203,13 @@ const CRIT_METRIC_NOTE_2027 = {
   malzeme_verim:  'Yönetici elle % girer. (Otomatik ölçülemez: stok sistemi teklif metrajını aşan sevke izin vermediği için fire sistemde görünmez.)',
   teknik_dogruluk:'1 − (bu yıl "İç hata" nedenli revizyon ÷ bu yıl hazırladığı teklif). Nedeni revizyonu açan seçer, yönetici Teklif Programı\'nda düzeltir.',
 };
+const SK_NOTE={
+  isg_disiplin:   'Saha kontrol formu (yönetici, proje başına çeyrekte bir): koruyucu donanım, çalışma alanı, önceki uyarılar. Evet tam, Kısmen yarım, Hayır sıfır.',
+  iscilik_kalite: 'Saha kontrol formu (yönetici): montajın projeye uygunluğu, işçilik ve temizlik, müşteri eksik listesi.',
+  proje_butce:    'Saha kontrol formu (yönetici): malzeme ve harcama özenli yönetildi mi. Maliyet rakamları yalnız bilgidir; proje değişikliği, birim fiyatlı iş ya da teklif hatası puan düşürmez.',
+};
 function critMetricNote(c, period){
+  if(period && _periodYear(period)>=PRIM_ODEME_ILK_YIL && SK_NOTE[c.kod]) return SK_NOTE[c.kod];
   if(period && _periodYear(period)>=EVAL_NEW_FROM_YEAR && CRIT_METRIC_NOTE_2027[c.kod]) return CRIT_METRIC_NOTE_2027[c.kod];
   if(CRIT_METRIC_NOTE[c.kod]) return CRIT_METRIC_NOTE[c.kod];
   return c.auto ? 'Sistemden otomatik hesaplanır.' : 'Yönetici elle % girer — yıl başından bu döneme kadar girilen ayların ortalaması alınır.';
@@ -11171,7 +11262,7 @@ function _gapProjects(u, kod, period){
 function _p27Gaps(u, period){
   const pr=personelPrim(u, period); if(!pr) return [];
   const bos=pr.kalemler.filter(i=>i.durum!=='ok' && !/çeyrek bitmedi/.test(i.not||'')).map(i=>{
-    const g=GAP_INFO[i.kod]||{kim:'Y', yap:''};
+    const g=gapBilgi(i.kod, _periodYear(period))||{kim:'Y', yap:''};
     const kim=/^yönetici/.test(i.not||'') ? 'Y' : /^personel/.test(i.not||'') ? 'P' : g.kim;
     return { kod:i.kod, label:i.label, weight:i.w*i.pay, auto:true, kim, neden:i.not||'veri yok', yap:g.yap, go:g.go||'', projects:_gapProjects(u, i.kod, period) };
   });
@@ -11451,7 +11542,7 @@ function _personelPrimDept(person, period, ovr){
   const _karRow = sc.rows.find(r=>r.kod==='karlilik');
   const profitMissing = !!(_karRow && !_karRow.na && karHedef(year, name)>0 && state.profitStatus!=='ok');
   // Faz 3: Teklif Programı ölçüm verisi (perf-kpi) gerekiyor ama yüklenemediyse prim kaydı kapalı (kriterler sessizce düşmesin).
-  const kpiMissing = year>=EVAL_NEW_FROM_YEAR && sc.rows.some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0 && !r.na) && (state.perfKpiStatus||{})[year]!=='ok';
+  const kpiMissing = year>=EVAL_NEW_FROM_YEAR && sc.rows.some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0 && !(r.kod==='proje_butce' && year>=PRIM_ODEME_ILK_YIL) && !r.na) && (state.perfKpiStatus||{})[year]!=='ok';
   return { ...sc, pass, failReason, gateOk, covOk, minCoverage:MIN_COVERAGE, profitMissing, kpiMissing, base, baseSource,
     accel:1, name, year, quarter, month, elapsed, isQ4, overDue, overForecastOnly, overForecast,
     primRatio, overRatio, baseAmount, overAmount, breakdown,
@@ -11677,6 +11768,7 @@ function _p27Kesim(who, year, k){
 // _QW kurulu iken çağrılır.
 function _p27EksikTur(kod, name, year, period){
   if(kod==='aktivite') return 'P';
+  if(SK_KODS.indexOf(kod)>=0 && year>=PRIM_ODEME_ILK_YIL) return skEksik(name, year, Math.ceil(Number(_QW.from.slice(5,7))/3)).length ? 'Y' : '';   // saha kontrol formu yöneticinin işidir
   if(['isg_disiplin','iscilik_kalite','is_guvenligi','termin_uyum','proje_butce'].indexOf(kod)<0) return '';
   const tumu=siteOwnedProjects(name,false,period).filter(o=>o.salesType!=='servis' && o.salesType!=='bakim');
   const sahada=tumu.filter(o=>projSiteWorkdays(o, _QW.from+'-01', _pEndISO(period))>0);
@@ -11732,7 +11824,7 @@ function _p27Dept(person, dept, year, k, period){
         }
         else if(x.oran==null){
           const tur = !kapali ? '' : !c.auto ? 'Y' : _p27EksikTur(c.kod, name, year, period);
-          if(tur==='Y'){ x.durum='bekliyor'; x.not='yönetici eksiği: '+((GAP_INFO[c.kod]||{}).yap||'yönetici girişi yok'); }
+          if(tur==='Y'){ x.durum='bekliyor'; x.not='yönetici eksiği: '+((gapBilgi(c.kod, year)||{}).yap||'yönetici girişi yok'); }
           else if(tur==='P'){   // uyarı + 10 gün sonra sıfır
             const son=_p27Kesim(person, year, k);
             if(son && today()>son){ x.durum='sifir'; x.not='personel girmedi (süre '+_toTR(son)+' doldu)'; }
@@ -11889,7 +11981,7 @@ function _p27PrimHesap(person, period, karar, kesim){
     ekSatirlar:[['Önceki çeyreklerin kalite payı', kaliteToplam-kaliteCeyrek], ['Kayıtlı kalite tutarı ile güncel veri farkı', kaliteCeyrek-rows.filter(r=>!r.ciro).reduce((a,r)=>a+r.amt,0)]].filter(x=>Math.abs(x[1])>0.005),
     bekliyor:bekliyorTek, kararGerekli, paylar, kaliteYanCeyrek:kaliteYanC, karar:karar||null, ceyrekAcik:!_quarterClosed(year,quarter), ciroKum, ciroOdenen, ciroOdenecek:bekliyorTek.length?0:ciroOdenecek, kaliteOdenecek:bekliyorTek.length?0:kaliteOdenecek, kaliteCeyrek, kaliteToplam, gecmis:bekliyorTek.length?{}:gecmis, bekleyenIsler, kesintiSatirlar, ciroTahsil, kapi, altSinir,
     profitMissing: karKisi && state.profitStatus!=='ok',
-    kpiMissing: rows.concat(missing).some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0) && (state.perfKpiStatus||{})[year]!=='ok',
+    kpiMissing: rows.concat(missing).some(r=>PERF_KPI_KODS.indexOf(r.kod)>=0 && !(r.kod==='proje_butce' && year>=PRIM_ODEME_ILK_YIL)) && (state.perfKpiStatus||{})[year]!=='ok',
     base, baseSource, accel:1, name, year, quarter, month, elapsed:month/12, isQ4:quarter===4, overDue, overForecastOnly:month===10||month===11, overForecast,
     primRatio: base?earned/base:0, overRatio: base?asim/base:0, baseAmount:ciroKum+kaliteToplam, overAmount, breakdown, payAdj:0,
     earnedToDate:earned, paidBefore, thisQuarterPayable:odenecek, carry:o.devir, primAmount:earned };
@@ -17831,6 +17923,8 @@ function loadItirazlar(){
     .catch(e=>{ console.warn('[primItiraz] okunamadı (kural yayınlanmamış olabilir):', e&&e.message); state.itirazlar=[]; })
     .then(()=>{ state._itirazYukleniyor=false; if(!state.modal) render(); });
 }
+const SK_GAP={kim:'Y', go:'eval', neden:'Saha kontrol formu doldurulmamış.', yap:'Personel → kişi → 📝 Saha formu (proje başına, çeyrekte bir).'};
+const gapBilgi = (kod, year) => SK_KODS.indexOf(kod)>=0 && year>=PRIM_ODEME_ILK_YIL ? SK_GAP : (GAP_INFO[kod]||null);
 const _p27Itiraz = (email, year, q) => (state.itirazlar||[]).find(x=>x.id===_p27ItirazId(email,year,q));
 async function p27PuanKaydet(u, year, q, basliklar, gerekce){
   const cu=state.currentUser||{};
@@ -18022,7 +18116,8 @@ function renderPersonelPerformans(period, isAdmin){
             u.email===(state.currentUser||{}).email ? h('span',{style:{fontSize:'11.5px',color:'#b45309'}},'Kendi puanınızı ikinci yönetici girer')
               : !puanGirilebilir(y,q) ? h('span',{style:{fontSize:'11.5px',color:'#64748b',fontWeight:'600'}},'⭐ Q'+q+' yönetici puanı '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+' arasında girilir')
               : btn('⭐ Q'+q+' Yönetici Puanı'+(e&&e.qScore?': '+e.qScore+'/5':' gir (son gün '+_toTR(puanSonGun(y,q))+')'), ()=>setState({modal:{type:'yoneticiPuan', item:{email:u.email, year:y, q}}}), '#fef3c7','#92400e','7px 12px',{fontSize:'12px',fontWeight:'700',border:'1px solid #f59e0b'}),
-            itz ? h('span',{style:{fontSize:'11px',fontWeight:'800',color:'#dc2626'}},'✋ itiraz var') : h('span'));
+            itz ? h('span',{style:{fontSize:'11px',fontWeight:'800',color:'#dc2626'}},'✋ itiraz var') : h('span'),
+            ...skDugmeleri(u, y, q));
         })() :
         isAdmin?h('span',{style:{display:'flex',alignItems:'center',gap:'6px',flexWrap:'wrap'}}, msSel,
           h('span',{style:{fontSize:'11px',color:T4}}, sc.managerScore?('yıllık ort. '+(Math.round(sc.managerScore*10)/10)+'/5'):'puan yok'))
@@ -18166,6 +18261,8 @@ function renderPerfMe(){
       _primKutusu(pr, me) ? (k=>h('div',{style:{fontWeight:'700',color:k===1?'#166534':k===0?'#b91c1c':'#92400e'}},
         '🏢 Şirket kârlılık kapısı (Q'+q+'): '+(k==null?'⏳ henüz belli değil':k===1?'✅ açık — prim tam oranda hesaplanır':k===0?'⛔ kapalı — bu durumda prim ödenmez':'◐ yarım — prim yarı oranda hesaplanır')+(k==null||_quarterClosed(y,q)?'':' (bugünkü duruma göre; çeyrek sonunda kesinleşir)')))(p27SirketKapi(y,q)) : h('span'),
       _primKutusu(pr, me) ? h('div',{},'Kalite ve ciro aynı kuralla ödenir: %80 altı yok · %80’de dörtte biri · %100’de tamamı. Yönetici puanı (primin %25’i) ayrı ödenir.') : h('span'),
+      ...Object.entries((e&&e.sahaKontrol)||{}).map(([pid,f])=>{ const o=(state.opportunities||[]).find(x=>x.id===pid)||{}, eksik=SK_SORULAR.filter(x=>f.a[x[0]]!=='e').map(x=>x[2].split('?')[0]+': '+SK_CEVAP_ETIKET[f.a[x[0]]]);
+        return h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '📝 Saha kontrol formu — '+(o.title||o.customerName||'Proje')+' ('+_toTR(f.at)+'): '+(eksik.length?eksik.join(' · ')+(f.not?'\nNot: '+f.not:''):'tüm maddeler Evet')); }),
       e && e.qScore ? h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '⭐ Yönetici puanı: '+e.qScore+'/5 ('+_toTR(e.qScoreAt)+')\n'+(p27BaslikMetni(e)?p27BaslikMetni(e)+'\n':'')+(e.qScoreReason||'')) : h('div',{style:{marginTop:'6px',color:'#64748b'}},'⭐ Q'+q+' yönetici puanı henüz girilmedi (çeyrek bitince girilir).'),
       itz ? h('div',{style:{color:'#92400e',fontWeight:'700'}},'✋ İtirazın iletildi ('+_toTR(itz.at)+').')
         : (e && e.qScore && today()<=son ? btn('✋ İtiraz et (son gün '+_toTR(son)+')', ()=>p27ItirazGonder(y,q,e), '#fff7ed','#c2410c','6px 11px',{fontSize:'11.5px',border:'1px solid #fed7aa',marginTop:'4px'}) : h('span')));
@@ -18924,6 +19021,7 @@ function _renderInner() {
     else if(type==='targets') m=buildTargetsModal();
     else if(type==='tahsilat') m=buildTahsilatModal();
     else if(type==='yoneticiPuan') m=buildYoneticiPuanModal(state.modal.item);
+    else if(type==='sahaKontrol') m=buildSahaKontrolModal(state.modal.item);
     else if(type==='carryover') m=buildCarryoverModal(state.modal.fromYear, state.modal.toYear);
     else if(type==='fiscalyear') m=buildFiscalYearModal();
     else if(type==='yearclose') m=buildYearCloseModal(state.modal.year, state.modal.report);

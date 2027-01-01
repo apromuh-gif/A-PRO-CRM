@@ -18,10 +18,7 @@ const fr=(pid,d,ek)=>({id:pid+d,projectId:pid,status:'tamam',reportDate:d,safety
 const bad={safetyIncidents:[{desc:'x'}],reworkItems:[{cause:'uygulama'}]};
 // (a) her ölçüm için: yalnız Ç2 kayıtları → sonuç; Ç1 (kapanmış) ve Ç3 kayıtları eklenince aynı kalır
 const tablo=[
-  ['isg_disiplin','saha',()=>{S.opportunities=[proj('p2','2027-04-05')]; S.fieldReports=[fr('p2','2027-05-03')];},()=>{S.opportunities.push(proj('p1','2027-01-05','2027-02-20')); S.fieldReports.push(fr('p1','2027-02-01',bad),fr('p2','2027-08-02',bad));}],
-  ['iscilik_kalite','saha',()=>{S.opportunities=[proj('p2','2027-04-05')]; S.fieldReports=[fr('p2','2027-05-03')];},()=>{S.opportunities.push(proj('p1','2027-01-05','2027-02-20')); S.fieldReports.push(fr('p1','2027-02-01',bad),fr('p2','2027-08-02',bad));}],
   ['saha_rapor','saha',()=>{S.opportunities=[proj('p2','2027-04-05')]; S.fieldReports=[fr('p2','2027-05-03')];},()=>{S.opportunities.push(proj('p1','2027-01-05','2027-02-20')); S.fieldReports.push(fr('p1','2027-02-01'),fr('p2','2027-08-02'));}],
-  ['proje_butce','saha',()=>{S.opportunities=[proj('p2','2027-04-05')]; S.perfKpi[2027].projects={p2:{plannedCostEur:100,shippedCostEur:50}};},()=>{S.opportunities.push(proj('p1','2027-01-05','2027-02-20'),proj('p3','2027-08-01')); S.perfKpi[2027].projects.p1={plannedCostEur:10,shippedCostEur:30}; S.perfKpi[2027].projects.p3={plannedCostEur:10,shippedCostEur:30};}],
   ['kesif_sure','proje',()=>{S.proposals=[{id:'a',preparedBy:'Ali',sentDate:'2027-05-02',validUntil:'2027-05-10',createdAt:'2027-05-01'}];},()=>{S.proposals.push({id:'b',preparedBy:'Ali',validUntil:'2027-02-10',createdAt:'2027-02-01',status:'Gönderildi'},{id:'c',preparedBy:'Ali',validUntil:'2027-11-10',createdAt:'2027-08-01',status:'Taslak'});}],
   ['acik_servis','teknik',()=>{S.services=[{id:'s2',assignedTo:'Ali',serviceContact:'Ali',execActive:true,execStartedAt:'2027-05-01',execTargetDate:'2027-12-30',createdAt:'2027-05-01'}];},()=>{S.services.push({id:'s1',assignedTo:'Ali',serviceContact:'Ali',execActive:true,execStartedAt:'2027-01-05',execClosedAt:'2027-02-01',execTargetDate:'2027-01-08',createdAt:'2027-01-05'},{id:'s3',assignedTo:'Ali',serviceContact:'Ali',execActive:true,execStartedAt:'2027-08-01',execTargetDate:'2027-08-02',createdAt:'2027-08-01'});}],
   ['cozum_suresi','teknik',()=>{S.services=[{id:'s2',assignedTo:'Ali',serviceContact:'Ali',execStartedAt:'2027-05-01',execClosedAt:'2027-05-02',execTargetDate:'2027-05-09'}];},()=>{S.services.push({id:'s1',serviceContact:'Ali',assignedTo:'Ali',execStartedAt:'2027-01-01',execClosedAt:'2027-02-01',execTargetDate:'2027-01-09'},{id:'s3',serviceContact:'Ali',assignedTo:'Ali',execStartedAt:'2027-08-01',execClosedAt:'2027-09-01',execTargetDate:'2027-08-09'});}],
@@ -41,13 +38,13 @@ assert.strictEqual(q2('acik_servis','teknik'),0,'Ç1 devri geciken arıza');
 ali.department='saha';
 const tur=(kod)=>{ const p=E("_p27Dept(state.users[0],'saha',2027,2,'2027-06')"); return p.kalite.find(x=>x.kod===kod); };
 bos(); S.opportunities=[proj('p2','2027-04-05')];   // saha aşamasında proje, hiç rapor yok, bütçe yok
-assert.strictEqual(tur('isg_disiplin').durum,'bekliyor'); assert(/personel eksiği/.test(tur('isg_disiplin').not), tur('isg_disiplin').not);
+assert.strictEqual(tur('isg_disiplin').durum,'bekliyor'); assert(/yönetici eksiği/.test(tur('isg_disiplin').not), 'saha kontrol formu yöneticinindir: '+tur('isg_disiplin').not);
 assert.strictEqual(tur('iscilik_kalite').durum,'bekliyor'); assert(/personel eksiği/.test(tur('termin_uyum').not),'iş programı yok');
 assert(/yönetici eksiği/.test(tur('proje_butce').not), tur('proje_butce').not);
 bos(); assert.strictEqual(tur('isg_disiplin').durum,'yok','proje yoksa olay yok'); assert.strictEqual(tur('proje_butce').durum,'yok'); assert.strictEqual(tur('termin_uyum').durum,'yok');
 // uyarı + 10 gün → sıfır
 bos(); S.opportunities=[proj('p2','2027-04-05')]; S.tasks=[{dedupeKey:'veri_uyari_a@x_2027Q2',createdAt:'2027-07-02',assignedTo:'Ali',perfDisi:true,status:'acik'}];
-assert.strictEqual(tur('isg_disiplin').durum,'sifir');
+assert.strictEqual(tur('isg_disiplin').durum,'bekliyor','form yöneticinin işi: personel sıfırlanmaz'); assert.strictEqual(tur('termin_uyum').durum,'sifir','personel eksiği kuralı sürer');
 // açık çeyrek: yönetici puanı "eksik" sayılmaz
 NOW='2027-05-15'; bos(); assert.strictEqual(tur('yonetici').durum,'yok'); assert(/çeyrek bitmedi/.test(tur('yonetici').not)); NOW='2027-10-20';
 // (c) ölçülebilen <%70, puan ≥%70 → karar olmadan 0, "öde" kararıyla orantılı; ciro etkilenmez
