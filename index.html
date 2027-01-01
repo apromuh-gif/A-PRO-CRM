@@ -5593,10 +5593,10 @@ function reportRefDate() {
   return d;
 }
 
-// Rapor için veri hazırla (yalnız raporun yılı: o yılın kayıtları, kazanımları ve hedefi)
+// Rapor için veri hazırla: kazanım, hedef ve servis raporun yılına ait; açık fırsat ve teklifler devredenleri de sayar.
 function prepareReportData() {
   var ref=reportRefDate(), year=ref.getFullYear(), T=targetsForYear(year);
-  var O=filterFY(state.opportunities,year).filter(_isSalesOpp), P=filterFY(state.proposals,year), S=filterFY(state.services,year), C=state.customers;
+  var O=dashOpps(year), P=proposalsForFY(year), S=filterFY(state.services,year), C=state.customers;   // devreden açıklar dahil (panellerle aynı)
   var LOST=["KAÇTI","NO GO","FIRSAT ÖLDÜ"];
   var now=new Date();
   var totalWon=O.filter(function(o){return o.stage==="KAZANILDI";}).reduce(function(a,o){return a+(Number(o.value)||0);},0);

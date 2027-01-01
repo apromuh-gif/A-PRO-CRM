@@ -37,4 +37,15 @@ eq('kısmi faturalı',['ikinciFatura','ikinciSevk','hkSuren','hkBekleyen'],ids(d
 eq('toplam kazanılmış satış işi',9,d.toplam);
 eq('tarih süzgeci uygulanır',['hic'],ids(ctx.faturaDurumu(2027,o=>o.id==='hic').yok));
 ['renderDashboardAdmin','renderDashboardSales','renderDashboardMarketing'].forEach(n=>eq(n+' devreden işleri kullanır',true,/dashOpps\(/.test(fn(n))));
+// Yazdırılan raporlar panellerle aynı kuralı kullanır
+vm.runInContext([line('STAGES'),'function reportRefDate(){return new Date(2027,5,30);} function targetsForYear(){return {company:1000,reps:{}};} function filterFY(l,y){return (l||[]).filter(r=>recFY(r)===y);}',
+  ...['quoteIsOpen','proposalsForFY','prepareReportData'].map(fn)].join('\n'), ctx);
+Object.assign(ctx.state,{users:[{displayName:'A'}],customers:[],services:[],opportunities:[
+  O('acik','SICAK-1',{assignedTo:'A',value:500}),O('kayip27','KAÇTI',{closedAt:'2027-01-03',value:40}),O('kaz26','KAZANILDI',{wonAt:'2026-03-01',value:900}),O('kaz27','KAZANILDI',{wonAt:'2027-02-01',value:200,assignedTo:'A'})],
+  proposals:[{id:'p26',fiscalYear:2026,status:'Gönderildi',amount:70},{id:'p26won',fiscalYear:2026,status:'Onaylandı',amount:999},{id:'p27',fiscalYear:2027,status:'Onaylandı',amount:30}]});
+const r=ctx.prepareReportData();
+eq('rapor: pipeline devredeni sayar',500,r.totalPipe);
+eq('rapor: devreden kayıp',40,r.totalLost);
+eq('rapor: ciro yalnız o yılın',200,r.totalWon);
+eq('rapor: bekleyen teklif devreder, onaylanan devretmez',[70,30],[r.propPending,r.propWon]);
 console.log((fail?'✗ ':'✓ ')+pass+' geçti, '+fail+' kaldı'); process.exit(fail?1:0);
