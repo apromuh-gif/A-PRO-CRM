@@ -26,18 +26,20 @@ assert.strictEqual(s.ciro[0].v,0.75); assert.strictEqual(ad(s.servis),'Ahsen,Ser
 assert(!/300000|1500000|value/.test(JSON.stringify(s)),'özette tutar yok');
 assert.deepStrictEqual([...ctx.yarisBirinciler(s.satis)],['Erkan']); assert.strictEqual(ctx.yarisBirinciler([{n:'a',v:0}]).length,0,'sıfırla şampiyon olunmaz');
 ctx.state.yaris={2027:{'02':{satis:[{n:'Erkan',v:0.1}]},'01':{satis:[{n:'Erkan',v:0.05}]}}};
-assert.strictEqual(ctx.yarisSeri('satis','Erkan'),3); assert.strictEqual(ctx.yarisSeri('satis','Ahsen'),1); assert.strictEqual(ctx.yarisFark('satis',{n:'Erkan',v:0.2}),10);
+assert.strictEqual(ctx.yarisSeri('satis','Erkan','2027-02'),2); assert.strictEqual(ctx.yarisSeri('satis','Ahsen','2027-02'),0);
+assert.strictEqual(ctx.yarisKesin({at:'2027-02-28'},'2027-02'),false,'süren ayın kaydı kesin değil'); assert.strictEqual(ctx.yarisKesin({at:'2027-03-01'},'2027-02'),true); assert.strictEqual(ctx.yarisFark('satis',{n:'Erkan',v:0.2}),10);
 (async()=>{
-  assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03']);
-  ctx.today=()=>'2027-04-05'; assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03','2027-04'],'çeyrek başında önceki ay da yayınlanır'); assert.strictEqual(ctx.yarisSonCeyrek().p,'2027-03');
+  ctx.state.yaris={2027:{'02':{at:'2027-03-01'}}}; ctx.today=()=>'2027-03-15'; assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03'],'kesinleşen ay yeniden yazılmaz'); ctx.today=()=>'2027-03-10'; ctx.state.yaris={};
+  ctx.today=()=>'2027-01-10'; assert.strictEqual(ctx.yarisOncekiAy(),null); ctx.today=()=>'2027-03-10';
+  ctx.today=()=>'2027-04-05'; assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03','2027-04'],'önceki ay kesinleşene kadar yayınlanır'); assert.strictEqual(ctx.yarisSonCeyrek().p,'2027-03');
   ctx.today=()=>'2027-03-10'; assert.strictEqual(ctx.yarisSonCeyrek(),null,'çeyrek bitmeden belge yok');
   for(const [k,v] of [['veriHazir',false],['profitStatus','fail'],['perfKpiStatus',{}]]){ const e=ctx.state[k]; ctx.state[k]=v; await ctx.yarisYayinla(); ctx.state[k]=e; }
   assert.strictEqual(yazilan.length,0,'veri hazır değilken yazılmaz');
-  await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,1); assert.deepStrictEqual(Object.keys(yazilan[0][0]),['yaris']); assert.strictEqual(yazilan[0][1].merge,true);
-  await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,1,'değişmeyen özet tekrar yazılmaz');
+  await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,2,'bu ay + kesinleşmemiş önceki ay'); assert.deepStrictEqual(Object.keys(yazilan[0][0]),['yaris']); assert.strictEqual(yazilan[0][1].merge,true);
+  await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,2,'değişmeyen özet tekrar yazılmaz');
   ctx.state.opportunities.push({stage:'KAZANILDI',assignedTo:'Ilgin',value:1});
   for(const k of ['testMode','sandbox']){ ctx.state[k]=true; await ctx.yarisYayinla(); ctx.state[k]=false; }
-  ctx.state.currentUser={isAdmin:false}; await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,1,'personel ve deneme modu yazmaz');
+  ctx.state.currentUser={isAdmin:false}; await ctx.yarisYayinla(); assert.strictEqual(yazilan.length,2,'personel ve deneme modu yazmaz');
   assert(/doc in \['config', 'targets', 'strategy'\] \|\| isAdmin\(\)/.test(fs.readFileSync(__dirname+'/../firestore.rules','utf8')),'settings/config herkese okunur, kural değişmez');
   console.log('✅ yarış testleri geçti');
 })().catch(e=>{ console.error(e.message); process.exit(1); });
