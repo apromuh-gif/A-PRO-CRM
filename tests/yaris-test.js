@@ -17,10 +17,7 @@ const ctx={ state:{currentUser:{isAdmin:true,displayName:'Erkan'}, userPrivateRe
   personelScore:u=>({skor:{Ahsen:0.6,Ilgin:0.4,Servet:0.2}[u.displayName]}) };
 vm.createContext(ctx); vm.runInContext(src+'\nthis.YB=YARIS_BOLUM;', ctx);
 const s=ctx.yarisHesapla('2027-03'), ad=l=>l.map(x=>x.n).join(',');
-assert.strictEqual(s.genel.length,0,'1. çeyrek bitmeden genel sıralama yok');
-ctx.today=()=>'2027-04-05'; assert.strictEqual(ctx.yarisGenelAcik('2027-03'),false);
-ctx.today=()=>'2027-04-06'; assert.strictEqual(ctx.yarisGenelAcik('2027-02'),false);
-const g=ctx.yarisHesapla('2027-04').genel; assert.strictEqual(ad(g),'Ahsen,Ilgin,Servet','yönetici genel sıralamada yok'); assert.strictEqual(g[0].v,0.6,'Personel ekranındaki Toplam Skor ile aynı sayı'); ctx.today=()=>'2027-03-10';
+assert.strictEqual(ad(s.genel),'Ahsen,Ilgin,Servet','her zaman görünür, yönetici yok'); assert.strictEqual(s.genel[0].v,0.6,'Personel Toplam Skor ile aynı sayı');
 assert.strictEqual(ad(s.satis),'Erkan,Ahsen,Ilgin','satış hedefi olan herkes (0 hedef hariç)'); assert.strictEqual(s.satis[0].v,0.2); assert.strictEqual(s.satis[1].v,0.1);
 assert.strictEqual(s.ciro[0].v,0.75); assert.strictEqual(ad(s.servis),'Ahsen,Servet'); assert.strictEqual(s.sirket,0.4);
 assert(!/300000|1500000|value/.test(JSON.stringify(s)),'özette tutar yok');
