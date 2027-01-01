@@ -7,7 +7,7 @@ const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m'));
 let gun='2027-01-01', acilan=[], kayitli={}, kapanan=[];
 const ctx={ PRIM_ODEME_ILK_YIL:2027, state:{currentUser:{isAdmin:true,email:'a@t'}, userPrivateReady:true, tasks:[]},
   today:()=>gun, personelPeople:()=>[{displayName:'Ali',email:'ali@t'},{displayName:'Muaf',email:'m@t'},{displayName:'Naa',email:'n@t'}],
-  personelScore:u=>({rows:[{kod:'yonetici',na:u.displayName==='Naa'}]}), _puanMuaf:u=>u.displayName==='Muaf', _p27PuanKaydi:(u,y,q)=>kayitli[u.displayName+y+q]||null,
+  personelScore:u=>({rows:[{kod:'yonetici',na:u.displayName==='Naa'}]}), _puanMuaf:u=>u.displayName==='Muaf', _p27PuanKaydi:(u,y,q)=>kayitli[u.displayName+y+q]||null, skEksik:()=>[],
   autoCreateTask:t=>{ acilan.push(t); ctx.state.tasks.push(Object.assign({status:'yapilacak'},t)); }, taskIsClosed:t=>t.status==='onaylandi'||t.status==='tamamlandi',
   personelSaveDoc:async(c,d)=>{ kapanan.push(d); } };
 vm.createContext(ctx);

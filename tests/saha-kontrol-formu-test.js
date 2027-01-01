@@ -39,5 +39,11 @@ const hepsi=v=>Object.fromEntries(E("SK_SORULAR.map(x=>x[0])").map(k=>[k,v]));
   // Ç2 formu Ç1'i, Ç1 formu Ç2'yi etkilemez
   NOW='2027-05-15'; assert.strictEqual(await c.skKaydet(u,2027,2,'p1',hepsi('h'),'kötü'),''); await c.skKaydet(u,2027,2,'p2',hepsi('h'),'kötü'); await c.skKaydet(u,2027,1,'p2',hepsi('e'),'');
   E("_QW={from:'2027-04',ay:3}"); T(puan('isg_disiplin','2027-06'),0); E("_QW={from:'2027-01',ay:3}"); T(puan('proje_butce','2027-03'),1); E("_QW=null");
+  // yönetici görevi: puan girilmiş olsa da form eksikse bekleyen sayılır; form tamamlanınca çıkar
+  NOW='2027-04-01'; S.evaluations[0].qScore=4; delete S.evaluations[0].sahaKontrol.p2;
+  assert.deepStrictEqual(c.puanBekleyen(2027,1).map(x=>x.displayName),['Sami']);
+  await c.skKaydet(u,2027,1,'p2',hepsi('e'),''); assert.deepStrictEqual(c.puanBekleyen(2027,1).map(x=>x.displayName),[]);
+  // saha bölümü olmayan proje sorumlusundan form istenmez
+  u.department='proje'; assert.strictEqual(c.skProjeler('Sami',2027,1).length,0); u.extraDepts=['saha']; assert.strictEqual(c.skProjeler('Sami',2027,1).length,2,'saha yan bölümse form istenir'); u.department='saha'; u.extraDepts=[];
   console.log('✅ saha kontrol formu testleri geçti');
 })().catch(e=>{ console.error(e.message); process.exit(1); });

@@ -10634,8 +10634,10 @@ const SK_CEVAP_ETIKET={e:'Evet', k:'Kısmen', h:'Hayır'};
 // O çeyrekte formu doldurulması gereken projeler: sorumlusu olduğu, o çeyrekte sahada iş günü olan (servis/bakım hariç) projeler.
 function skProjeler(name, year, q){
   const bas=year+'-'+String(q*3-2).padStart(2,'0')+'-01', bit=_quarterEndISO(year,q);
+  if(!skKisiUygun(name)) return [];
   return siteOwnedProjects(name,false,_p27Ay(year,q)).filter(o=>o.salesType!=='servis' && o.salesType!=='bakim' && projSiteWorkdays(o, bas, bit)>0);
 }
+function skKisiUygun(name){ const u=(state.users||[]).find(x=>x.displayName===name); return !!u && payDeptChoices(u.department, u.extraDepts).indexOf('saha')>=0; }
 function skKayit(name, year, q){ return (personelEvalFor(name, _p27Ay(year,q))||{}).sahaKontrol||{}; }
 const skTamam = f => !!f && SK_SORULAR.every(x=>(f.a||{})[x[0]] in SK_CEVAP);
 function skEksik(name, year, q){ const k=skKayit(name,year,q); return skProjeler(name,year,q).filter(o=>!skTamam(k[o.id])); }
@@ -11253,6 +11255,7 @@ const GAP_KIM = { P:'Personel', Y:'Yönetici', TP:'Teklif Programı' };
 function _gapProjects(u, kod, period){
   const ps = siteOwnedProjects(u.displayName, false, period);
   const frs = o => (state.fieldReports||[]).filter(f=>f.projectId===o.id && f.status!=='taslak').length;
+  if(SK_KODS.indexOf(kod)>=0 && _periodYear(period)>=PRIM_ODEME_ILK_YIL) return skEksik(u.displayName, _periodYear(period), _periodQuarter(period)).map(o=>o.title+' — saha kontrol formu bekliyor');
   if(kod==='termin_uyum') return ps.filter(o=>!ipList(o).length).map(o=>o.title+' — İş Programı yok');
   if(kod==='isg_disiplin' || kod==='iscilik_kalite') return ps.filter(o=>!frs(o)).map(o=>o.title+' — saha raporu yok ('+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması)');
   if(kod==='saha_rapor') return ps.map(o=>o.title+' — '+((PROJECT_STAGE_META[projStage(o)]||{}).l||projStage(o))+' aşaması, '+frs(o)+' rapor');
@@ -15285,6 +15288,7 @@ async function yearCloseReport(year){
     const q4= year>=PRIM_ODEME_ILK_YIL ? !!_p27PuanKaydi(u, year, 4) : ['10','11','12'].some(m=>Number((personelEvalFor(u, year+'-'+m)||{}).managerScore)>0);   // yılın başındaki puan yetmez
     const muaf=_puanMuaf(u, year);
     if(needsMgr && !q4 && !muaf) problems.push(u.displayName+': 4. çeyrek yönetici puanı girilmemiş.');
+    if(year>=PRIM_ODEME_ILK_YIL && !muaf && skEksik(u.displayName, year, 4).length) problems.push(u.displayName+': 4. çeyrek saha kontrol formu doldurulmamış.');
     const saved=((_ledgerRec(year,u)||{}).quarters||{})[4];
     if(!deneme && !muaf && !(Number(pr.base)>0) && !(saved&&saved.date)) noBase.push(u.displayName);
     const q=(_ledgerRec(year,u).quarters)||{}, eksik=[1,2,3].filter(k=>!q[k]);
@@ -19787,7 +19791,7 @@ function puanGirilebilir(year, q){ return today() >= puanAcilis(year, q); }
 // Puanı henüz girilmemiş kişiler (prim almayan yönetici ve N/A hariç) — yıl kapanışıyla aynı liste.
 function puanBekleyen(year, q){
   const ay = year+'-'+String(q*3).padStart(2,'0');
-  return personelPeople().filter(u=>((personelScore(u, ay)||{}).rows||[]).some(r=>r.kod==='yonetici' && !r.na) && !_puanMuaf(u, year) && !_p27PuanKaydi(u, year, q));
+  return personelPeople().filter(u=>!_puanMuaf(u, year) && ((((personelScore(u, ay)||{}).rows||[]).some(r=>r.kod==='yonetici' && !r.na) && !_p27PuanKaydi(u, year, q)) || skEksik(u.displayName, year, q).length));
 }
 // Çeyreğin son gününde yöneticiye görev açar; tüm puanlar girilince görevi kapatır.
 function evalManagerScoreSync(){
@@ -19804,8 +19808,8 @@ function evalManagerScoreSync(){
   }
   if(!bekleyen.length) return;
   autoCreateTask({ id:key, dedupeKey:key,
-    title:'\u{1F4CA} Yönetici puanı — '+y+' Q'+q,
-    desc:'Personel → Performans → kişinin kartında "Q'+q+' Yönetici Puanı" (kurallara uyum, sorumluluk, şirketi düşünmek, artı değer: her biri 1–5; en az iki satır gerekçe).\nGiriş: '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+'.\n\nPuanı beklenenler:\n'+bekleyen.map(u=>'• '+u.displayName).join('\n'),
+    title:'\u{1F4CA} Yönetici puanı ve saha formu — '+y+' Q'+q,
+    desc:'Personel → Performans → kişinin kartında "Q'+q+' Yönetici Puanı" (kurallara uyum, sorumluluk, şirketi düşünmek, artı değer: her biri 1–5; en az iki satır gerekçe).\nGiriş: '+_toTR(puanAcilis(y,q))+' – '+_toTR(puanSonGun(y,q))+'.\nSaha personelinde ayrıca proje başına 📝 Saha formu doldurulur.\n\nPuanı ya da formu beklenenler:\n'+bekleyen.map(u=>'• '+u.displayName+(skEksik(u.displayName,y,q).length?' (saha formu: '+skEksik(u.displayName,y,q).length+' proje)':'')).join('\n'),
     assignedTo:'Erkan KARACAKALE', dept:'muhasebe', context:'idari',
     dueDate:puanSonGun(y,q), priority:'yuksek' });
 }
