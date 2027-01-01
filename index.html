@@ -18206,6 +18206,139 @@ function perfTaskNasil(t, me, late){
 }
 // Çalışan kişiye özel tutarı okuyamaz: var/yok bilgisi departman tutarının önüne geçer.
 function _primKutusu(pr, me){ const v=(me.primVar||{})[pr.year]; return v===undefined ? Number(pr.base)>0 : v; }
+// ═══ YARIŞ EKRANI (2 Ocak 2027) ═══
+// Açık sıralama: yalnız ad ve YÜZDE (euro, kârlılık, prim ve notlar görünmez). Başkasının puanını personel okuyamadığı için
+// özeti yöneticinin CRM'i hesaplar ve settings/config.yaris'e yazar (herkes okur, yalnız yönetici yazar).
+const YARIS_KAPSAM_ESIK = 0.5;
+const YARIS_BOLUM = [
+  ['genel',  '🏆 Genel performans', 'Toplam puan (yönetici puanı dahil). Ölçülen verisi yarıdan az olan henüz sırada değil.'],
+  ['satis',  '💼 Satış yarışı',     'Kendi yıllık satış hedefinin yüzde kaçı yapıldı.'],
+  ['ciro',   '💰 Ciro katkısı',     'Kazanılan toplam cironun yüzde kaçı kimden.'],
+  ['servis', '🔧 Servis yarışı',    'Kendi yıllık servis hedefinin yüzde kaçı yapıldı.']];
+function yarisDonem(){ const fy=activeFiscalYear(), t=today(); return Number(t.slice(0,4))===fy ? t.slice(0,7) : fy+'-12'; }
+function yarisHesapla(period){
+  const fy=_periodYear(period), T=targetsForYear(fy)||{}, people=(state.users||[]).filter(u=>u.active!==false && u.displayName);
+  const won=(state.opportunities||[]).filter(o=>_isSalesOpp(o) && o.stage==='KAZANILDI' && _pWonYtd(o,period));
+  const top=l=>l.reduce((a,o)=>a+(Number(o.value)||0),0), toplam=top(won);
+  const sirala=l=>l.sort((a,b)=>(b.v==null?-1:b.v)-(a.v==null?-1:a.v) || a.n.localeCompare(b.n,'tr'));
+  const satisci=people.filter(u=>Number((T.reps||{})[u.displayName])>0);
+  const servisci=people.filter(u=>Number((T.serviceReps||{})[u.displayName])>0);
+  const kisiCiro=n=>top(won.filter(o=>o.assignedTo===n));
+  return {
+    at: today(),
+    genel: sirala(personelPeople().filter(u=>!u.isAdmin).map(u=>{ const sc=personelScore(u, period);
+      return { n:u.displayName, v: sc && sc.coverage>=YARIS_KAPSAM_ESIK ? sc.skorGate/sc.coverage : null }; })),
+    satis: sirala(satisci.map(u=>({ n:u.displayName, v:kisiCiro(u.displayName)/Number(T.reps[u.displayName]) }))),
+    ciro:  sirala(satisci.map(u=>({ n:u.displayName, v: toplam ? kisiCiro(u.displayName)/toplam : 0 }))),
+    servis: servisci.length>=2 ? sirala(servisci.map(u=>({ n:u.displayName, v:_svcRepWonYtd(u.displayName, period)/Number(T.serviceReps[u.displayName]) }))) : [],
+    sirket: Number(T.company)>0 ? toplam/Number(T.company) : null
+  };
+}
+const _yarisYz = v => Math.round((Number(v)||0)*100);
+// Birinciler: en yüksek değer sıfırdan büyükse (veri oluşmadan şampiyon ilan edilmez); eşitlikte hepsi.
+function yarisBirinciler(liste){ const v=liste&&liste[0]&&liste[0].v; return v!=null && _yarisYz(v)>0 ? liste.filter(x=>x.v!=null && _yarisYz(x.v)===_yarisYz(v)).map(x=>x.n) : []; }
+function _yarisAylar(){ return ((state.yaris||{})[_periodYear(yarisDonem())])||{}; }
+function yarisSeri(bolum, ad){
+  const aylar=_yarisAylar(); let m=_monthNum(yarisDonem())-1, n=1;
+  while(m>0 && yarisBirinciler((aylar[String(m).padStart(2,'0')]||{})[bolum]||[]).indexOf(ad)>=0){ n++; m--; }
+  return n;
+}
+// Geçen aya göre puan farkı (yüzde puan); geçen ay kaydı yoksa null.
+function yarisFark(bolum, x){
+  const m=_monthNum(yarisDonem())-1, once=((_yarisAylar()[String(m).padStart(2,'0')]||{})[bolum]||[]).find(y=>y.n===x.n);
+  return once && once.v!=null && x.v!=null ? _yarisYz(x.v)-_yarisYz(once.v) : null;
+}
+const _yarisYayinlayabilir = () => !!((state.currentUser||{}).isAdmin) && !state.testMode && !state.sandbox && state.userPrivateReady===true && !!db;
+async function yarisYukle(){
+  if(state._yarisYukleniyor || state.yaris!==undefined || state.testMode || !db) return;
+  state._yarisYukleniyor=true;
+  try{ const sn=await db.collection('settings').doc('config').get(); state.yaris=(sn.exists&&(sn.data()||{}).yaris)||{}; }
+  catch(e){ console.warn('[yarış] okunamadı:', e&&e.message); state.yaris={}; }
+  state._yarisYukleniyor=false; if(!state.modal) render();
+}
+async function yarisYayinla(){
+  if(!_yarisYayinlayabilir() || !(state.opportunities||[]).length || !(state.users||[]).length) return;
+  try{
+    if(state.yaris===undefined){ const sn=await db.collection('settings').doc('config').get(); state.yaris=(sn.exists&&(sn.data()||{}).yaris)||{}; }
+    const p=yarisDonem(), y=String(_periodYear(p)), m=p.slice(5,7), yeni=yarisHesapla(p), eski=(state.yaris[y]||{})[m];
+    if(JSON.stringify(eski)===JSON.stringify(yeni)) return;
+    await db.collection('settings').doc('config').set({ yaris:{ [y]:{ [m]:yeni } } }, { merge:true });
+    state.yaris={ ...state.yaris, [y]:{ ...(state.yaris[y]||{}), [m]:yeni } };
+  }catch(e){ console.warn('[yarış] yayınlanamadı:', e&&e.message); }
+}
+function yarisBelge(bolumAd, ad, v){
+  const p=yarisDonem(), ayAd=_yarisAyAdi(p);
+  const blok=[{k:'h', html:'<div style="text-align:center;margin-top:90px">'
+    +'<div style="font-size:26px;font-weight:800;color:#c00000;letter-spacing:.06em">BAŞARI BELGESİ</div>'
+    +'<div style="font-size:11px;color:#777;margin-top:6px">'+_ipEsc(bolumAd)+' · '+_ipEsc(ayAd)+'</div>'
+    +'<div style="font-size:54px;margin-top:46px">🏆</div>'
+    +'<div style="font-size:30px;font-weight:800;color:#333;margin-top:18px;border-bottom:2px solid #c00000;display:inline-block;padding:0 34px 8px">'+_ipEsc(ad)+'</div>'
+    +'<div style="font-size:13px;color:#333;line-height:1.9;margin:28px 60px 0">'+_ipEsc(ayAd)+' döneminde <b>'+_ipEsc(bolumAd)+'</b> bölümünde <b>%'+_yarisYz(v)+'</b> ile birinci olmuştur. Emeğiniz ve katkınız için teşekkür ederiz.</div></div>'},
+    {k:'h', html:'<div style="margin-top:110px">'+docSignBoxes({title:'Veren', name:(state.currentUser||{}).displayName||'', unvan:'A-PRO Mühendislik', sign:true},{title:'Alan', name:ad, unvan:'', sign:true})+'</div>'}];
+  docShowOverlay(docPaginate(blok,'Başarı Belgesi'), 'Başarı Belgesi — '+ad, 'Basari_Belgesi_'+ad.replace(/\s+/g,'_')+'_'+p);
+}
+function _yarisAyAdi(p){ return ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'][_monthNum(p)-1]+' '+_periodYear(p); }
+function yarisKutla(){
+  if(!document.body || document.getElementById('yaris-konfeti')) return;
+  const k=document.createElement('div'); k.id='yaris-konfeti'; k.style.cssText='position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9999';
+  const st=document.createElement('style'); st.textContent='@keyframes yarisDus{to{transform:translateY(110vh) rotate(540deg)}}'; k.appendChild(st);
+  for(let i=0;i<60;i++){ const s=document.createElement('span'); s.textContent=['🎉','✨','🏆','⭐','🎊'][i%5];
+    s.style.cssText='position:absolute;top:-40px;left:'+((i*37)%100)+'%;font-size:'+(16+(i%4)*5)+'px;animation:yarisDus '+(2.2+(i%5)*0.35)+'s linear '+((i%10)*0.12)+'s forwards'; k.appendChild(s); }
+  document.body.appendChild(k); setTimeout(()=>k.remove(), 5500);
+}
+function renderYaris(){
+  const cu=state.currentUser||{}, me=cu.displayName||'', p=yarisDonem(), mob=window.innerWidth<=768;
+  if(!state.testMode) yarisYukle();
+  // Yönetici (ve deneme modu) güncel veriyi görür; personel yöneticinin yayınladığı özeti.
+  const canli = cu.isAdmin || state.testMode;
+  const snap = canli ? yarisHesapla(p) : _yarisAylar()[p.slice(5,7)];
+  if(canli && !state.testMode) setTimeout(yarisYayinla, 0);
+  const baslik=h('div',{style:{marginBottom:'12px'}},
+    h('h2',{style:{fontSize:mob?'17px':'20px',fontWeight:'800',color:'#0f1f35',margin:'0'}},'🏁 Yarış — '+_yarisAyAdi(p)),
+    h('div',{style:{fontSize:'12px',color:'#475569',marginTop:'4px'}},'Yalnız yüzdeler görünür; tutar, prim ve notlar gizlidir.'+(snap&&snap.at?' Son güncelleme: '+_toTR(snap.at):'')));
+  if(!snap) return h('div',{}, baslik, h('div',{style:{background:'#fff',borderRadius:'12px',padding:'22px',textAlign:'center',color:'#64748b'}}, state.yaris===undefined?'Yükleniyor…':'Bu ayın sıralaması henüz yayınlanmadı. Yönetici CRM’i açtığında kendiliğinden yayınlanır.'));
+  const sirketKutu = snap.sirket!=null ? h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px 16px',marginBottom:'12px'}},
+    h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#0f2040',marginBottom:'6px'}},'🏢 Ortak hedef: şirket satış hedefinin %'+_yarisYz(snap.sirket)+'’i tamam'),
+    _yarisCubuk(snap.sirket, '#16a34a')) : h('span');
+  let benimBirinci=false;
+  const kartlar=YARIS_BOLUM.filter(b=>(snap[b[0]]||[]).length).map(([k,ad,aciklama])=>{
+    const liste=snap[k], ilk=yarisBirinciler(liste), ben=liste.find(x=>x.n===me), lider=liste[0];
+    if(ilk.indexOf(me)>=0) benimBirinci=true;
+    const sampiyon = ilk.length ? h('div',{style:{background:'linear-gradient(135deg,#fef9c3,#fde68a)',border:'2px solid #d4a017',borderRadius:'12px',padding:'10px 12px',marginBottom:'8px'}},
+        h('div',{style:{fontSize:'11px',fontWeight:'800',color:'#92400e'}},'👑 '+_yarisAyAdi(p)+' '+(ilk.length>1?'birincileri':'birincisi')),
+        h('div',{style:{fontSize:'18px',fontWeight:'800',color:'#0f1f35'}}, ilk.join(' · ')),
+        h('div',{style:{fontSize:'12px',color:'#78350f'}}, '%'+_yarisYz(lider.v)+(ilk.length===1 && yarisSeri(k,ilk[0])>1?' · 🔥 '+yarisSeri(k,ilk[0])+' aydır birinci':'')),
+        cu.isAdmin ? h('div',{style:{marginTop:'6px'}}, ...ilk.map(n=>btn('🖨️ Başarı belgesi'+(ilk.length>1?' — '+n:''), ()=>yarisBelge(ad.replace(/^\S+\s/,''), n, lider.v), '#fff','#92400e','5px 10px',{fontSize:'11px',border:'1px solid #d4a017',marginRight:'6px'}))) : h('span'))
+      : h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'8px'}},'Henüz birinci yok — ilk sonucu alan öne geçer.');
+    const yukselen = liste.map(x=>({x, d:yarisFark(k,x)})).filter(y=>y.d>0).sort((a,b)=>b.d-a.d)[0];
+    let sira=0, onceki=null;
+    const satirlar=liste.map((x,i)=>{
+      const yz=x.v==null?null:_yarisYz(x.v); if(yz!==onceki){ sira=i+1; onceki=yz; }
+      const madalya = yz>0 && sira<=3 ? ['🥇','🥈','🥉'][sira-1] : (yz==null?'·':sira+'.'), d=yarisFark(k,x);
+      return h('div',{style:{display:'flex',alignItems:'center',gap:'8px',padding:'5px 6px',borderRadius:'8px',background:x.n===me?'#eff6ff':'transparent'}},
+        h('span',{style:{width:'24px',textAlign:'center',fontSize:'13px'}}, madalya),
+        h('span',{style:{flex:'1',minWidth:'0',fontSize:'13px',fontWeight:x.n===me?'800':'600',color:'#0f1f35'}}, x.n+(x.n===me?' (sen)':''),
+          x.v==null ? h('div',{style:{fontSize:'11px',color:'#94a3b8',fontWeight:'600'}},'henüz sırada değil — veri birikiyor') : _yarisCubuk(x.v, sira===1&&yz>0?'#d4a017':'#3b82f6')),
+        h('span',{style:{fontSize:'13px',fontWeight:'800',color:'#0f1f35',minWidth:'42px',textAlign:'right'}}, yz==null?'—':'%'+yz),
+        d ? h('span',{style:{fontSize:'11px',color:d>0?'#16a34a':'#94a3b8',minWidth:'30px'}}, (d>0?'▲':'▼')+Math.abs(d)) : h('span',{style:{minWidth:'30px'}}));
+    });
+    const tesvik = ben && ben.v!=null && ilk.length && ilk.indexOf(me)<0
+      ? h('div',{style:{marginTop:'8px',fontSize:'12px',fontWeight:'700',color:'#1d4ed8'}},'🎯 1. olmak için %'+(_yarisYz(lider.v)-_yarisYz(ben.v)+1)+' daha.') : h('span');
+    return h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'14px',padding:'14px'}},
+      h('div',{style:{fontWeight:'800',fontSize:'15px',color:'#0f2040'}}, ad),
+      h('div',{style:{fontSize:'11px',color:'#64748b',margin:'2px 0 8px'}}, aciklama),
+      sampiyon, ...satirlar,
+      yukselen ? h('div',{style:{marginTop:'8px',fontSize:'12px',color:'#166534',fontWeight:'700'}},'🚀 En çok yükselen: '+yukselen.x.n+' (+'+yukselen.d+')') : h('span'),
+      tesvik);
+  });
+  if(benimBirinci && !cu.isAdmin){
+    const key='yaris_kutlama_'+(cu.email||me)+'_'+p;
+    let gordu=true; try{ gordu=!!localStorage.getItem(key); if(!gordu) localStorage.setItem(key,'1'); }catch(e){}
+    if(!gordu) setTimeout(yarisKutla, 200);
+  }
+  return h('div',{}, baslik, sirketKutu, h('div',{style:{display:'grid',gridTemplateColumns:mob?'1fr':'1fr 1fr',gap:'12px',alignItems:'start'}}, ...kartlar));
+}
+function _yarisCubuk(v, renk){ return h('div',{style:{height:'6px',background:'#e2e8f0',borderRadius:'4px',marginTop:'3px',overflow:'hidden'}}, h('div',{style:{height:'100%',width:Math.max(0,Math.min(100,v*100))+'%',background:renk}})); }
 function renderPerfMe(){
   const me = _perfMeSelf();
   const mob = window.innerWidth<=768;
@@ -18739,7 +18872,7 @@ function _renderInner() {
     return;
   }
 
-  const TABS=[{id:'dashboard',l:'📊 Dashboard'},{id:'customers',l:'👥 Müşteriler'},{id:'suppliers',l:'🏭 Tedarikçiler'},{id:'appointments',l:'📅 Randevular'},{id:'visits',l:'📝 Ziyaretler'},{id:'opportunities',l:'🎯 Fırsatlar'},{id:'leads',l:'🌱 Potansiyeller'},{id:'proposals',l:'📄 Teklif Talepleri'},{id:'services',l:'_SERVIS_MENU_'},{id:'projeler',l:'🏗 Projeler'},{id:'gorevler',l:'✅ Görevler'},{id:'perfme',l:'📊 Performansım'},{id:'personel',l:'🧑‍💼 Personel'}];
+  const TABS=[{id:'dashboard',l:'📊 Dashboard'},{id:'customers',l:'👥 Müşteriler'},{id:'suppliers',l:'🏭 Tedarikçiler'},{id:'appointments',l:'📅 Randevular'},{id:'visits',l:'📝 Ziyaretler'},{id:'opportunities',l:'🎯 Fırsatlar'},{id:'leads',l:'🌱 Potansiyeller'},{id:'proposals',l:'📄 Teklif Talepleri'},{id:'services',l:'_SERVIS_MENU_'},{id:'projeler',l:'🏗 Projeler'},{id:'gorevler',l:'✅ Görevler'},{id:'perfme',l:'📊 Performansım'},{id:'yaris',l:'🏁 Yarış'},{id:'personel',l:'🧑‍💼 Personel'}];
   const cu = state.currentUser;
 
   // NAVBAR
@@ -18977,6 +19110,7 @@ function _renderInner() {
   else if(state.tab==='gorevler') content=renderGorevlerStandalone();
   else if(state.tab==='personel') content=(cu&&cu.isAdmin)?renderPersonel():renderDashboard();
   else if(state.tab==='perfme') content=_perfMeAllowed()?renderPerfMe():renderDashboard();
+  else if(state.tab==='yaris') content=renderYaris();
 
   const isMobMain = window.innerWidth <= 768;
   const main = h('div',{style:{maxWidth:'1400px',margin:'0 auto',padding:isMobMain?'12px':'20px'}},content);
@@ -19634,6 +19768,7 @@ function checkAllNotifications() {
   monthlyAccountingSync();
   projUyariHatirlat();
   evalManagerScoreSync();
+  yarisYayinla();
   evalEmailBackfill();
   targetsEmailBackfill(state._targetsRaw);
   evalPerfBandSync();
