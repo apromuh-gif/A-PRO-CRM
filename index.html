@@ -2223,6 +2223,8 @@ function taskVisibleInFY(t, y){
   const r = recFY(t);
   return r===y || (r<y && !taskIsClosed(t)) || taskPerfYear(t)===y;
 }
+// Revizyonda tek satır (2 Ocak 2027): açık "↩ Revizyon" görevi varken asıl görev listelerde ve sayılarda görünmez (kayıt durur, onayla kapanır).
+function taskRevizyondaGizli(t){ return !!t && t.status==='revizyon' && (state.tasks||[]).some(x=>x.revOf===t.id && !x.deletedAt && !taskIsClosed(x)); }
 function tasksForFY(y){
   const yy = Number(y)||activeFiscalYear();
   return (state.tasks||[]).map(normTask).filter(t=>taskVisibleInFY(t, yy));
@@ -14063,7 +14065,7 @@ function projRaporDurum(o){
 // Görevler ekranının başında: her aktif projede kişinin sıradaki işi + saha sorumlusuysa rapor durumu.
 function projSiradakiKart(myName){
   if(!myName) return h('span');
-  const now=today(), mine=(state.tasks||[]).map(normTask).filter(t=>!taskIsClosed(t) && t.linkType==='opportunity' && _sameName(t.assignedTo,myName));
+  const now=today(), mine=(state.tasks||[]).map(normTask).filter(t=>!taskIsClosed(t) && t.linkType==='opportunity' && _sameName(t.assignedTo,myName) && !taskRevizyondaGizli(t));
   const due=t=>String(t.dueDate||'9999').slice(0,10);
   const items=(state.opportunities||[]).filter(o=>projIsActive(o) && o.planV===2).map(o=>{
     // Kilidi açılmamış iş (saha işleri bitmeden montaj/test) sıranın sonuna: önce yapılabilecek iş gösterilir.
@@ -15118,7 +15120,7 @@ function taskDueReminders(){
     if(localStorage.getItem(key)) return;
     const my=(state.currentUser&&state.currentUser.displayName)||'';
     if(!my) return;
-    const mine=(state.tasks||[]).map(normTask).filter(t=>t.assignedTo===my && !taskIsClosed(t) && t.dueDate);
+    const mine=(state.tasks||[]).map(normTask).filter(t=>t.assignedTo===my && !taskIsClosed(t) && t.dueDate && !taskRevizyondaGizli(t));
     const overdue=mine.filter(t=>taskIsOverdue(t));
     const dueToday=mine.filter(t=>String(t.dueDate)===today() && !taskIsOverdue(t));
     if(overdue.length) showNotification('task_overdue_'+today(),'⏰ Geciken görev',overdue.length+' göreviniz gecikti.','urgent',my);
@@ -16038,7 +16040,7 @@ function _gTab(label, onClick, on){
 }
 function renderPersonelGorevler(period, isAdmin, cu){
   const myName = cu && cu.displayName;
-  let list = tasksForFY(activeFiscalYear());
+  let list = tasksForFY(activeFiscalYear()).filter(t=>!taskRevizyondaGizli(t));
   // Yönetici dışı: kendi görevleri + görevi olduğu PROJE/İŞ kaydına bağlı diğer görevler (proje bazlı görünürlük; başkasının görevi salt okunur).
   if(!isAdmin){
     const _mine = t=>_sameName(t.assignedTo,myName) || _sameName(t.assignedBy,myName);
@@ -16152,7 +16154,7 @@ function renderPersonelGorevler(period, isAdmin, cu){
 }
 
 function renderTaskDigest(isAdmin, myName){
-  const all = tasksForFY(activeFiscalYear());
+  const all = tasksForFY(activeFiscalYear()).filter(t=>!taskRevizyondaGizli(t));
   const mine = all.filter(t=>t.assignedTo===myName && !taskIsClosed(t) && t.dueDate);
   const wkEnd = _offsetDay(7);
   const today0 = today();
@@ -18177,7 +18179,7 @@ function _perfMeAllowed(){
 // Silinen, iptal edilen ve yeni plana taşınan görevler gelmez.
 function perfMeOpenTasks(me, fy){
   return (state.tasks||[]).map(normTask).filter(t=>t && t.assignedTo===me.displayName && taskPerfYear(t)===fy && !t.deletedAt && !t.planMoved &&
-    t.status!=='iptal' && t.status!=='tamamlandi' && !taskIsClosed(t) && t.talep!==true);   // talep görevi performansa sayılmaz
+    t.status!=='iptal' && t.status!=='tamamlandi' && !taskIsClosed(t) && t.talep!==true && !t.revOf);   // revizyon tek görev: puan asıl görevde   // talep görevi performansa sayılmaz
 }
 // Görev hangi kritere yansır (etiket).
 function perfTaskEtki(t, me){

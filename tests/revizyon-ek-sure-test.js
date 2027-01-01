@@ -5,7 +5,7 @@ const fn=n=>{ const m=html.match(new RegExp('^(async )?function '+n+'\\(','m'));
 let gun='2027-01-04';
 const ctx={ _addDay:(d,n)=>{ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }, state:{tasks:[]}, PUAN_DUZELTME_YIL:2027, MAINT_WINDOW_DAYS:15, today:()=>gun, taskIsClosed:t=>t.status==='onaylandi' };
 vm.createContext(ctx);
-vm.runInContext(['_revizyonSonGun','taskDueLimit','taskIsOverdue'].map(fn).join('\n'), ctx);
+vm.runInContext(['taskRevizyondaGizli','_revizyonSonGun','taskDueLimit','taskIsOverdue'].map(fn).join('\n'), ctx);
 const asil=ek=>({id:'a',dueDate:'2026-12-31',status:'revizyon',revisionCount:1,...ek});
 const rev=ek=>({id:'r',revOf:'a',dueDate:'2027-01-05',status:'yapilacak',...ek});
 const son=(a,...r)=>{ ctx.state.tasks=[a,...r]; return ctx.taskDueLimit(a); };
@@ -21,4 +21,6 @@ assert.strictEqual(son({id:'x',dueDate:'2027-02-01'}),'2027-02-01','revizyonsuz 
 assert(/firstDoneAt: n===1 \?/.test(html) && /const REVIZYON_EK_GUN = 2;/.test(html));
 assert.strictEqual(son(asil({id:'auto_maint_x',dueDate:'2027-02-01',firstDoneAt:'2027-02-01'}),rev({revOf:'auto_maint_x',dueDate:'2027-02-05'})),'2027-02-16','revizyonlu bakım görevi 15 gün hakkını korur');
 assert.strictEqual(son(asil({dueDate:'2026-11-30',firstDoneAt:'2026-11-29'}),rev({dueDate:'2026-12-03'})),'2026-11-30','2026\'da biten revizyon puanı değiştirmez');
+ctx.state.tasks=[asil(),rev()]; assert.strictEqual(ctx.taskRevizyondaGizli(asil()),true,'açık revizyon varken asıl görev gizli'); assert.strictEqual(ctx.taskRevizyondaGizli(rev()),false);
+ctx.state.tasks=[asil(),rev({status:'onaylandi'})]; assert.strictEqual(ctx.taskRevizyondaGizli(asil()),false,'açık revizyon yoksa asıl görev görünür');
 console.log('✅ revizyon ek süresi testleri geçti');

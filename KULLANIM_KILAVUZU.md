@@ -694,7 +694,7 @@ Proje Bilgileri bölümündeki **Satış Temsilcisi** ve **Hazırlayan** açıl�
 ### Revizyon
 - Onay bekleyen ya da son 30 günde kapanmış görevde **↩ Revizyon iste**: gerekçe + düzeltme süresi (iş günü).
 - Asıl görev "Revizyon" durumunda bekler; aynı kişiye **"↩ Revizyon n: …"** görevi açılır (onay gerekir). Onaylanınca asıl görev kapanır; beğenilmezse yeniden revizyon istenir.
-- **Ek süre (2 Ocak 2027):** revizyon isterken hazır değer **2 iş günüdür** (değiştirilebilir). İlk teslim vadesindeyse asıl görevin son günü revizyon vadesidir; bu süre içinde düzeltilirse zamanında sayılır ve süre dolmadan "gecikmiş" görünmez. İlk teslim zaten geçse ya da düzeltme ek süreyi aşarsa gecikme silinmez. Revizyon görevi performansa ayrıca sayılmaz.
+- **Ek süre (2 Ocak 2027):** revizyon isterken hazır değer **2 iş günüdür** (değiştirilebilir). İlk teslim vadesindeyse asıl görevin son günü revizyon vadesidir; bu süre içinde düzeltilirse zamanında sayılır ve süre dolmadan "gecikmiş" görünmez. İlk teslim zaten geçse ya da düzeltme ek süreyi aşarsa gecikme silinmez. Revizyon görevi performansa ayrıca sayılmaz. **Revizyon sürerken görev listelerinde ve sayılarda yalnız "↩ Revizyon" görevi görünür**; asıl görev onayla birlikte "Kapalı" bölümüne düşer.
 - İş programında ofis / tedarik / test / kabul satırları ilgili plan görevi kapanınca %100 olur.
 
 ### Eksik kayıt uyarıları (engellemez, görev açmaz)
