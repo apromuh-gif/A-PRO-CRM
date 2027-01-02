@@ -99,7 +99,7 @@ Object.assign(ctx,{ devirSorAc:()=>{}, stamp:()=>({}), showToast:()=>{}, taskPeo
   // ── 6) Açık arıza ──
   vm.runInContext(fn('servSlaDue')+fn('servIsOverdue')+fn('servIsActive'), ctx);
   Object.assign(ctx,{ SERV_SLA_DAYS:{normal:3}, _toISO:d=>d, _toDate:d=>new Date(d), _addDay:()=>'2027-02-08', kopyaYamala:()=>{} });
-  let yamalar=[]; ctx.db={ collection:k=>({ doc:id=>({ set:async(d,o)=>yamalar.push({k,id,d,merge:!!(o&&o.merge)}) }) }) };
+  let yamalar=[]; ctx.db={ collection:k=>({ doc:id=>({ get:async()=>({exists:false}), set:async(d,o)=>yamalar.push({k,id,d,merge:!!(o&&o.merge)}) }) }) };
   const ariza=async(ek)=>{ yamalar=[]; ctx.window={}; const s=Object.assign({id:'s1', serviceContact:'B', execTargetDate:'2027-02-10', execActive:true}, ek); ctx.state={tasks:[], services:[Object.assign({},s)], currentUser:{displayName:'S'}}; await ctx.devirUygula('services', s, [{rol:'servis',kimden:'A',kime:'B'}]); return s; };
   let s=await ariza();
   assert.deepStrictEqual(plain(yamalar.map(y=>[y.k,y.d,y.merge])), [['services',{execTargetDate:'2027-02-18', devirGecikme:[{kisi:'A', vade:'2027-02-10', at:'2027-02-15'}]},true]]);
@@ -144,7 +144,29 @@ Object.assign(ctx,{ devirSorAc:()=>{}, stamp:()=>({}), showToast:()=>{}, taskPeo
     assert.strictEqual(ctx.devirSorUygunMu(x, undefined), false);
     assert(/devirSorUygunMu\(/.test(fn('buildDevirSorModal')));
   });
+  await dene('I7 eski ekrandan gelen devir önceki arıza gecikmesini silmez', async()=>{
+    const ref=ctx.db.collection; const sunucu={serviceContact:'C', execActive:true, execTargetDate:'2027-02-18', devirGecikme:[{kisi:'A', vade:'2027-02-10', at:'2027-02-15'}]};
+    let yeni=sunucu;
+    ctx.db={ collection:k=>({ doc:id=>({ get:async()=>({exists:true, data:()=>yeni}), set:async(d,o)=>yamalar.push({k,id,d,merge:true}) }) }) };
+    assert.strictEqual(await arizaDene({execTargetDate:'2027-02-10', serviceContact:'C'}), 0, 'sunucuda gecikmemiş');
+    yeni={...sunucu, execTargetDate:'2027-02-12'};
+    assert.strictEqual(await arizaDene({execTargetDate:'2027-02-10', serviceContact:'C'}), 1);
+    assert.deepStrictEqual(plain(yamalar[0].d.devirGecikme.map(x=>[x.kisi,x.vade])), [['A','2027-02-10'],['A','2027-02-12']]);
+    ctx.db={ collection:ref };
+  });
   assert.deepStrictEqual(hata, [], '\n'+hata.join('\n'));
+
+  // ── 8) 2026 puanı devirden etkilenmez (gerçek hesap fonksiyonları) ──
+  vm.runInContext([fn('personelTaskStats'), fn('personelTaskPunctual'), line('_perfTasks'), line('_pInPeriod'), line('_periodYear'), line('_closedForPerf'), line('taskPerfDate'), fn('taskPerfYear'), fn('_pYtdInPeriod'), fn('_takenAwayCount')].join('\n'), ctx);
+  Object.assign(ctx,{ _PAY:null, _erkenBitti:()=>false, recFY:x=>Number(x.fiscalYear)||2027 });
+  const puan=(tasks,ad)=>{ ctx.state={tasks}; return plain(['2026-12'].flatMap(p=>[false,true].flatMap(ytd=>[false,true].map(qw=>{ ctx._QW=qw; const s=ctx.personelTaskStats(ad,p,ytd); return [s.ratio, s.denom, ctx.personelTaskPunctual(ad,p,ytd)]; })))); };
+  const once26=G('p',{assignedTo:'A', dueDate:'2026-12-20', fiscalYear:2026});
+  const sonra26=ctx.devirKaydi(once26,'B',{reason:'diger', who:'Y', at:'2027-01-04', bizDue:'2027-01-08'});
+  for(const [ad,gorev] of [['devir',sonra26],['B bitirdi',{...sonra26, status:'onaylandi', completedAt:'2027-01-07'}]]){
+    assert.deepStrictEqual(puan([gorev],'A'), puan([once26],'A'), 'A 2026 aynı: '+ad);
+    assert.deepStrictEqual(puan([gorev],'B'), puan([],'B'), 'B 2026 aynı: '+ad);
+  }
+  assert.deepStrictEqual(puan([once26],'A')[0], [0,1,0], 'test boş veriyle geçmiyor');
 
   console.log('sorumlu-devir: OK');
 })().catch(e=>{ console.error(e); process.exit(1); });

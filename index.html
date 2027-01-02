@@ -16049,8 +16049,11 @@ async function devirUygula(kol, kayit, girdiler){
     }
     // Vadesi geçmiş açık arıza: gecikme eski ilgiliye yazılır, yeni ilgiliye yeni hedef tarih verilir.
     const ilgili=kol==='services' && girdiler.find(g=>g.rol==='servis' && g.kimden && g.kime);
-    if(ilgili && servIsActive(kayit) && servIsOverdue(kayit)){
-      const yama={ execTargetDate:_bizOffsetDay(3), devirGecikme:(kayit.devirGecikme||[]).concat([{ kisi:ilgili.kimden, vade:servSlaDue(kayit), at:today() }]) };
+    // Ekran kopyası eski olabilir (arıza başka ekrandan devredilmiş): hedef tarih ve önceki gecikmeler sunucudan okunur.
+    const sn=ilgili ? await db.collection('services').doc(String(kayit.id)).get().catch(()=>null) : null;
+    const guncel=sn && sn.exists ? Object.assign({}, kayit, sn.data()) : kayit;
+    if(ilgili && servIsActive(guncel) && servIsOverdue(guncel)){
+      const yama={ execTargetDate:_bizOffsetDay(3), devirGecikme:(guncel.devirGecikme||[]).concat([{ kisi:ilgili.kimden, vade:servSlaDue(guncel), at:today() }]) };
       await db.collection('services').doc(String(kayit.id)).set(yama, { merge:true });
       kopyaYamala('services', kayit.id, yama);
       Object.assign(kayit, yama);   // çağıranın nesnesi de güncel kalır

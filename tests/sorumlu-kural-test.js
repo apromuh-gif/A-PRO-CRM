@@ -34,6 +34,13 @@ const s={assignedTo:'A', serviceContact:'T', sorumluGecmisi:[e('1')]};
 kabul(s, Object.assign({}, s, {serviceContact:'U', sorumluGecmisi:[e('1'),e('2')]}), 'servis girdiyle','svc');
 kabul(s, Object.assign({}, s, {execTargetDate:'2027-02-18', devirGecikme:[{}]}), 'arıza yeni hedef','svc');
 red(s, Object.assign({}, s, {serviceContact:'U'}), 'servis ilgilisi girdisiz','svc');
+// kazanılmış servis: kilit + sorumlu kuralı birlikte; devirde yazılan alanlar yönetici dışına da açık
+const k0=rules.indexOf('    function svcWonLock()'), k1=rules.indexOf('\n    }\n', k0)+7;
+vm.runInContext(rules.slice(k0,k1).replace(/\/\/[^\n]*/g,'').replace(/!\(o\.get\('status', ''\) in (\[[^\]]*\])\)/,"!($1.includes(o.get('status','')))").replace(/n\.get\('status', ''\) in (\[[^\]]*\])/,"$1.includes(n.get('status',''))"), R);
+vm.runInContext("function svcUpd(a,b){ resource={data:D(a)}; request={resource:{data:D(b)}}; return svcWonLock() && svcSorumluOk(); }", R);
+const won=Object.assign({}, s, {status:'Kazanıldı', amount:100, wonAt:'2027-01-01', fiscalYear:2027, execActive:true});
+kabul(won, Object.assign({}, won, {execTargetDate:'2027-02-18', devirGecikme:[{}]}), 'kazanılmış serviste yeni hedef','svcUpd');
+kabul(won, Object.assign({}, won, {serviceContact:'U', sorumluGecmisi:[e('1'),e('2')]}), 'kazanılmış serviste ilgili devri','svcUpd');
 // update kurallarına bağlı mı: yönetici dışı yolda
 const blok=ad=>{ const k=rules.indexOf('match /'+ad+'/{id} {'); return rules.slice(k, rules.indexOf('allow delete', k)); };
 assert(/oppWonLock\(\) && oppSorumluOk\(\)/.test(blok('opportunities')));
