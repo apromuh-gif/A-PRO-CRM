@@ -25,6 +25,10 @@ assert.deepStrictEqual([...ctx.yarisBirinciler(s.satis)],['Erkan']); assert.stri
 ctx.state.yaris={2027:{'02':{satis:[{n:'Erkan',v:0.1}]},'01':{satis:[{n:'Erkan',v:0.05}]}}};
 assert.strictEqual(ctx.yarisSeri('satis','Erkan','2027-02'),2); assert.strictEqual(ctx.yarisSeri('satis','Ahsen','2027-02'),0);
 assert.strictEqual(ctx.yarisKesin({at:'2027-02-28'},'2027-02'),false,'süren ayın kaydı kesin değil'); assert.strictEqual(ctx.yarisKesin({at:'2027-03-01'},'2027-02'),true); assert.strictEqual(ctx.yarisFark('satis',{n:'Erkan',v:0.2}),10);
+ctx.state.yaris={2027:{'01':{genel:[{n:'Ahsen',v:0.2},{n:'Servet',v:0.3}]}}};
+assert.strictEqual(ctx.yarisAyYukseleni('2027-02',[{n:'Ahsen',v:0.5},{n:'Servet',v:0.35}]).n,'Ahsen'); assert.strictEqual(ctx.yarisAyYukseleni('2027-01',[{n:'Ahsen',v:0.5}]),null,'yılın ilk ayında yükselen yok');
+assert(/1 gün ücretli izin/.test(ctx.yarisOdulMetni())); ctx.state.yarisOdul=''; assert.strictEqual(ctx.yarisOdulMetni(),'','boş kaydedilen ödül gizli'); delete ctx.state.yarisOdul; ctx.state.yaris={};
+assert.deepStrictEqual([...ctx.yarisOdulSahibi([{n:'Erkan',v:0.5},{n:'Ahsen',v:0.2}])],['Ahsen'],'yönetici ödül almaz'); assert.strictEqual(ctx.yarisOdulSahibi([{n:'Erkan',v:0.5},{n:'Ahsen',v:0}]).length,0);
 (async()=>{
   ctx.state.yaris={2027:{'02':{at:'2027-03-01'}}}; ctx.today=()=>'2027-03-15'; assert.deepStrictEqual([...ctx.yarisYayinAylari()],['2027-03'],'kesinleşen ay yeniden yazılmaz'); ctx.today=()=>'2027-03-10'; ctx.state.yaris={};
   ctx.today=()=>'2027-01-10'; assert.strictEqual(ctx.yarisOncekiAy(),null); ctx.today=()=>'2027-03-10';
