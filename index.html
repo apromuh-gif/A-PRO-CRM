@@ -2059,7 +2059,7 @@ async function saveDoc(collection, id, data) {
     if(tahsilatli){ delete f.yaz.tahsilat; f.sil = f.sil.filter(k=>k!=='tahsilat'); }
     const patch = f.yaz;
     // Formda olmayan sorumlu alanı (arka planda sonradan dolmuş olabilir) silinmez; boşaltma formdan '' olarak gelir.
-    if(izli){ const koru = Object.values(SORUMLU_ALANLARI[collection]).map(a=>a.split('.')[0]).concat('sorumluGecmisi'); delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>!koru.includes(k)); }
+    if(izli){ const koru = Object.values(SORUMLU_ALANLARI[collection]).map(a=>a.split('.')[0]).concat('sorumluGecmisi','devirGecikme'); delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>!koru.includes(k)); }
     f.sil.forEach(k => { patch[k] = firebase.firestore.FieldValue.delete(); });
     const ek = izli ? gecmisEk(patch) : [];
     if(izli && asil.sorumluGecmisi) data.sorumluGecmisi = asil.sorumluGecmisi;
@@ -2076,7 +2076,10 @@ async function saveDoc(collection, id, data) {
     await ref.set(data);
   }
   kopyaAl(collection, Object.assign({}, data, { id:String(id) }));
-  if(devirEk.length) await devirUygula(collection, Object.assign({}, data, { id }), devirEk);
+  if(devirEk.length){
+    if(!asil.id) asil.id=id;
+    await devirUygula(collection, asil, devirEk);
+  }
 }
 
 // #1 (24 Kas 2026) — Normal kullanıcı kendi performansını görebilsin diye YALNIZ kendi
@@ -5401,13 +5404,13 @@ async function maintSyncTask(m, opts){
     // Mali yıl damgası vadenin yılını izler (yoksa gelecek yıl listede görünmezdi).
     const fyChanged = Number(existing.fiscalYear) !== wantFY;
     if(fyChanged) next.fiscalYear = wantFY;
-    const dueChanged = String(existing.dueDate||'').slice(0,10) !== dueISO;
+    // Devirde verilen yeni vade (devirVade) bakım vadesinden ilerideyse korunur; bakımın yeni bir ileri vadesi onu geçer.
+    const devirde = existing.devirVade && String(existing.dueDate||'').slice(0,10)===existing.devirVade && dueISO<existing.devirVade;
+    const dueChanged = !devirde && String(existing.dueDate||'').slice(0,10) !== dueISO;
     if(dueChanged){ next.dueDate = dueISO; next.status = 'yapilacak'; next.completedAt = null; }
     if(m.serviceContact && existing.assignedTo !== m.serviceContact){
-      const hist = (existing.assignmentHistory||[]).concat([{from:existing.assignedTo, to:m.serviceContact, at:today(), by:'sistem', reason:'sistem', note:'İlgili kişi bakım kaydında değiştirildi.'}]);
-      next.assignedTo = m.serviceContact;
-      next.assignmentHistory = hist;
-      await personelSaveDoc('tasks', next);   // yeni sorumluya bildirim canlı dinleyiciden (kendi ekranında) gelir
+      const rec = devirKaydi(next, m.serviceContact, { reason:'sistem', note:'İlgili kişi bakım kaydında değiştirildi.', who:'sistem', at:today(), bizDue:_bizOffsetDay(3), newDue: dueChanged?next.dueDate:undefined });
+      await personelSaveDoc('tasks', rec);   // yeni sorumluya bildirim canlı dinleyiciden (kendi ekranında) gelir
       return;
     }
     if(dueChanged || fyChanged || next.title!==existing.title || next.department!==existing.department){
@@ -16034,6 +16037,15 @@ async function devirUygula(kol, kayit, girdiler){
         if(rec.devirVade && rec.devirVade!==t.devirVade) sor.push({ gorev:rec, girdi:g, gecikmis:true });
       }
       if(admin) elle.forEach(t=>sor.push({ gorev:t, girdi:g, gecikmis:!!(t.dueDate && taskDueLimit(t)<today()) }));
+    }
+    // Vadesi geçmiş açık arıza: gecikme eski ilgiliye yazılır, yeni ilgiliye yeni hedef tarih verilir.
+    const ilgili=kol==='services' && girdiler.find(g=>g.rol==='servis' && g.kimden && g.kime);
+    if(ilgili && servIsOverdue(kayit)){
+      const yama={ execTargetDate:_bizOffsetDay(3), devirGecikme:(kayit.devirGecikme||[]).concat([{ kisi:ilgili.kimden, vade:servSlaDue(kayit), at:today() }]) };
+      await db.collection('services').doc(String(kayit.id)).set(yama, { merge:true });
+      kopyaYamala('services', kayit.id, yama);
+      Object.assign(kayit, yama);   // çağıranın nesnesi de güncel kalır
+      state.services=(state.services||[]).map(x=>x.id===kayit.id ? Object.assign({}, x, yama) : x);
     }
   }catch(e){ console.warn('devirUygula', e); showToast('⚠ Görev devri tamamlanamadı; görevleri elle kontrol edin.','#dc2626'); }
   const onceki=window._devirSor||[];
