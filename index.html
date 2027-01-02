@@ -1902,6 +1902,39 @@ async function loadCollection(name) {
   }
 }
 
+// ═══ SORUMLU GEÇMİŞİ (2 Ocak 2027) ═══ Kim, hangi tarihten beri sorumlu. Kayda gömülü `sorumluGecmisi`; yalnız sonuna eklenir.
+// Bu aşamada görev, ölçüt ve prim hesapları bu listeyi OKUMAZ (docs/superpowers/specs/2027-01-02-sorumlu-gecmisi-design.md).
+const SORUMLU_ALANLARI = {
+  opportunities: { satis:'assignedTo', saha:'execSiteLead', proje:'planOwners.proje', satinalma:'planOwners.satinalma', depo:'planOwners.depo', idari:'planOwners.idari', yonetici:'planOwners.yonetici' },
+  services: { satis:'assignedTo', servis:'serviceContact' },
+  maintenances: { satis:'assignedTo', servis:'serviceContact' }
+};
+function sorumluDegeri(rec, alan){
+  const [a,b]=alan.split('.'); const v=b ? ((rec||{})[a]||{})[b] : (rec||{})[a];
+  return v===undefined ? undefined : (v||'');
+}
+// Eski kayda yazılacak yama: yalnız yamada BULUNAN ve değişen sorumlu alanları girdi olur. Yeni kayıt (prev yok) girdi doğurmaz.
+function sorumluFarki(kol, prev, next, yapan, zaman){
+  const alanlar=SORUMLU_ALANLARI[kol]; if(!alanlar || !prev || !next) return [];
+  return Object.keys(alanlar).reduce((liste,rol)=>{
+    const kime=sorumluDegeri(next, alanlar[rol]), kimden=sorumluDegeri(prev, alanlar[rol])||'';
+    if(kime!==undefined && kime!==kimden) liste.push({rol, kimden, kime, zaman, yapan});
+    return liste;
+  }, []);
+}
+function _sorumluGun(z){ const d=new Date(z); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// `tarih` gününde (yoksa bugün itibarıyla) bu rolden kim sorumlu? Devir günü yeni kişinindir; ilk atama devir sayılmaz.
+function sorumlu(kol, rec, rol, tarih){
+  const alan=(SORUMLU_ALANLARI[kol]||{})[rol]; if(!alan) return '';
+  const simdi=sorumluDegeri(rec, alan) || (rol==='saha' ? (rec||{}).assignedTo : rol==='servis' ? (rec||{}).preparedBy : '') || '';
+  const girdiler=((rec||{}).sorumluGecmisi||[]).filter(e=>e.rol===rol)
+    .slice().sort((a,b)=>_sorumluGun(a.zaman).localeCompare(_sorumluGun(b.zaman)));   // kararlı: aynı günde liste sırası korunur
+  if(!tarih || !girdiler.length) return simdi;
+  const gun=String(tarih).slice(0,10);
+  const once=girdiler.filter(e=>_sorumluGun(e.zaman)<=gun);
+  return once.length ? once[once.length-1].kime : (girdiler[0].kimden || girdiler[0].kime);
+}
+
 // Sunucudan gelen / bu ekrandan yazılan kayıtların kopyası. saveDoc bununla karşılaştırıp YALNIZ değişen alanları yazar:
 // açık kalmış eski ekran, dokunmadığı alanları (temsilci, aşama, tutar…) eski değerine geri döndüremez.
 function _kopyalar(){ return window._kayitKopya || (window._kayitKopya = {}); }
