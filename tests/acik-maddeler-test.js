@@ -104,7 +104,8 @@ await test('çevrimdışı okumada özel kayıt silinmez: hata sayılır, yazma 
 await test('prim var/yok bilgisi (tutarsız) kişiye açık kayıtta', async()=>{
   const {M,db}=depo(); const c=ctxOf(['saveUserRecord'],{db, state:{userPrivateReady:true}}); await c.saveUserRecord(J(U));
   assert.strictEqual(M['evalUser/a@t'].primVar[2027],true); assert(!JSON.stringify(M['evalUser/a@t']).includes('3000'));
-  assert(/_primKutusu\(/.test(fn('renderPerfMe')));
+  // 2 Ocak 2027: personel ekranında prim ifadesi yok (ekrana basılan metinlerde).
+  assert(!/'[^'\n]*[Pp]rim[ıiİ ][^'\n]*'/.test(fn('renderPerfMe').replace(/\/\/.*$/gm,'')), 'Performansım’da prim metni');
   const k=ctxOf(['_primKutusu']); assert.strictEqual(k._primKutusu({base:0,year:2027},{primVar:{2027:true}}),true); assert.strictEqual(k._primKutusu({base:500,year:2027},{}),true);
   assert.strictEqual(k._primKutusu({base:500,year:2027},{primVar:{2027:false}}),false,'kişiye 0 tanımlı'); assert.strictEqual(k._primKutusu({base:0,year:2027},{}),false);
   const d=depo(); const w=ctxOf(['saveUserRecord'],{db:d.db,state:{userPrivateReady:true}}); await w.saveUserRecord({email:'z@t',primBaseByYear:{2027:0}}); assert.strictEqual(d.M['evalUser/z@t'].primVar[2027],false);

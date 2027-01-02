@@ -2616,7 +2616,7 @@ function svcProfitBlock(){
   }).filter(function(r){ return r.rev>0 || r.prof!==0; }).sort(function(a,b){ return b.rev-a.rev; });
   const box = h('div',{style:{marginTop:'16px',borderTop:'1px solid #c0d8f0',paddingTop:'14px'}},
     h('div',{style:{fontWeight:'700',fontSize:'13px',color:'#1e2d4a',marginBottom:'4px'}},'🧾 Servis Karlılığı — onaylı servis teklifleri ('+fy+')'),
-    h('div',{style:{fontSize:'11px',color:'#64748b',marginBottom:'8px'}},'Teklif Programı (A-Pro-BT). Satış karlılığına ve satış primine dahil edilmez.'));
+    h('div',{style:{fontSize:'11px',color:'#64748b',marginBottom:'8px'}},'Teklif Programı (A-Pro-BT). Satış karlılığına ve satış hesabına dahil edilmez.'));
   if(!rows.length){ box.appendChild(h('div',{style:{fontSize:'12px',color:'#94a3b8',padding:'6px 0'}},'Henüz onaylı servis teklifi yok.')); return box; }
   const tot = rows.reduce(function(a,r){ return { rev:a.rev+r.rev, prof:a.prof+r.prof }; },{rev:0,prof:0});
   const cell=function(t,st){ return h('td',{style:Object.assign({padding:'6px 9px',fontSize:'12px',borderBottom:'1px solid #e2e8f0'},st||{})},t); };
@@ -3617,7 +3617,7 @@ function buildLeadModal(item){
     row(field('Tahmini değer (€, ops.)', inp('0', f.estValue, v=>f.estValue=v, 'number'), true), field('Tahmini teklif tarihi (ops.)', inp('', f.estQuoteDate||'', v=>f.estQuoteDate=v, 'date'), true)),
     item ? field('Durum', sel(LEAD_ST, f.status, v=>f.status=v)) : h('span'),
     field('Notlar', fNotes),
-    h('div',{style:{fontSize:'11px',color:T4,margin:'-4px 0 10px'}},'Potansiyel fırsat/prim/hedef hesabına girmez. Teklif hazırlanacağı zaman listeden "Teklif İste"ye basın.'),
+    h('div',{style:{fontSize:'11px',color:T4,margin:'-4px 0 10px'}},'Potansiyel fırsat/hedef hesabına girmez. Teklif hazırlanacağı zaman listeden "Teklif İste"ye basın.'),
     h('div',{style:{display:'flex',gap:'10px'}},
       btn('Kaydet',()=>{
         if(!(f.title && f.customerId)){ showToast('⚠ Proje adı ve müşteri zorunlu.','#dc2626'); return; }
@@ -3682,7 +3682,7 @@ function renderLeads(){
       h('h2',{style:{fontSize:isMob?'17px':'20px',fontWeight:'800',color:'#0f1f35'}},'🌱 Potansiyeller ',h('span',{style:{fontSize:'12px',color:T3,fontWeight:'400'}},'(Takipte: '+active.length+(vol?(' · tahmini '+eur(vol)):'')+')')),
       btn('+ Yeni Potansiyel',()=>setState({modal:{type:'lead',item:null}}),'linear-gradient(135deg,#0284c7,#2563eb)','#fff',isMob?'9px 14px':'10px 20px',{fontSize:'14px',borderRadius:'10px'})),
     h('div',{style:{fontSize:'12px',color:'#92400e',background:'#fffbeb',border:'1px solid #fde68a',borderRadius:'10px',padding:'9px 12px',marginBottom:'10px',lineHeight:'1.5'}},
-      'ℹ️ Henüz teklifi istenmemiş, erken aşamadaki işleri burada takip edin. Potansiyel fırsat/prim/hedef hesabına girmez. Teklif hazırlanacağı zaman "📄 Teklif İste" ile Teklif Talebi açın; teklif "Gönderildi" olunca fırsat otomatik oluşur.'),
+      'ℹ️ Henüz teklifi istenmemiş, erken aşamadaki işleri burada takip edin. Potansiyel fırsat/hedef hesabına girmez. Teklif hazırlanacağı zaman "📄 Teklif İste" ile Teklif Talebi açın; teklif "Gönderildi" olunca fırsat otomatik oluşur.'),
     state.leadsError ? h('div',{style:{fontSize:'12px',color:'#b91c1c',background:'#fef2f2',border:'1px solid #fecaca',borderRadius:'10px',padding:'9px 12px',marginBottom:'10px'}},'⚠️ Potansiyeller yüklenemedi (Firestore kuralı henüz yayınlanmamış olabilir). Yöneticiye bildirin.') : h('span'),
     h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap',marginBottom:'12px'}}, stSel, makeSearchInput(lf.q||'',function(v){state.leadFilter.q=v;render();})),
     body);
@@ -8373,7 +8373,7 @@ function renderProposals() {
 // ═══════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════
 // T.SERVİS İŞ TAKİP → SERVİS TALEPLERİ TAŞIMA (Aralık 2026)
-// "T. Servis Teklif Takip" (serviceOpps) hiçbir ciro/hedef/prim/icra hesabına bağlı değildi ve Servis Talepleri'yle
+// "T. Servis Teklif Takip" (serviceOpps) hiçbir ciro/hedef/icra hesabına bağlı değildi ve Servis Talepleri'yle
 // aynı işi ikinci kez takip ettiriyordu. Menüden kaldırıldı; kayıtları yönetici onayıyla Servis Talepleri'ne taşınır.
 // Orijinal kayıt SİLİNMEZ (yedek): yalnız migratedTo/migratedAt işareti alır. Taşınan kayıt için icra başlatılmaz (eski iş).
 // ═══════════════════════════════════════════════════════
@@ -8389,7 +8389,7 @@ function soMigrateBanner(){
   const n=soPending().length;
   if(!n || !_isAdminUser()) return h('span');
   return h('div',{style:{background:'#fff7ed',border:'1px solid #fdba74',borderRadius:'10px',padding:'10px 14px',marginBottom:'12px',display:'flex',alignItems:'center',gap:'10px',flexWrap:'wrap'}},
-    h('div',{style:{flex:'1',minWidth:'220px',fontSize:'13px',color:'#9a3412',fontWeight:'600'}},'🗂 Kaldırılan "T. Servis Teklif Takip" listesinde '+n+' kayıt var. Bu kayıtlar hiçbir ciro/hedef/prim hesabına girmiyordu; Servis Talepleri\'ne taşıyın.'),
+    h('div',{style:{flex:'1',minWidth:'220px',fontSize:'13px',color:'#9a3412',fontWeight:'600'}},'🗂 Kaldırılan "T. Servis Teklif Takip" listesinde '+n+' kayıt var. Bu kayıtlar hiçbir ciro/hedef hesabına girmiyordu; Servis Talepleri\'ne taşıyın.'),
     btn('Kayıtları gözden geçir ve taşı →',()=>setState({modal:{type:'somigrate'}}),'linear-gradient(135deg,#ea580c,#c2410c)','#fff','8px 14px',{fontSize:'13px'}));
 }
 function buildSoMigrateModal(){
@@ -18336,7 +18336,7 @@ function renderYaris(){
     h('div',{style:{fontSize:mob?'30px':'40px',width:mob?'52px':'68px',height:mob?'52px':'68px',borderRadius:'50%',background:'rgba(255,255,255,.12)',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:'0'}},'🌟'),
     h('div',{},
       h('h2',{style:{fontSize:mob?'18px':'22px',fontWeight:'800',color:'#fff',margin:'0'}},'Başarı Panosu — '+_yarisAyAdi(gp)),
-      h('div',{style:{fontSize:'12px',color:'#cbd5e1',marginTop:'4px'}},'Yıl başından bugüne birikimli. Yalnız yüzdeler görünür; tutar, prim ve notlar gizlidir.'+(snap&&snap.at?' Son güncelleme: '+_toTR(snap.at):''))));
+      h('div',{style:{fontSize:'12px',color:'#cbd5e1',marginTop:'4px'}},'Yıl başından bugüne birikimli. Yalnız yüzdeler görünür; tutarlar ve notlar gizlidir.'+(snap&&snap.at?' Son güncelleme: '+_toTR(snap.at):''))));
   if(!snap) return h('div',{}, baslik, h('div',{style:{background:'#fff',borderRadius:'12px',padding:'22px',textAlign:'center',color:'#64748b'}}, state.yaris===undefined?'Yükleniyor…':'Bu ayın sonuçları henüz yayınlanmadı. Yönetici CRM’i açtığında kendiliğinden yayınlanır.'));
   const sirketKutu = snap.sirket!=null ? h('div',{style:{background:'#fff',border:'1px solid #d0daea',borderRadius:'12px',padding:'12px 16px',marginBottom:'12px'}},
     h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#0f2040',marginBottom:'6px'}},'🏢 Ortak hedef: şirket satış hedefinin %'+_yarisYz(snap.sirket)+'’i tamam'),
@@ -18381,6 +18381,42 @@ function renderYaris(){
     if(!gordu) setTimeout(yarisKutla, 200);
   }
   return h('div',{}, baslik, sirketKutu, h('div',{style:{display:'grid',gridTemplateColumns:mob?'1fr':'1fr 1fr',gap:'12px',alignItems:'start'}}, ...kartlar), yarisBelgeKutusu());
+}
+// Performansım: Başarı Panosu'ndaki yerim (yayınlanan özetten; deneme modunda güncel veriden).
+function _yarisBenimOzet(){
+  if(state.testMode) return { p:yarisDonem(), snap:yarisHesapla(yarisDonem()) };
+  yarisYukle();
+  const p=yarisDonem(), m=Object.keys(_yarisAylar()).filter(x=>x<=p.slice(5,7)).sort().pop();
+  return m ? { p:p.slice(0,5)+m, snap:_yarisAylar()[m] } : null;
+}
+function yarisYerimKutusu(ad){
+  if(!yarisAcik()) return h('span');
+  const o=_yarisBenimOzet(); if(!o) return h('span');
+  const satirlar=YARIS_BOLUM.map(([k,baslik])=>{
+    const l=o.snap[k]||[], ben=l.find(x=>x.n===ad); if(!ben) return null;
+    const v=ben.v||0, sira=1+l.filter(x=>_yarisYz(x.v)>_yarisYz(v)).length, lider=l[0];
+    const durum = !(_yarisYz(v)>0) ? 'İlk sonucunu al, sıralamaya gir 💪'
+      : sira===1 ? '👑 Öndesin — farkı koru!'
+      : sira+'. sıradasın'+(k!=='ciro' ? ' · öne geçmek için %'+(_yarisYz(lider.v)-_yarisYz(v)+1)+' daha 🎯' : '');
+    return h('div',{style:{display:'flex',justifyContent:'space-between',gap:'10px',flexWrap:'wrap',fontSize:'12.5px',padding:'4px 0',borderTop:'1px dashed #dbeafe'}},
+      h('span',{style:{fontWeight:'700',color:'#0f2040'}}, baslik+' · %'+_yarisYz(v)),
+      h('span',{style:{fontWeight:'700',color:sira===1&&v>0?'#b45309':'#1d4ed8'}}, durum));
+  }).filter(Boolean);
+  if(!satirlar.length) return h('span');
+  return h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:'#eff6ff',border:'1px solid #bfdbfe'}},
+    h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'8px',marginBottom:'4px'}},
+      h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#1e3a6e'}},'🌟 Başarı Panosu’ndaki yerin — ayın birincisi ilan edilir, çeyrek birincisine Başarı Belgesi'),
+      btn('Panoyu aç →',()=>setState({tab:'yaris'}),'linear-gradient(135deg,#0f2040,#1e4a8a)','#fff','6px 12px',{fontSize:'11.5px',fontWeight:'700',whiteSpace:'nowrap'})),
+    ...satirlar);
+}
+// Bitmiş ve kesinleşmiş aylarda kazandığım birincilikler (rozet).
+function yarisKazandiklarim(ad){
+  const y=_periodYear(yarisDonem()), out=[];
+  Object.keys(_yarisAylar()).sort().reverse().forEach(m=>{
+    const p=y+'-'+m, snap=_yarisAylar()[m]; if(!yarisKesin(snap,p)) return;
+    YARIS_BOLUM.forEach(([k,baslik])=>{ if(yarisBirinciler(snap[k]||[]).indexOf(ad)>=0) out.push(_yarisAyAdi(p)+' birincisi — '+baslik.replace(/^\S+\s+/,'')); });
+  });
+  return out;
 }
 function _yarisCubuk(v, renk){ return h('div',{style:{height:'6px',background:'#e2e8f0',borderRadius:'4px',marginTop:'3px',overflow:'hidden'}}, h('div',{style:{height:'100%',width:Math.max(0,Math.min(100,v*100))+'%',background:renk}})); }
 function renderPerfMe(){
@@ -18448,38 +18484,18 @@ function renderPerfMe(){
   else if(overdue.length) motto = '⏰ '+overdue.length+' görevin vadesi geçti — bugün kapatırsan görev disiplinin toparlanır.';
   else if((sc.skor||0)>=1) motto = '🏆 Harika gidiyorsun — hedefin üzerindesin!';
   else motto = '💪 İyi gidiyorsun — aşağıdaki işlerle puanını yükseltebilirsin.';
-  // Prim kapısı durumu (TUTAR GÖSTERİLMEZ)
+  // Personel ekranında ödeme bilgisi GÖSTERİLMEZ (2 Ocak 2027 kullanıcı kararı; sözlü anlatılır). Yalnız yönetici geri bildirimi.
   let gateBox = h('span');
   if(_periodYear(period)>=PRIM_ODEME_ILK_YIL) loadItirazlar();
   if(pr && pr.kural===2027){
     const y=pr.year, q=pr.quarter, e=personelEvalFor(me, _p27Ay(y,q)), son=_p27ItirazSon(e), itz=_p27Itiraz((state.currentUser||{}).email, y, q);
-    gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:'#f8fafc',border:'1px solid #cbd5e1',fontSize:'12px',lineHeight:'1.6'}},
-      h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#1e3a6e'}},'Q'+q+' kalite puanın %'+Math.round((pr.skorGate||0)*100)+' (ölçülen ağırlık %'+Math.round((pr.coverage||0)*100)+')'),
-      _primKutusu(pr, me) ? (k=>h('div',{style:{fontWeight:'700',color:k===1?'#166534':k===0?'#b91c1c':'#92400e'}},
-        '🏢 Şirket kârlılık kapısı (Q'+q+'): '+(k==null?'⏳ henüz belli değil':k===1?'✅ açık — prim tam oranda hesaplanır':k===0?'⛔ kapalı — bu durumda prim ödenmez':'◐ yarım — prim yarı oranda hesaplanır')+(k==null||_quarterClosed(y,q)?'':' (bugünkü duruma göre; çeyrek sonunda kesinleşir)')))(p27SirketKapi(y,q)) : h('span'),
-      _primKutusu(pr, me) ? h('div',{},'Kalite ve ciro aynı kuralla ödenir: %80 altı yok · %80’de dörtte biri · %100’de tamamı. Yönetici puanı (primin %25’i) ayrı ödenir.') : h('span'),
+    if((e && (e.qScore || Object.keys(e.sahaKontrol||{}).length)) || itz) gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:'#f8fafc',border:'1px solid #cbd5e1',fontSize:'12px',lineHeight:'1.6'}},
+      h('div',{style:{fontWeight:'800',fontSize:'13px',color:'#1e3a6e'}},'🗒 Yönetici geri bildirimi — Q'+q),
       ...Object.entries((e&&e.sahaKontrol)||{}).map(([pid,f])=>{ const o=(state.opportunities||[]).find(x=>x.id===pid)||{}, eksik=SK_SORULAR.filter(x=>f.a[x[0]]!=='e').map(x=>x[2].split('?')[0]+': '+SK_CEVAP_ETIKET[f.a[x[0]]]);
         return h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '📝 Saha kontrol formu — '+(o.title||o.customerName||'Proje')+' ('+_toTR(f.at)+'): '+(eksik.length?eksik.join(' · ')+(f.not?'\nNot: '+f.not:''):'tüm maddeler Evet')); }),
       e && e.qScore ? h('div',{style:{marginTop:'6px',whiteSpace:'pre-wrap'}}, '⭐ Yönetici puanı: '+e.qScore+'/5 ('+_toTR(e.qScoreAt)+')\n'+(p27BaslikMetni(e)?p27BaslikMetni(e)+'\n':'')+(e.qScoreReason||'')) : h('div',{style:{marginTop:'6px',color:'#64748b'}},'⭐ Q'+q+' yönetici puanı henüz girilmedi (çeyrek bitince girilir).'),
       itz ? h('div',{style:{color:'#92400e',fontWeight:'700'}},'✋ İtirazın iletildi ('+_toTR(itz.at)+').')
         : (e && e.qScore && today()<=son ? btn('✋ İtiraz et (son gün '+_toTR(son)+')', ()=>p27ItirazGonder(y,q,e), '#fff7ed','#c2410c','6px 11px',{fontSize:'11.5px',border:'1px solid #fed7aa',marginTop:'4px'}) : h('span')));
-  }
-  else if(pr && _primKutusu(pr, me)){
-    const thr = pr.cfg.threshold||0, sg = pr.skorGate||0, cv = pr.coverage||0;
-    const covNeed = Math.max(0, 0.70-cv), skNeed = Math.max(0, thr-sg);
-    const lines = [
-      h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
-        h('span',{},(cv>=0.70?'✅':'⬜')+' Veri kapsamı %'+Math.round(cv*100)+' (en az %70)'),
-        h('span',{style:{fontWeight:'700',color:cv>=0.70?'#16a34a':'#b45309'}}, cv>=0.70?'tamam':'%'+Math.ceil(covNeed*100-1e-6)+' kaldı')),
-      h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:'12px',marginTop:'4px'}},
-        h('span',{},(sg>=thr?'✅':'⬜')+' Eşik skoru %'+Math.round(sg*100)+' (eşik %'+Math.round(thr*100)+')'),
-        h('span',{style:{fontWeight:'700',color:sg>=thr?'#16a34a':'#b45309'}}, sg>=thr?'tamam':'%'+Math.ceil(skNeed*100-1e-6)+' kaldı'))
-    ];
-    if(pr.parts) lines.splice(0, lines.length, ...pr.parts.map(x=>h('div',{style:{fontSize:'12px',marginTop:'4px'}},payKapiSatiri(x))));
-    gateBox = h('div',{style:{marginTop:'10px',padding:'10px 12px',borderRadius:'10px',background:pr.pass?'#f0fdf4':'#fffbeb',border:'1px solid '+(pr.pass?'#bbf7d0':'#fde68a')}},
-      h('div',{style:{fontWeight:'800',fontSize:'13px',color:pr.pass?'#166534':'#92400e'}}, pr.pass?'🔓 Prim kapısı AÇIK — böyle devam!':'🔒 Prim kapısı henüz kapalı'),
-      ...lines,
-      h('div',{style:{fontSize:'10.5px',color:'#64748b',marginTop:'5px'}},'Eşik skorunda her kriter en çok %100 sayılır. Prim tutarı yöneticinizdedir; burada yalnız kapı durumu görünür.'));
   }
   const statusCard = h('div',{style:{background:'linear-gradient(135deg,#ffffff,#f5f8ff)',border:'1px solid #d0daea',borderRadius:'14px',padding:'16px',marginBottom:'12px'}},
     h('div',{style:{display:'flex',gap:'16px',alignItems:'center',flexWrap:'wrap'}},
@@ -18493,6 +18509,7 @@ function renderPerfMe(){
         h('div',{style:{fontSize:'11px',color:T3,marginTop:'4px'}},'Puanının %'+Math.round((sc.coverage||0)*100)+'\'i hesaplanıyor ('+sc.avail.length+'/'+(sc.rows.length-(sc.naRows||[]).length)+' kriterde veri var).')
       )
     ),
+    yarisYerimKutusu(me.displayName),
     gateBox
   );
   // ── 2) PUANINI YÜKSELTEN İŞLER ──
@@ -18524,7 +18541,7 @@ function renderPerfMe(){
       h('div',{style:{fontSize:'30px',lineHeight:'1'}},acts.length?'🎯':'🏆'),
       h('div',{style:{flex:'1',minWidth:'180px'}},
         h('div',{style:{fontWeight:'900',fontSize:'19px',letterSpacing:'.01em',textShadow:'0 1px 2px rgba(0,0,0,.15)'}},'PUANINI YÜKSELTEN İŞLER'),
-        h('div',{style:{fontSize:'12.5px',opacity:'.95',marginTop:'2px'}}, acts.length ? (fy>=PRIM_ODEME_ILK_YIL?'Bunları tamamla, puanın yükselsin 🚀':'Bunları tamamla, puanın ve prim kapın yükselsin 🚀') : 'Şu an bekleyen iş yok — böyle devam!')),
+        h('div',{style:{fontSize:'12.5px',opacity:'.95',marginTop:'2px'}}, acts.length ? 'Bunları tamamla, Başarı Panosu’nda yukarı çık 🚀' : 'Şu an bekleyen iş yok — böyle devam!')),
       acts.length ? h('div',{style:{background:'#fff',color:'#db2777',fontWeight:'900',fontSize:'20px',minWidth:'44px',height:'44px',borderRadius:'50%',display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'0 2px 6px rgba(0,0,0,.15)'}},String(acts.length)) : h('span')),
     acts.length ? h('div',{},...acts) : h('div',{style:{padding:'14px',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:'10px',fontSize:'12.5px',color:'#166534',fontWeight:'700'}},'✅ Şu an senden bekleyen iş yok — harika!'),
     others.length ? h('div',{style:{fontSize:'11px',color:'#64748b',marginTop:'4px',lineHeight:'1.5'}},'ℹ Yönetici / Teklif Programı tarafında beklenen: '+others.map(g=>g.label).join(', ')) : h('span'));
@@ -18557,6 +18574,7 @@ function renderPerfMe(){
   const closedM = closedOrd.filter(t=>String(t.completedAt).slice(0,7)===mPref);
   if(closedM.length) badges.push(closedM.every(t=>String(t.completedAt).slice(0,10)<=String(t.dueDate).slice(0,10)) ? ['✅','Bu ay '+closedM.length+' görevin hepsi vadesinde'] : ['📌','Bu ay '+closedM.length+' görev kapattın']);
   sc.rows.filter(r=>!r.na && r.oran!=null && r.oran>=1).forEach(r=>badges.push(['⭐', r.label+' — tam puan']));
+  yarisKazandiklarim(me.displayName).forEach(x=>badges.unshift(['👑', x]));
   const myFr = (state.fieldReports||[]).filter(f=>f.status!=='taslak' && siteOwnedProjects(me.displayName,false,period).some(o=>o.id===f.projectId));
   const frM = myFr.filter(f=>String(f.reportDate||'').slice(0,7)===mPref).length;
   if(frM) badges.push(['📋','Bu ay '+frM+' saha raporu']);
@@ -20040,7 +20058,7 @@ function evalPerfBandSync(){
       if((state.tasks||[]).some(t=>t.dedupeKey===key)) return;
       autoCreateTask({ id:key, dedupeKey:key,
         title:'\u{1F534} Gelişim Görüşmesi — '+u.displayName+' · Q'+prevQ+' '+prevY,
-        desc:u.displayName+' · Departman: '+(u.department||'-')+'\nQ'+prevQ+' '+prevY+' dönemi skor: %'+Math.round(sc.skor*100)+' (Band 2 — Yetersiz).\nPrim oluşmadı. Personelle yüz yüze görüşme yapılmalı; yazılı gelişim planı hazırlanmalı ve Personel → Değerlendirme sekmesine not eklenmelidir.',
+        desc:u.displayName+' · Departman: '+(u.department||'-')+'\nQ'+prevQ+' '+prevY+' dönemi skor: %'+Math.round(sc.skor*100)+' (Band 2 — Yetersiz).\nPersonelle yüz yüze görüşme yapılmalı; yazılı gelişim planı hazırlanmalı ve Personel → Değerlendirme sekmesine not eklenmelidir.',
         assignedTo:'Erkan KARACAKALE', dept:'muhasebe', context:'idari',
         dueDate:dueDate, priority:'yuksek' });
     } else { // band===1
@@ -20048,7 +20066,7 @@ function evalPerfBandSync(){
       if(!(state.tasks||[]).some(t=>t.dedupeKey===key)){
         autoCreateTask({ id:key, dedupeKey:key,
           title:'\u{274C} Performans Süreci — '+u.displayName+' · Q'+prevQ+' '+prevY,
-          desc:u.displayName+' · Departman: '+(u.department||'-')+'\nQ'+prevQ+' '+prevY+' dönemi skor: %'+Math.round(sc.skor*100)+' (Band 1 — Başarısız).\nPrim oluşmadı. Yönetici görüşmesi ZORUNLUDUR. Ardışık 2 çeyrek Band1 → Performans İyileştirme Planı (PIP) başlatılır.',
+          desc:u.displayName+' · Departman: '+(u.department||'-')+'\nQ'+prevQ+' '+prevY+' dönemi skor: %'+Math.round(sc.skor*100)+' (Band 1 — Başarısız).\nYönetici görüşmesi ZORUNLUDUR. Ardışık 2 çeyrek Band1 → Performans İyileştirme Planı (PIP) başlatılır.',
           assignedTo:'Erkan KARACAKALE', dept:'muhasebe', context:'idari',
           dueDate:dueDate, priority:'yuksek' });
       }
