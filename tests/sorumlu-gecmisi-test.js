@@ -5,7 +5,7 @@ const fn=name=>{ const i=html.search(new RegExp('(async )?function '+name+'\\(')
 const line=name=>{ const i=html.indexOf('function '+name+'('); assert(i>=0,name); return html.slice(i, html.indexOf('\n',i)+1); };
 const sabit=name=>{ const i=html.indexOf('const '+name+' ='); assert(i>=0,name); return html.slice(i, html.indexOf('\n};\n',i)+4).replace('const ','var '); };
 const plain=v=>JSON.parse(JSON.stringify(v));
-const ctx={ console, window:{}, Date };
+const ctx={ console, window:{}, Date, devirUygula:async()=>{} };
 vm.createContext(ctx);
 vm.runInContext(sabit('SORUMLU_ALANLARI')+fn('sorumluDegeri')+fn('sorumluFarki')+fn('sorumlu')+line('_sorumluGun'), ctx);
 
