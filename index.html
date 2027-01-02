@@ -1945,6 +1945,12 @@ function sorumluEkleri(kol, prev, patch){
   return sorumluFarki(kol, prev, patch, (state.currentUser&&state.currentUser.displayName)||'', new Date().toISOString());
 }
 function _sorumluGun(z){ const d=new Date(z); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+// Ekran kopyası eski olabilir: sorumlu alanı değişiyorsa "kimden" sunucudaki kayıttan alınır (okunamazsa null).
+async function sorumluSunucu(ref, kol, prev, yama){
+  if(!sorumluEkleri(kol, prev, yama).length) return null;
+  const sn=await ref.get().catch(()=>null);
+  return sn && sn.exists ? sn.data() : null;
+}
 // `tarih` gününde (yoksa bugün itibarıyla) bu rolden kim sorumlu? Devir günü yeni kişinindir; ilk atama devir sayılmaz.
 function sorumlu(kol, rec, rol, tarih){
   const alan=(SORUMLU_ALANLARI[kol]||{})[rol]; if(!alan) return '';
@@ -2061,6 +2067,7 @@ async function saveDoc(collection, id, data) {
     // Formda olmayan sorumlu alanı (arka planda sonradan dolmuş olabilir) silinmez; boşaltma formdan '' olarak gelir.
     if(izli){ const koru = Object.values(SORUMLU_ALANLARI[collection]).map(a=>a.split('.')[0]).concat('sorumluGecmisi','devirGecikme'); delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>!koru.includes(k)); }
     f.sil.forEach(k => { patch[k] = firebase.firestore.FieldValue.delete(); });
+    if(izli){ const guncel = await sorumluSunucu(ref, collection, prev, patch); if(guncel) uzak = prev = guncel; }
     const ek = izli ? gecmisEk(patch) : [];
     if(izli && asil.sorumluGecmisi) data.sorumluGecmisi = asil.sorumluGecmisi;
     if(ek.length) patch.sorumluGecmisi = firebase.firestore.FieldValue.arrayUnion(...ek);
@@ -5376,7 +5383,7 @@ async function maintSyncTask(m, opts){
     const existing = liveOpen.slice().sort((a,b)=>String(b.dueDate||'').localeCompare(String(a.dueDate||'')))[0];
     if(!existing){
       if(_diffDays(dueISO) > MAINT_TASK_LEAD_DAYS) return;                    // vade daha uzak: görev vadesine 30 gün kala (maintTaskSweep) açılır
-      const closedSame = all.find(t=>String(t.dueDate||'').slice(0,10)===dueISO);
+      const closedSame = all.find(t=>t.id===base+'_'+dueISO || String(t.dueDate||'').slice(0,10)===dueISO);   // devirde vade ileri alınmış olabilir
       if(closedSame){
         // Ziyaret tamamlansaydı vade ilerlerdi; vade hâlâ aynıysa görev bakım kaydı işlenmeden ELLE kapatılmıştır → yeniden aç.
         const cm = (closedSame.comments||[]).concat([{by:'sistem', text:'↩ Bakım ziyareti kayda işlenmediği (vade hâlâ '+_toTR(dueISO)+') için görev yeniden açıldı. Kapatmak için bakım kaydında "Servis Hizmetini Tamamla" kullanın.', at:today()}]);
@@ -10698,11 +10705,13 @@ function _takenAwayCount(name, period, win, excl){
 // 2027+: vadesi GEÇMİŞ görevi devredilen kişi, o görevi zamanında yapmamış sayılır (kim devrederse etsin).
 // Görev kişiye geri dönüp yine gecikmiş / geç bitmişse kendi satırında sayılır; ikinci kez eklenmez.
 function _selfDroppedCount(name, period, win, excl){
-  if(_periodYear(period)<PUAN_DUZELTME_YIL) return 0;
-  const gec=t=>t.assignedTo===name && !!t.dueDate && String(t.completedAt||today()).slice(0,10)>taskDueLimit(t);
+  // 2027 öncesi dönemde yalnız devirle vadesi taşınan (gecikme:'eski') girdi sayılır: görev devirden önce de bu kişide gecikmişti.
+  const yil=_periodYear(period), eskiDonem=yil<PUAN_DUZELTME_YIL;
+  const gec=t=>t.assignedTo===name && taskPerfYear(t)===yil && !!t.dueDate && String(t.completedAt||today()).slice(0,10)>taskDueLimit(t);
   return (state.tasks||[]).map(normTask).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal' && !(excl && excl(t)) && (!_PAY || payTaskOk(t)) && !gec(t)
     && !(t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans')
-    && (t.assignmentHistory||[]).some(h=>h.from===name && (h.by===name || h.gecikme==='eski') && h.overdue && h.dueYear===_periodYear(period) && win(h.at))).length;   // görev vadesinin yılında sayılır
+    && (t.assignmentHistory||[]).some(h=>h.from===name && (h.gecikme==='eski' || (!eskiDonem && h.by===name)) && h.overdue && h.dueYear===yil
+      && win(eskiDonem && h.oldDue ? h.oldDue : h.at))).length;   // görev vadesinin yılında sayılır
 }
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
@@ -13101,9 +13110,11 @@ function _offsetDay(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.g
 // Fırsat kaydına yalnız verilen alanları yazar (merge) — tüm dokümanı ezmez.
 async function _oppPatch(o, patch){
   const cur=(state.opportunities||[]).find(x=>x.id===o.id)||o;
-  const ek=sorumluEkleri('opportunities', cur, patch);
-  if(!state.testMode) await db.collection('opportunities').doc(String(o.id)).set(ek.length ? Object.assign({}, patch, { sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }) : patch, { merge:true });
-  if(ek.length) patch=Object.assign({}, patch, { sorumluGecmisi:(cur.sorumluGecmisi||[]).concat(ek) });
+  const ref=()=>db.collection('opportunities').doc(String(o.id));
+  const guncel=sorumluEkleri('opportunities', cur, patch).length ? await sorumluSunucu(ref(), 'opportunities', cur, patch) : null;
+  const onceki=guncel||cur, ek=sorumluEkleri('opportunities', onceki, patch);
+  if(!state.testMode) await ref().set(ek.length ? Object.assign({}, patch, { sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }) : patch, { merge:true });
+  if(ek.length) patch=Object.assign({}, patch, { sorumluGecmisi:(onceki.sorumluGecmisi||[]).concat(ek) });
   // Karşılaştırma kopyası da güncellenir (yoksa sonraki kayıt eski değeri geri yazar); planOwners sunucudaki gibi birleştirilir.
   if(!state.testMode){
     const k=(_kopyalar().opportunities||{})[String(o.id)];
@@ -15996,7 +16007,7 @@ function devirKaydi(t, toName, o){
   const base=normTask(t);
   const overdue=!!(base.dueDate && taskDueLimit(base)<o.at && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);
   const due=(o.newDue && (!overdue || o.newDue>=o.at)) ? o.newDue : (overdue ? o.bizDue : base.dueDate);
-  const giris=Object.assign({ from:base.assignedTo, to:toName, at:o.at, by:o.who, reason:o.reason||'diger', note:o.note||'', overdue, dueYear:taskPerfYear(base) }, overdue?{ gecikme:'eski' }:{});
+  const giris=Object.assign({ from:base.assignedTo, to:toName, at:o.at, by:o.who, reason:o.reason||'diger', note:o.note||'', overdue, dueYear:taskPerfYear(base) }, overdue?{ gecikme:'eski', oldDue:base.dueDate }:{});
   const etiket=(DEVIR_REASONS.find(r=>r.v===o.reason)||{}).l;
   const text='↪ Devredildi → '+toName+(etiket?(' ('+etiket+')'):'')+(o.note?': '+o.note:'');
   return Object.assign({}, base, { assignedTo:toName, dueDate:due, assignmentHistory:base.assignmentHistory.concat([giris]),
@@ -16010,7 +16021,7 @@ function devirGorevleri(kol, kayitId, g, tasks){
   if(!tur || !g.kimden || !g.kime) return bos;
   const rolde=t=> kol==='opportunities'
     ? (g.rol==='satis' ? (t.department==='satis' || /^teklif_takip_/.test(t.dedupeKey||'')) : _projTaskRole(t)===g.rol)
-    : (g.rol==='servis' && t.department==='teknik');
+    : (g.rol==='servis' && (t.department==='teknik' || /^maint_/.test(t.id)));   // bakım görevi departmanı değişmiş olsa da tanınır
   tasks.filter(t=>t.linkType===tur && t.linkId===kayitId && rolde(t) && !taskIsClosed(t) && t.status!=='tamamlandi' && t.status!=='revizyon' && !t.revOf && t.assignedTo!==g.kime).forEach(t=>{
     if(t.autoGenerated && t.assignedTo===g.kimden) bos.sistem.push(t);
     else if(t.assignedTo===g.kimden || (t.autoGenerated && (t.assignmentHistory||[]).some(h=>h.from===g.kimden))) bos.elle.push(t);
@@ -16030,8 +16041,6 @@ async function devirUygula(kol, kayit, girdiler){
       const { sistem, elle }=devirGorevleri(kol, kayit.id, g, (state.tasks||[]).map(normTask));
       for(const t of sistem){
         const rec=devirKaydi(t, g.kime, { reason:'diger', note:'Sorumlu değişti', who, at:today(), bizDue:_bizOffsetDay(3) });
-        const kisi=taskPeople().find(u=>u.displayName===g.kime);
-        if(kisi && !userInDept(kisi, rec.department)) rec.department=kisi.department||rec.department;
         Object.assign(rec, stamp());
         await personelSaveDoc('tasks', rec);
         if(rec.devirVade && rec.devirVade!==t.devirVade) sor.push({ gorev:rec, girdi:g, gecikmis:true });
@@ -16040,7 +16049,7 @@ async function devirUygula(kol, kayit, girdiler){
     }
     // Vadesi geçmiş açık arıza: gecikme eski ilgiliye yazılır, yeni ilgiliye yeni hedef tarih verilir.
     const ilgili=kol==='services' && girdiler.find(g=>g.rol==='servis' && g.kimden && g.kime);
-    if(ilgili && servIsOverdue(kayit)){
+    if(ilgili && servIsActive(kayit) && servIsOverdue(kayit)){
       const yama={ execTargetDate:_bizOffsetDay(3), devirGecikme:(kayit.devirGecikme||[]).concat([{ kisi:ilgili.kimden, vade:servSlaDue(kayit), at:today() }]) };
       await db.collection('services').doc(String(kayit.id)).set(yama, { merge:true });
       kopyaYamala('services', kayit.id, yama);
@@ -16061,6 +16070,10 @@ function devirSorAc(){
     if(state.modal) devirSorAc(); else setState({ modal:{ type:'devirSor' } });
   }, 500);
 }
+// Pencere açık beklerken görev kapanmış, onaya gönderilmiş ya da başkasına geçmiş olabilir: o satıra dokunulmaz.
+function devirSorUygunMu(x, t){
+  return !!t && !taskIsClosed(t) && t.status!=='tamamlandi' && t.status!=='revizyon' && t.assignedTo===x.gorev.assignedTo;
+}
 // Sistem görevleri zaten devredildi: burada gecikenin yeni vadesi ve (yöneticiye) elle açılmış görev seçimi.
 function buildDevirSorModal(){
   const liste=window._devirSor||[];
@@ -16075,7 +16088,7 @@ function buildDevirSorModal(){
     try{
       for(const x of secili){
         const t=(state.tasks||[]).map(normTask).find(y=>y.id===x.gorev.id);
-        if(!t || taskIsClosed(t)) continue;
+        if(!devirSorUygunMu(x, t)) continue;
         if(x.elle){
           const rec=devirKaydi(t, x.girdi.kime, { reason:'diger', note:'Sorumlu değişti', newDue:x.vade, who, at:today(), bizDue:_bizOffsetDay(3) });
           await personelSaveDoc('tasks', Object.assign(rec, stamp()));

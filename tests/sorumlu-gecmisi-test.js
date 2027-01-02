@@ -35,8 +35,8 @@ const kopya=v=>v===undefined?v:JSON.parse(JSON.stringify(v));
 Object.assign(ctx, { showToast:()=>{}, setState:p=>Object.assign(ctx.state,p),
   state:{ testMode:false, sandbox:false, currentUser:{displayName:'Erkan'}, opportunities:[] },
   firebase:{ firestore:{ FieldValue:{ delete:()=>SIL, arrayUnion:(...x)=>({union:x}) } } },
-  db:{ collection:k=>({ doc:id=>({ set:async(d,o)=>yazilan.push({yol:'set',k,id,d,merge:!!(o&&o.merge)}), update:async d=>yazilan.push({yol:'update',k,id,d}) }) }) } });
-vm.runInContext(line('_kopyalar')+line('kopyaAl')+line('kopyaYamala')+fn('_stableJson')+fn('kayitFarki')+fn('sorumluEkleri')+fn('saveDoc')+fn('_oppPatch'), ctx);
+  db:{ collection:k=>({ doc:id=>({ get:async()=>({ exists:false }), set:async(d,o)=>yazilan.push({yol:'set',k,id,d,merge:!!(o&&o.merge)}), update:async d=>yazilan.push({yol:'update',k,id,d}) }) }) } });
+vm.runInContext(line('_kopyalar')+line('kopyaAl')+line('kopyaYamala')+fn('_stableJson')+fn('kayitFarki')+fn('sorumluEkleri')+fn('sorumluSunucu')+fn('saveDoc')+fn('_oppPatch'), ctx);
 const kur=(cur, base)=>{ yazilan.length=0; ctx.window._kayitKopya={}; ctx.state.opportunities=cur?[cur]:[]; if(base) ctx.kopyaAl('opportunities', base); };
 const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
 
@@ -192,6 +192,17 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
       await ctx.saveDoc('opportunities','o1',{id:'o1', title:'Q', assignedTo:'A'});
       assert.deepStrictEqual(plain(yazilan.map(y=>[y.yol,y.d])), [['update',{title:'Q'}]]);
     } finally { ctx.db=asilDb; }
+  });
+  await dene('I4 eski ekranda "kimden" sunucudan alınır (saveDoc)', async()=>{
+    const ekran={id:'o1', title:'P', assignedTo:'A'}; ctx.state.opportunities=[kopya(ekran)]; ctx.kopyaAl('opportunities', ekran);
+    uzak={id:'o1', title:'P', assignedTo:'B'};
+    await ctx.saveDoc('opportunities','o1',{id:'o1', title:'P', assignedTo:'C'});
+    assert.deepStrictEqual(ozet(yazilan[0].d.sorumluGecmisi.union), [['satis','B','C']]);
+  });
+  await dene('I4 aynı durum _oppPatch yolunda', async()=>{
+    ctx.state.opportunities=[{id:'o1', execSiteLead:'A'}]; uzak={id:'o1', execSiteLead:'B'};
+    await ctx._oppPatch(ctx.state.opportunities[0], {execSiteLead:'C'});
+    assert.deepStrictEqual(ozet(yazilan[0].d.sorumluGecmisi.union), [['saha','B','C']]);
   });
   assert.deepStrictEqual(hatalar, [], '\n'+hatalar.join('\n'));
 
