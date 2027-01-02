@@ -1902,6 +1902,23 @@ async function loadCollection(name) {
   }
 }
 
+// Sunucudan gelen / bu ekrandan yazılan kayıtların kopyası. saveDoc bununla karşılaştırıp YALNIZ değişen alanları yazar:
+// açık kalmış eski ekran, dokunmadığı alanları (temsilci, aşama, tutar…) eski değerine geri döndüremez.
+function _kopyalar(){ return window._kayitKopya || (window._kayitKopya = {}); }
+function kopyaAl(kol, d){ if(d && d.id!=null) (_kopyalar()[kol] || (_kopyalar()[kol]={}))[String(d.id)] = JSON.parse(JSON.stringify(d)); }
+function kopyaYamala(kol, id, patch){ const k=(_kopyalar()[kol]||{})[String(id)]; if(k) Object.assign(k, JSON.parse(JSON.stringify(patch))); }
+// base: sunucu kopyası, cur: ekrandaki kayıt. Dönen: { yaz:{alan:değer}, sil:[alan] }
+function kayitFarki(base, cur, data){
+  const es = (a,b) => _stableJson(a)===_stableJson(b);
+  const yerel = cur && cur!==data;   // doğrudan yazmalar (eşitleme, geri yükleme) ekrandaki kayda işlenir
+  const yaz = {}, sil = [];
+  Object.keys(data).forEach(k => {
+    if(k==='id' || data[k]===undefined) return;
+    if(!(k in base) || !es(data[k], base[k]) || (yerel && !es(data[k], cur[k]))) yaz[k] = data[k];
+  });
+  Object.keys(Object.assign({}, base, yerel ? cur : {})).forEach(k => { if(k!=='id' && data[k]===undefined) sil.push(k); });
+  return { yaz, sil };
+}
 // ═══ SORUMLU GEÇMİŞİ (2 Ocak 2027) ═══ Kim, hangi tarihten beri sorumlu. Kayda gömülü `sorumluGecmisi`; yalnız sonuna eklenir.
 // Bu aşamada görev, ölçüt ve prim hesapları bu listeyi OKUMAZ (docs/superpowers/specs/2027-01-02-sorumlu-gecmisi-design.md).
 const SORUMLU_ALANLARI = {
@@ -1922,6 +1939,11 @@ function sorumluFarki(kol, prev, next, yapan, zaman){
     return liste;
   }, []);
 }
+// Yazma boğazları (saveDoc, _oppPatch) için girdiler. Deneme/test modunda geçmiş tutulmaz.
+function sorumluEkleri(kol, prev, patch){
+  if(state.testMode || state.sandbox) return [];
+  return sorumluFarki(kol, prev, patch, (state.currentUser&&state.currentUser.displayName)||'', new Date().toISOString());
+}
 function _sorumluGun(z){ const d=new Date(z); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // `tarih` gününde (yoksa bugün itibarıyla) bu rolden kim sorumlu? Devir günü yeni kişinindir; ilk atama devir sayılmaz.
 function sorumlu(kol, rec, rol, tarih){
@@ -1935,35 +1957,31 @@ function sorumlu(kol, rec, rol, tarih){
   return once.length ? once[once.length-1].kime : (girdiler[0].kimden || girdiler[0].kime);
 }
 
-// Sunucudan gelen / bu ekrandan yazılan kayıtların kopyası. saveDoc bununla karşılaştırıp YALNIZ değişen alanları yazar:
-// açık kalmış eski ekran, dokunmadığı alanları (temsilci, aşama, tutar…) eski değerine geri döndüremez.
-function _kopyalar(){ return window._kayitKopya || (window._kayitKopya = {}); }
-function kopyaAl(kol, d){ if(d && d.id!=null) (_kopyalar()[kol] || (_kopyalar()[kol]={}))[String(d.id)] = JSON.parse(JSON.stringify(d)); }
-function kopyaYamala(kol, id, patch){ const k=(_kopyalar()[kol]||{})[String(id)]; if(k) Object.assign(k, JSON.parse(JSON.stringify(patch))); }
-// base: sunucu kopyası, cur: ekrandaki kayıt. Dönen: { yaz:{alan:değer}, sil:[alan] }
-function kayitFarki(base, cur, data){
-  const es = (a,b) => _stableJson(a)===_stableJson(b);
-  const yerel = cur && cur!==data;   // doğrudan yazmalar (eşitleme, geri yükleme) ekrandaki kayda işlenir
-  const yaz = {}, sil = [];
-  Object.keys(data).forEach(k => {
-    if(k==='id' || data[k]===undefined) return;
-    if(!(k in base) || !es(data[k], base[k]) || (yerel && !es(data[k], cur[k]))) yaz[k] = data[k];
-  });
-  Object.keys(Object.assign({}, base, yerel ? cur : {})).forEach(k => { if(k!=='id' && data[k]===undefined) sil.push(k); });
-  return { yaz, sil };
-}
 async function saveDoc(collection, id, data) {
   const cur = (state && state[collection] || []).find(x=>String(x.id)===String(id));
+  const asil = data, base = (_kopyalar()[collection]||{})[String(id)];
+  // Sorumlu geçmişi formdan alınmaz: eski kopya ezemez; girdiler yalnız sona eklenir ve çağıranın nesnesine de yazılır.
+  const izli = !!SORUMLU_ALANLARI[collection];
+  const prev = (cur && cur!==data) ? cur : base;
+  const gecmisEk = yama => {
+    const ek = sorumluEkleri(collection, prev, yama);
+    const eski = (cur && cur.sorumluGecmisi) || (base && base.sorumluGecmisi) || asil.sorumluGecmisi || [];
+    if(eski.length || ek.length) asil.sorumluGecmisi = eski.concat(ek);
+    return ek;
+  };
   // Fatura/tahsilat yalnız 💶 Tahsilat ekranından değişir: kaydı tümden yazan formlar eski ya da boş değerle ezemez.
   const tahsilatli = collection==='opportunities' || collection==='services' || collection==='maintenances';
   if(tahsilatli && cur){ data=Object.assign({}, data); if(cur.tahsilat) data.tahsilat=cur.tahsilat; else delete data.tahsilat; }
   const ref = db.collection(collection).doc(String(id));
-  const base = (_kopyalar()[collection]||{})[String(id)];
   if(base && typeof ref.update==='function'){
     const f = kayitFarki(base, cur, data);
     if(tahsilatli){ delete f.yaz.tahsilat; f.sil = f.sil.filter(k=>k!=='tahsilat'); }
     const patch = f.yaz;
+    if(izli){ delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>k!=='sorumluGecmisi'); }
     f.sil.forEach(k => { patch[k] = firebase.firestore.FieldValue.delete(); });
+    const ek = izli ? gecmisEk(patch) : [];
+    if(izli && asil.sorumluGecmisi) data.sorumluGecmisi = asil.sorumluGecmisi;
+    if(ek.length) patch.sorumluGecmisi = firebase.firestore.FieldValue.arrayUnion(...ek);
     if(!Object.keys(patch).length) return;
     try{ await ref.update(patch); }
     catch(e){
@@ -1971,7 +1989,10 @@ async function saveDoc(collection, id, data) {
       showToast('⚠ Bu kayıt başka bir ekranda silinmiş, değişiklik yazılmadı. Sayfayı yenileyin.','#dc2626');
       return;
     }
-  } else await ref.set(data);
+  } else {
+    if(izli){ gecmisEk(data); if(asil.sorumluGecmisi) data.sorumluGecmisi = asil.sorumluGecmisi; }
+    await ref.set(data);
+  }
   kopyaAl(collection, Object.assign({}, data, { id:String(id) }));
 }
 
@@ -3635,8 +3656,9 @@ async function proposalToOpportunity(prop){
     if(prop.serviceId){
       const sv=(state.services||[]).find(function(x){ return x.id===prop.serviceId; });
       if(sv && sv.status==='Hazırlanıyor'){
-        const su={...sv, status:'Gönderildi', ...stamp()};
-        await db.collection('services').doc(String(sv.id)).set(su);
+        const degisen={ status:'Gönderildi', ...stamp() };   // yalnız bunlar yazılır: eski ekran kopyası sorumluyu ve geçmişi ezemez
+        const su={...sv, ...degisen};
+        await db.collection('services').doc(String(sv.id)).set(degisen, { merge:true });
         setState({ services:(state.services||[]).map(function(x){ return x.id===sv.id?su:x; }) });
       }
     }
@@ -12986,7 +13008,10 @@ function _bizOffsetDay(n){
 function _offsetDay(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 // Fırsat kaydına yalnız verilen alanları yazar (merge) — tüm dokümanı ezmez.
 async function _oppPatch(o, patch){
-  if(!state.testMode) await db.collection('opportunities').doc(String(o.id)).set(patch, { merge:true });
+  const cur=(state.opportunities||[]).find(x=>x.id===o.id)||o;
+  const ek=sorumluEkleri('opportunities', cur, patch);
+  if(!state.testMode) await db.collection('opportunities').doc(String(o.id)).set(ek.length ? Object.assign({}, patch, { sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }) : patch, { merge:true });
+  if(ek.length) patch=Object.assign({}, patch, { sorumluGecmisi:(cur.sorumluGecmisi||[]).concat(ek) });
   setState({ opportunities:(state.opportunities||[]).map(x=>x.id===o.id ? Object.assign({}, x, patch) : x) });
 }
 // Departmandaki açık görev sayısı en az olan personeli döndürür.
