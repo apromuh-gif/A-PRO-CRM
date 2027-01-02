@@ -18,6 +18,7 @@ function mk(plan, opt){
     const e=new Error('x'); e.code=p.code; return Promise.reject(e); } });
   const ctx={ console:{ info:()=>{}, error:()=>{}, warn:()=>{} }, performance:{ now:()=>Date.now() }, Date, Promise, setTimeout, clearTimeout,
     window:{}, document:{ getElementById:()=>null }, localStorage:{ getItem:()=>null, setItem:()=>{} },
+    kopyaAl:()=>{}, normTask:x=>x,
     showToast:()=>{ calls.toast++; },
     db:{ collection:ref, disableNetwork:async()=>{ calls.disable++; }, enableNetwork:async()=>{ calls.enable++; } } };
   vm.createContext(ctx);

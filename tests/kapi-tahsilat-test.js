@@ -107,8 +107,8 @@ W(E("p27IsOrani")({rec:mrec,deger:10000,payda:10000,once:0},'2028-03-31'),1); W(
 assert.strictEqual(c._toISO('05.01.2027'),'2027-01-05');
 // kaydı tümden yazan formlar tahsilatı ezemez ve kopyaya taşımaz
 (async()=>{
-  const k=html.indexOf('async function saveDoc('), son=html.indexOf('\n}\n',k)+3; let yazilan;
-  const C={state:{opportunities:[{id:'z',tahsilat:{n:1}},{id:'y'}]}, db:{collection:()=>({doc:()=>({set:async d=>{ yazilan=d; }})})}}; vm.createContext(C); vm.runInContext(html.slice(k,son),C);
+  const k=html.indexOf('function _kopyalar('), son0=html.indexOf('async function saveDoc('), son=html.indexOf('\n}\n',son0)+3; let yazilan;
+  const C={window:{}, state:{opportunities:[{id:'z',tahsilat:{n:1}},{id:'y'}]}, db:{collection:()=>({doc:()=>({set:async d=>{ yazilan=d; }})})}}; vm.createContext(C); vm.runInContext(html.slice(k,son),C);
   await C.saveDoc('opportunities','z',{id:'z',title:'t'}); assert.strictEqual(yazilan.tahsilat.n,1,'eski form silemez');
   await C.saveDoc('opportunities','z',{id:'z',tahsilat:{n:9}}); assert.strictEqual(yazilan.tahsilat.n,1,'eski değerle ezemez');
   await C.saveDoc('opportunities','y',{id:'y',tahsilat:{n:9}}); assert(!('tahsilat' in yazilan),'kopyadan taşınmaz');

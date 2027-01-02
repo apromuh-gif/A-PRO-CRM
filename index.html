@@ -1888,6 +1888,7 @@ async function loadCollection(name) {
     const snap = await _fsGet(db.collection(name), name);
     const ms = Math.round(performance.now() - s0); if(ms > 2000) _bootLog(name+' '+ms+' ms (yavaş)');
     const docs = snap.docs.map(d=>({...d.data(), id:d.id}));
+    docs.forEach(d=>kopyaAl(name, name==='tasks' ? normTask(Object.assign({}, d)) : d));
     return docs.sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
   } catch(e) {
     // 23.12.2026: yetki reddi DIŞINDAKİ her hata (bağlantı, sunucu, kota…; yeniden denemeler de olmadı) YUKARI fırlatılır:
@@ -1901,13 +1902,44 @@ async function loadCollection(name) {
   }
 }
 
+// Sunucudan gelen / bu ekrandan yazılan kayıtların kopyası. saveDoc bununla karşılaştırıp YALNIZ değişen alanları yazar:
+// açık kalmış eski ekran, dokunmadığı alanları (temsilci, aşama, tutar…) eski değerine geri döndüremez.
+function _kopyalar(){ return window._kayitKopya || (window._kayitKopya = {}); }
+function kopyaAl(kol, d){ if(d && d.id!=null) (_kopyalar()[kol] || (_kopyalar()[kol]={}))[String(d.id)] = JSON.parse(JSON.stringify(d)); }
+function kopyaYamala(kol, id, patch){ const k=(_kopyalar()[kol]||{})[String(id)]; if(k) Object.assign(k, JSON.parse(JSON.stringify(patch))); }
+// base: sunucu kopyası, cur: ekrandaki kayıt. Dönen: { yaz:{alan:değer}, sil:[alan] }
+function kayitFarki(base, cur, data){
+  const es = (a,b) => _stableJson(a)===_stableJson(b);
+  const yerel = cur && cur!==data;   // doğrudan yazmalar (eşitleme, geri yükleme) ekrandaki kayda işlenir
+  const yaz = {}, sil = [];
+  Object.keys(data).forEach(k => {
+    if(k==='id' || data[k]===undefined) return;
+    if(!(k in base) || !es(data[k], base[k]) || (yerel && !es(data[k], cur[k]))) yaz[k] = data[k];
+  });
+  Object.keys(Object.assign({}, base, yerel ? cur : {})).forEach(k => { if(k!=='id' && data[k]===undefined) sil.push(k); });
+  return { yaz, sil };
+}
 async function saveDoc(collection, id, data) {
+  const cur = (state && state[collection] || []).find(x=>String(x.id)===String(id));
   // Fatura/tahsilat yalnız 💶 Tahsilat ekranından değişir: kaydı tümden yazan formlar eski ya da boş değerle ezemez.
-  if(collection==='opportunities' || collection==='services' || collection==='maintenances'){
-    const cur=(state[collection]||[]).find(x=>String(x.id)===String(id));
-    if(cur){ data=Object.assign({}, data); if(cur.tahsilat) data.tahsilat=cur.tahsilat; else delete data.tahsilat; }
-  }
-  await db.collection(collection).doc(String(id)).set(data);
+  const tahsilatli = collection==='opportunities' || collection==='services' || collection==='maintenances';
+  if(tahsilatli && cur){ data=Object.assign({}, data); if(cur.tahsilat) data.tahsilat=cur.tahsilat; else delete data.tahsilat; }
+  const ref = db.collection(collection).doc(String(id));
+  const base = (_kopyalar()[collection]||{})[String(id)];
+  if(base && typeof ref.update==='function'){
+    const f = kayitFarki(base, cur, data);
+    if(tahsilatli){ delete f.yaz.tahsilat; f.sil = f.sil.filter(k=>k!=='tahsilat'); }
+    const patch = f.yaz;
+    f.sil.forEach(k => { patch[k] = firebase.firestore.FieldValue.delete(); });
+    if(!Object.keys(patch).length) return;
+    try{ await ref.update(patch); }
+    catch(e){
+      if(String((e&&e.code)||'').indexOf('not-found')<0) throw e;
+      showToast('⚠ Bu kayıt başka bir ekranda silinmiş, değişiklik yazılmadı. Sayfayı yenileyin.','#dc2626');
+      return;
+    }
+  } else await ref.set(data);
+  kopyaAl(collection, Object.assign({}, data, { id:String(id) }));
 }
 
 // #1 (24 Kas 2026) — Normal kullanıcı kendi performansını görebilsin diye YALNIZ kendi
@@ -2714,6 +2746,7 @@ async function saveTargets(targets) {
 
 async function deleteDoc(collection, id) {
   await db.collection(collection).doc(String(id)).delete();
+  delete (_kopyalar()[collection]||{})[String(id)];
 }
 
 function genId() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
@@ -3597,7 +3630,7 @@ const LEAD_ST = ['Takipte','Teklife dönüştü','Vazgeçildi'];
 const LEAD_ST_COLOR = { 'Takipte':'#0284c7', 'Teklife dönüştü':'#16a34a', 'Vazgeçildi':'#94a3b8' };
 const LEAD_STALE_DAYS = 90;
 async function loadLeads(){
-  try{ const snap = await _fsGet(db.collection('leads'), 'leads'); return snap.docs.map(d=>({ ...d.data(), id:d.id })); }
+  try{ const snap = await _fsGet(db.collection('leads'), 'leads'); return snap.docs.map(d=>{ const x={ ...d.data(), id:d.id }; kopyaAl('leads', x); return x; }); }
   catch(e){ state.leadsError = true; return []; }   // kural yayınlanmadıysa girişi bozma; ekranda uyarı gösterilir
 }
 async function saveLead(form, isEdit){
@@ -3839,6 +3872,18 @@ async function saveProp(form, isEdit) {
   await saveDoc('proposals', id, data);
   const list = isEdit ? state.proposals.map(p=>p.id===id?data:p) : [...state.proposals, data];
   setState({proposals:list, modal:null, saving:false});
+  // Talepte temsilci değiştirildiyse bağlı (kazanılmamış) fırsat ve teklif de aynı temsilciyi taşır.
+  if(prevProp && data.salesRep && (prevProp.salesRep||'')!==data.salesRep && data.opportunityId){
+    const o=(state.opportunities||[]).find(x=>x.id===data.opportunityId);
+    if(o && o.stage!=='KAZANILDI' && o.assignedTo!==data.salesRep){
+      try{
+        const yeni={ ...o, assignedTo:data.salesRep, ...stamp() };
+        await saveDoc('opportunities', o.id, yeni);
+        setState({ opportunities: state.opportunities.map(x=>x.id===o.id?yeni:x) });
+        await oppRepYay(yeni);
+      }catch(e){ showToast('⚠ Bağlı fırsatın temsilcisi güncellenemedi: '+((e&&e.message)||e),'#d97706'); }
+    }
+  }
   try{ await propagateProjectName('proposals', data, prevProp&&prevProp.title); }catch(e){ showToast('⚠ Ad bağlı kayıtlara yansıtılamadı: '+((e&&e.message)||e),'#d97706'); }
   showToast('✅ Teklif kaydedildi!');
   // Servisten açılan talep: servis kaydı bu talebe bağlanır (teklif kazanılınca ikinci servis kaydı AÇILMAZ, bu kayıt güncellenir)
@@ -4394,9 +4439,12 @@ function buildOppModal(item) {
   const fAdmin=sel(custOpts,f.adminId,v=>f.adminId=v);
   const fSector=sel(SEC_O,f.sector,v=>f.sector=v);
   const fValue=inp('0',f.value,v=>f.value=v,'number');
+  // Bağlı teklif varken tutar Teklif Programı'ndan eşitlenir; elle yazılan değer geri döneceği için alan kapalıdır.
+  if(item && item.quotationId && !item.quotationDeleted && !_oppWonFrozen(item) && Number(item.value)>0){ fValue.readOnly=true; fValue.title='Tutar Teklif Programı\'ndaki tekliften gelir; oradan değiştirin.'; fValue.style.background='#eef2f7'; fValue.style.cursor='not-allowed'; }
   const fStage=sel(STAGES,f.stage,v=>f.stage=v);
   const fJob=sel(JOB_ST,f.jobStatus,v=>f.jobStatus=v);
   const repOptions = [{v:'',l:'-- Seçin --'},...usersAllActive().map(u=>({v:u.displayName,l:u.displayName}))];
+  if(f.assignedTo && !repOptions.some(o=>o.v===f.assignedTo)) repOptions.push({v:f.assignedTo,l:f.assignedTo});   // pasif temsilci de görünsün
   const fAssigned = sel(repOptions, f.assignedTo, v=>f.assignedTo=v);
   const fLead = inp('Gün', f.leadTimeDays||'', v=>f.leadTimeDays=v, 'number');
   if(!_canSetLeadTime()){ fLead.disabled=true; fLead.title='Tedarik süresini yalnız Satın Alma sorumlusu (veya yönetici) girer.'; fLead.style.background='#eef2f7'; fLead.style.cursor='not-allowed'; }
@@ -7736,7 +7784,7 @@ function renderSuppliers() {
   const EMPTY=FILTER_EMPTY;
   const filtered = (state.suppliers||[]).filter(s=>{
     if(f.supQ){const _q=f.supQ.toLowerCase();if(!(s.firmName||'').toLowerCase().includes(_q)&&!(s.notes||'').toLowerCase().includes(_q)&&!(s.contacts||[]).some(ct=>(ct.name||'').toLowerCase().includes(_q)))return false;}
-    if(f.supName){if(f.supName===EMPTY){if((s.firmName||'').trim())return false;}else if(!(s.firmName||'').toLowerCase().includes(f.supName.toLowerCase()))return false;}
+    if(f.supName){if(f.supName===EMPTY){if((s.firmName||'').trim())return false;}else if((s.firmName||'').trim()!==f.supName.trim())return false;}
     if(f.supType){const _st=Array.isArray(s.supplierType)?s.supplierType:[s.supplierType||''];if(f.supType===EMPTY){if(_st.some(x=>x.trim()))return false;}else if(!_st.includes(f.supType))return false;}
     return true;
   }).sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr'));
@@ -7951,7 +7999,7 @@ function renderCustomers() {
   const EMPTY=FILTER_EMPTY;
   const filtered = state.customers.filter(c=>{
     if(f.custQ){const _q=f.custQ.toLowerCase();if(!(c.firmName||'').toLowerCase().includes(_q)&&!(c.contacts||[]).some(ct=>(ct.name||'').toLowerCase().includes(_q)))return false;}
-    if(f.custName){if(f.custName===EMPTY){if((c.firmName||'').trim())return false;}else if(!(c.firmName||'').toLowerCase().includes(f.custName.toLowerCase()))return false;}
+    if(f.custName){if(f.custName===EMPTY){if((c.firmName||'').trim())return false;}else if((c.firmName||'').trim()!==f.custName.trim())return false;}
     if(f.custSector){if(f.custSector===EMPTY){if((c.sector||'').trim())return false;}else if(c.sector!==f.custSector)return false;}
     return true;
   }).sort((a,b)=>(a.firmName||'').localeCompare(b.firmName||'','tr'));
@@ -8135,7 +8183,7 @@ function renderOpportunities() {
   const _fyOpps = oppsForFY(activeFiscalYear());   // yıl merceği
   const fo = _fyOpps.filter(o=>{
     if(f.oppQ){const _q=f.oppQ.toLowerCase();const _cn=(custById(o.customerId)?.firmName||'').toLowerCase();if(!(o.title||'').toLowerCase().includes(_q)&&!_cn.includes(_q))return false;}
-    if(f.title){if(f.title===EMPTY){if((o.title||'').trim())return false;}else if(!(o.title||'').toLowerCase().includes(f.title.toLowerCase()))return false;}
+    if(f.title){if(f.title===EMPTY){if((o.title||'').trim())return false;}else if((o.title||'').trim()!==f.title.trim())return false;}
     if(f.customer){if(f.customer===EMPTY){if(o.customerId)return false;}else if(o.customerId!==f.customer)return false;}
     if(f.stage){if(f.stage===EMPTY){if(o.stage)return false;}else if(o.stage!==f.stage)return false;}
     // Satış Türü: tek tür ya da grup. '_satis' ciro hesabıyla aynı kuralı kullanır (_isSalesOpp: türü boş eski kayıt satış sayılır).
@@ -12738,6 +12786,7 @@ function maintLiveStart(){
         if(ch.type==='removed'){ if(byId.delete(id)) changed=true; return; }
         if(ch.doc.metadata.hasPendingWrites) return;   // bu cihazın kendi yazması zaten state'te
         const nm=Object.assign({}, ch.doc.data(), { id });
+        kopyaAl('maintenances', nm);
         const old=byId.get(id);
         if(old && _stableJson(old)===_stableJson(nm)) return;
         byId.set(id,nm); changed=true;
@@ -12769,6 +12818,7 @@ function taskLiveStart(){
           return;
         }
         const nt = normTask(Object.assign({}, ch.doc.data(), { id }));
+        if(!ch.doc.metadata.hasPendingWrites) kopyaAl('tasks', nt);
         // Yumuşak silinen görev listelerden/hesaplardan çıkar, "Silinenler"e gider; geri yüklenince (başka cihazdan da) listeye döner.
         _trashInit();
         const inTrash = (state.trash.tasks||[]).some(x=>x.id===id);
@@ -20397,6 +20447,7 @@ async function syncQuotationRefs(interactive) {
       if(!Object.keys(patch).length) return;
       await db.collection(kol).doc(String(eski.id)).set(patch, { merge:true });
       yamalar[kol][eski.id] = Object.assign(yamalar[kol][eski.id]||{}, patch);
+      kopyaYamala(kol, eski.id, patch);
     };
     let changed = false, clearedCount = 0, restoredCount = 0, relinkedCount = 0;
     const autoSent = [];   // Teklif Programı'nda gönderilen tekliflerin talepleri (aşağıda fırsata dönüştürülür)

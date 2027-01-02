@@ -16,7 +16,7 @@ function fn(name){
       proposals:[{id:'p1',quotationId:'q1',opportunityId:'o1',customerId:'payet',status:'Gönderildi'},{id:'p3',quotationId:'q3',opportunityId:'o3',customerId:'payet',status:'Onaylandı'}] },
     _sbxQuoteOk:()=>true, _oppWonFrozen:()=>false, tpRefWithRev:()=>null, tpValueEur:()=>null, tpWonOf:()=>({}), resolveEditorName:()=>null,
     editorStampIfNewer:()=>null, syncStamp:()=>({}), today:()=>'2026-12-31', showToast:()=>{},
-    saveDoc:async(c,id,d)=>saved.push([c,id,d]),
+    saveDoc:async(c,id,d)=>saved.push([c,id,d]), kopyaYamala:()=>{},
     db:{ collection:c=>({ doc:id=>({ set:async(d,o)=>{ assert(o&&o.merge,'yalnız değişen alan yazılır'); assert.deepStrictEqual(Object.keys(d).sort(),['customerId','tpCustomerId']); saved.push([c,id,d]); } }) }) }, setState:p=>Object.assign(ctx.state,p),
     fetch:async()=>({ok:true, json:async()=>({data:{items:Object.keys(remote).map(q=>({requestedId:q,id:q,exists:true,status:null,customerCrmId:remote[q]}))}})}) };
   vm.createContext(ctx);
