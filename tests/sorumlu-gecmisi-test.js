@@ -36,7 +36,7 @@ Object.assign(ctx, { showToast:()=>{}, setState:p=>Object.assign(ctx.state,p),
   state:{ testMode:false, sandbox:false, currentUser:{displayName:'Erkan'}, opportunities:[] },
   firebase:{ firestore:{ FieldValue:{ delete:()=>SIL, arrayUnion:(...x)=>({union:x}) } } },
   db:{ collection:k=>({ doc:id=>({ set:async(d,o)=>yazilan.push({yol:'set',k,id,d,merge:!!(o&&o.merge)}), update:async d=>yazilan.push({yol:'update',k,id,d}) }) }) } });
-vm.runInContext(line('_kopyalar')+line('kopyaAl')+fn('_stableJson')+fn('kayitFarki')+fn('sorumluEkleri')+fn('saveDoc')+fn('_oppPatch'), ctx);
+vm.runInContext(line('_kopyalar')+line('kopyaAl')+line('kopyaYamala')+fn('_stableJson')+fn('kayitFarki')+fn('sorumluEkleri')+fn('saveDoc')+fn('_oppPatch'), ctx);
 const kur=(cur, base)=>{ yazilan.length=0; ctx.window._kayitKopya={}; ctx.state.opportunities=cur?[cur]:[]; if(base) ctx.kopyaAl('opportunities', base); };
 const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
 
@@ -92,7 +92,7 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
   assert.deepStrictEqual(plain(ctx.sorumluTutarsizlikleri('opportunities',{assignedTo:'C'},'2027-03-01')), []);
 
   let sunucuKaydi, toast=0;
-  ctx.today=()=>'2027-03-01'; ctx.showToast=()=>toast++;
+  ctx.today=()=>'2027-03-01'; ctx.showToast=()=>toast++; ctx._taskLiveRender=()=>{};
   ctx.db={ collection:k=>({ doc:id=>({ get:async()=>({exists:!!sunucuKaydi, data:()=>kopya(sunucuKaydi)}), set:async(d,o)=>yazilan.push({k,id,d,merge:!!(o&&o.merge)}) }) }) };
   const hazirla=(ekran, sunucu, ek)=>{ yazilan.length=0; ctx.window={}; sunucuKaydi=sunucu; Object.assign(ctx.state,{ opportunities:[ekran], services:[], maintenances:[], testMode:false, sandbox:false, currentUser:{displayName:'Erkan',isAdmin:true} }, ek||{}); };
   const bozuk={id:'o1', assignedTo:'C', sorumluGecmisi:h1};
@@ -117,6 +117,76 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
   assert(ctx.userRenameBlock('Eski','Yeni'), 'yalnız geçmişte geçen ad da engellenir');
   assert.strictEqual(ctx.userRenameBlock('Yok','Yeni'), '');
   for(const m of ['buildOppModal','buildServModal','buildMaintModal']) assert(/sorumluGecmisiBlok\(/.test(fn(m)), m);
+
+  // ── 5) İnceleme bulguları ──
+  let uzak; let cizim=0, setCagri=0;
+  ctx.db={ collection:k=>({ doc:id=>({ get:async()=>({exists:!!uzak, data:()=>kopya(uzak)}), set:async(d,o)=>yazilan.push({yol:'set',k,id,d,merge:!!(o&&o.merge)}), update:async d=>yazilan.push({yol:'update',k,id,d}) }) }) };
+  ctx._taskLiveRender=()=>cizim++;
+  const hatalar=[]; const dene=async(ad,f)=>{ try{ Object.assign(ctx.state,{testMode:false,sandbox:false,modal:null,currentUser:{displayName:'Erkan',isAdmin:true}}); ctx.window={}; yazilan.length=0; uzak=undefined; await f(); }catch(e){ hatalar.push(ad+': '+e.message.split('\n').slice(0,6).join(' ')); } };
+
+  await dene('C1 kopyasız eski ekran', async()=>{
+    uzak={id:'o1', title:'P', assignedTo:'B', value:5, sorumluGecmisi:[g('A','B','2027-01-05')]};
+    ctx.state.opportunities=[{id:'o1', title:'P', assignedTo:'A'}];
+    await ctx.saveDoc('opportunities','o1',{id:'o1', title:'Q', assignedTo:'A'});
+    assert.deepStrictEqual(plain(yazilan.map(y=>[y.yol,y.d])), [['update',{title:'Q'}]]);
+  });
+  await dene('C1 kopyasız, temsilci değiştirildi', async()=>{
+    uzak={id:'o1', assignedTo:'B'}; ctx.state.opportunities=[{id:'o1', assignedTo:'A'}];
+    await ctx.saveDoc('opportunities','o1',{id:'o1', assignedTo:'C'});
+    assert.deepStrictEqual(ozet(yazilan[0].d.sorumluGecmisi.union), [['satis','B','C']]);
+  });
+  await dene('C1 yeni kayıt', async()=>{
+    ctx.state.opportunities=[]; await ctx.saveDoc('opportunities','n1',{id:'n1', assignedTo:'A'});
+    assert.strictEqual(yazilan[0].yol,'set'); assert.strictEqual(yazilan[0].d.sorumluGecmisi, undefined);
+  });
+  await dene('I1 formda olmayan sorumlu alanı silinmez', async()=>{
+    const s={id:'o1', title:'P', execSiteLead:'M'}; ctx.state.opportunities=[kopya(s)]; ctx.kopyaAl('opportunities', s);
+    await ctx.saveDoc('opportunities','o1',{id:'o1', title:'Q'});
+    assert.deepStrictEqual(plain(yazilan[0].d), {title:'Q'});
+  });
+  await dene('I2 _oppPatch kopyayı günceller', async()=>{
+    const s={id:'o1', execSiteLead:'S', planOwners:{proje:'P1', depo:'D'}}; ctx.state.opportunities=[kopya(s)]; ctx.kopyaAl('opportunities', s);
+    await ctx._oppPatch(ctx.state.opportunities[0], {execSiteLead:'M', planOwners:{depo:'E'}});
+    const k=ctx.window._kayitKopya.opportunities.o1;
+    assert.strictEqual(k.execSiteLead,'M'); assert.deepStrictEqual(plain(k.planOwners), {proje:'P1',depo:'E'});
+    assert.deepStrictEqual(plain(ctx.state.opportunities[0].planOwners), {proje:'P1',depo:'E'});
+    assert.strictEqual(k.sorumluGecmisi.length, 2);
+  });
+  await dene('I3 projSetOwners yalnız değişeni yazar', async()=>{
+    vm.runInContext(fn('projSetOwners'), ctx);
+    let yama; const asilPatch=ctx._oppPatch; ctx._oppPatch=async(o,p)=>{ yama=p; };
+    Object.assign(ctx,{ normTask:x=>x, taskIsClosed:()=>false, stamp:()=>({}) }); ctx.state.tasks=[];
+    ctx.state.opportunities=[{id:'o1', execSiteLead:'S', planOwners:{depo:'D', proje:'P'}}];
+    try{
+      await ctx.projSetOwners('o1',{saha:'S', owners:{depo:'E', proje:'P'}, acilis:{saha:'S', owners:{depo:'D', proje:'P'}}});
+      assert(!('execSiteLead' in yama), 'dokunulmayan saha yazılmaz'); assert.deepStrictEqual(plain(yama.planOwners), {depo:'E'});
+      await ctx.projSetOwners('o1',{saha:'Yeni', owners:{idari:'I'}, acilis:{saha:'', owners:{idari:''}}});
+      assert.strictEqual(yama.execSiteLead,'Yeni'); assert.deepStrictEqual(plain(yama.planOwners), {idari:'I'});
+    } finally { ctx._oppPatch=asilPatch; }
+  });
+  await dene('I4 açık formda dokunulmayan alan güncel değeri alır', async()=>{
+    vm.runInContext(fn('sorumluTazele'), ctx);
+    ctx.state.maintenances=[{id:'m1', serviceContact:'B', assignedTo:'X'}];
+    const acilis={id:'m1', serviceContact:'A', assignedTo:'X'};
+    assert.strictEqual(ctx.sorumluTazele('maintenances',{id:'m1', serviceContact:'A', assignedTo:'X'}, acilis).serviceContact, 'B');
+    assert.strictEqual(ctx.sorumluTazele('maintenances',{id:'m1', serviceContact:'C', assignedTo:'X'}, acilis).serviceContact, 'C');
+    assert.strictEqual(ctx.sorumluTazele('maintenances',{serviceContact:'A'}, null).serviceContact, 'A');
+    ctx.state.opportunities=[{id:'o1', planOwners:{depo:'Z'}}];
+    assert.strictEqual(ctx.sorumluTazele('opportunities',{id:'o1', planOwners:{depo:'D'}}, {id:'o1', planOwners:{depo:'D'}}).planOwners.depo, 'Z');
+    assert.strictEqual((html.match(/save(Opp|Serv|Maint)\(sorumluTazele\(/g)||[]).length, 4, 'dört kaydet çağrısı');
+  });
+  await dene('I5 açık pencere yeniden çizilmez', async()=>{
+    const bozuk={id:'o1', assignedTo:'C', sorumluGecmisi:[g('A','B','2027-01-05')].map(e=>({...e,rol:'satis'}))};
+    const asilSet=ctx.setState; ctx.setState=()=>setCagri++; setCagri=0;
+    try{
+      uzak=bozuk; Object.assign(ctx.state,{opportunities:[kopya(bozuk)], services:[], maintenances:[], modal:{type:'opp'}}); cizim=0;
+      await ctx.sorumluTutarsizlikSync();
+      assert.strictEqual(setCagri+cizim, 0); assert.strictEqual(ctx.state.opportunities[0].sorumluGecmisi.length, 2);
+      ctx.state.modal=null; ctx.state.opportunities=[kopya(bozuk)]; await ctx.sorumluTutarsizlikSync();
+      assert.strictEqual(cizim, 1);
+    } finally { ctx.setState=asilSet; }
+  });
+  assert.deepStrictEqual(hatalar, [], '\n'+hatalar.join('\n'));
 
   console.log('sorumlu-gecmisi: OK');
 })().catch(e=>{ console.error(e); process.exit(1); });

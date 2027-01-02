@@ -1984,10 +1984,11 @@ async function sorumluTutarsizlikSync(){
         await ref.set({ sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }, { merge:true });
         const liste=(sunucu.sorumluGecmisi||[]).concat(ek);
         kopyaYamala(kol, r.id, { sorumluGecmisi:liste });
-        setState({ [kol]:state[kol].map(x=>x.id===r.id ? Object.assign({}, x, { sorumluGecmisi:liste }) : x) });
+        state[kol]=state[kol].map(x=>x.id===r.id ? Object.assign({}, x, { sorumluGecmisi:liste }) : x);
         adet++;
       }
     }
+    if(adet && !state.modal) _taskLiveRender();   // açık pencere yeniden çizilmez (form girdileri korunur)
     if(adet) showToast('ℹ️ '+adet+' kayıtta kayıtsız sorumlu değişikliği geçmişe eklendi.','#64748b');
   }catch(e){ console.warn('sorumluTutarsizlikSync', e); }
   finally{ window._sorumluSync=false; }
@@ -2006,15 +2007,28 @@ function sorumluGecmisiBlok(kol, item){
     h('div',{style:{fontWeight:'700',marginBottom:'4px',color:'#0f1f35'}},'👥 Sorumluluk geçmişi'),
     ...satirlar.map(x=>h('div',{},x))) : h('span');
 }
+// Pencere açıkken kayıt başka yerden değiştiyse, formda dokunulmamış sorumlu alanları güncel değeri alır.
+function sorumluTazele(kol, data, acilis){
+  const guncel=(acilis && acilis.id) ? (state[kol]||[]).find(x=>x.id===acilis.id) : null;
+  if(!guncel) return data;
+  const r=Object.assign({}, data);
+  Object.values(SORUMLU_ALANLARI[kol]).forEach(alan=>{
+    const s=sorumluDegeri(guncel, alan);
+    if(s===undefined || (sorumluDegeri(data, alan)||'')!==(sorumluDegeri(acilis, alan)||'')) return;
+    const [a,b]=alan.split('.');
+    if(b) r[a]=Object.assign({}, r[a], { [b]:s }); else r[a]=s;
+  });
+  return r;
+}
 async function saveDoc(collection, id, data) {
   const cur = (state && state[collection] || []).find(x=>String(x.id)===String(id));
   const asil = data, base = (_kopyalar()[collection]||{})[String(id)];
   // Sorumlu geçmişi formdan alınmaz: eski kopya ezemez; girdiler yalnız sona eklenir ve çağıranın nesnesine de yazılır.
   const izli = !!SORUMLU_ALANLARI[collection];
-  const prev = (cur && cur!==data) ? cur : base;
+  let prev = (cur && cur!==data) ? cur : base, uzak = null;
   const gecmisEk = yama => {
     const ek = sorumluEkleri(collection, prev, yama);
-    const eski = (cur && cur.sorumluGecmisi) || (base && base.sorumluGecmisi) || asil.sorumluGecmisi || [];
+    const eski = [uzak, base, cur, asil].map(k=>(k&&k.sorumluGecmisi)||[]).reduce((a,b)=>b.length>a.length?b:a);
     if(eski.length || ek.length) asil.sorumluGecmisi = eski.concat(ek);
     return ek;
   };
@@ -2022,11 +2036,20 @@ async function saveDoc(collection, id, data) {
   const tahsilatli = collection==='opportunities' || collection==='services' || collection==='maintenances';
   if(tahsilatli && cur){ data=Object.assign({}, data); if(cur.tahsilat) data.tahsilat=cur.tahsilat; else delete data.tahsilat; }
   const ref = db.collection(collection).doc(String(id));
-  if(base && typeof ref.update==='function'){
-    const f = kayitFarki(base, cur, data);
+  // Bu ekranda kopyası olmayan izlenen kayıt (ör. bu sekmede tekliften/kazanımdan doğdu): tümden yazmak başka ekranın
+  // sorumlu değişikliğini ve geçmişi ezerdi. Sunucuda varsa yalnız bu ekranda değiştirilen alanlar yazılır.
+  let taban = base;
+  if(izli && !base && typeof ref.get==='function'){
+    const sn = await ref.get().catch(()=>null);
+    if(sn && sn.exists){ uzak = prev = sn.data(); taban = (cur && cur!==data) ? cur : uzak; }
+  }
+  if(taban && typeof ref.update==='function'){
+    const f = kayitFarki(taban, cur, data);
+    if(taban===uzak) f.sil = [];
     if(tahsilatli){ delete f.yaz.tahsilat; f.sil = f.sil.filter(k=>k!=='tahsilat'); }
     const patch = f.yaz;
-    if(izli){ delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>k!=='sorumluGecmisi'); }
+    // Formda olmayan sorumlu alanı (arka planda sonradan dolmuş olabilir) silinmez; boşaltma formdan '' olarak gelir.
+    if(izli){ const koru = Object.values(SORUMLU_ALANLARI[collection]).map(a=>a.split('.')[0]).concat('sorumluGecmisi'); delete patch.sorumluGecmisi; f.sil = f.sil.filter(k=>!koru.includes(k)); }
     f.sil.forEach(k => { patch[k] = firebase.firestore.FieldValue.delete(); });
     const ek = izli ? gecmisEk(patch) : [];
     if(izli && asil.sorumluGecmisi) data.sorumluGecmisi = asil.sorumluGecmisi;
@@ -4610,7 +4633,7 @@ function buildOppModal(item) {
           if(!_wb.trim()){ showToast('⛔ Kazanma dayanağı boş olamaz.','#dc2626'); return; }
           f.wonBasis=_wb.trim(); f.wonManual=true; f.wonManualBy=(state.currentUser.displayName||''); f.wonManualAt=today();
         }
-        saveOpp({...f,value:Number(f.value)||0,leadTimeDays:Number(f.leadTimeDays)||0},!!item);
+        saveOpp(sorumluTazele('opportunities',{...f,value:Number(f.value)||0,leadTimeDays:Number(f.leadTimeDays)||0},item),!!item);
       },'linear-gradient(135deg,#ea580c,#d97706)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',()=>setState({modal:null}),'#f1f5f9','#4a6080','11px 20px',{fontSize:'14px',border:'1px solid #b0c8e0',borderRadius:'9px'})
     )
@@ -4931,7 +4954,7 @@ function buildServModal(item) {
           showToast('⚠ Teklif hazırlanmadan "'+f.status+'" yapılamaz. "Kaydet ve Teklif Oluştur"u kullanın ya da durumu "Hazırlanıyor" bırakın.','#dc2626'); return;
         }
         if(!brkCheck()) return;
-        saveServ({...f,amount:Number(f.amount)||0},!!item);
+        saveServ(sorumluTazele('services',{...f,amount:Number(f.amount)||0},item),!!item);
       },'linear-gradient(135deg,#06b6d4,#0284c7)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       (!(servLinkedProposal(f)||f.opportunityId)) ? btn('📋 Kaydet ve Teklif Oluştur →',async()=>{
         if(!_formMissing(servErrBox, [
@@ -4941,7 +4964,7 @@ function buildServModal(item) {
           {label:'Satış Temsilcisi', el:fRepSvc, ok:!!f.assignedTo},
         ])) return;
         if(!brkCheck()) return;
-        const saved = await saveServ({...f,amount:Number(f.amount)||0, status:(f.status==='Gönderildi'||f.status==='Revize')?'Hazırlanıyor':f.status},!!item);
+        const saved = await saveServ(sorumluTazele('services',{...f,amount:Number(f.amount)||0, status:(f.status==='Gönderildi'||f.status==='Revize')?'Hazırlanıyor':f.status},item),!!item);
         if(saved) servToProposal(saved, true);
       },'#ecfdf5','#15803d','11px 16px',{flex:'1',fontSize:'14px',border:'1px solid #86efac'}) : h('span'),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
@@ -5038,7 +5061,7 @@ function buildMaintModal(item) {
       mtUtilRow
     ) : h('span'),
     h('div',{style:{display:'flex',gap:'10px'}},
-      btn('Kaydet',()=>{ if(!String(f.jobName||'').trim()){ showToast('⚠ İşin adı zorunludur.','#dc2626'); return; } if(!f.assignedTo){ showToast('⚠ Satış Temsilcisi zorunludur — servis hedefine yazılması için seçin.','#dc2626'); return; } var sys=(f.mtSystems||[]).filter(s=>s.sysKey&&s.freq); if(sys.length && !_isSaneISODate(f.mtEndDate)){ showToast('⚠ Bitiş tarihi girilmelidir — ziyaret programı ve yıllık testlerin hangi bakımda yapılacağı buna göre hesaplanır.','#dc2626'); return; } var next = sys.length ? mtRecordNextDue(sys) : ((item&&item.mtNextDue)||''); const _rec={...f,amount:Number(f.amount)||0,amountTRY:Number(f.amountTRY)||0,eurRate:Number(f.eurRate)||0,eurRateDate:f.eurRateDate||'',mtSystems:sys,mtNextDue:next}; delete _rec._eurManual; delete _rec._sysInit; saveMaint(_rec,!!(item&&item.id)); },'linear-gradient(135deg,#10b981,#059669)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
+      btn('Kaydet',()=>{ if(!String(f.jobName||'').trim()){ showToast('⚠ İşin adı zorunludur.','#dc2626'); return; } if(!f.assignedTo){ showToast('⚠ Satış Temsilcisi zorunludur — servis hedefine yazılması için seçin.','#dc2626'); return; } var sys=(f.mtSystems||[]).filter(s=>s.sysKey&&s.freq); if(sys.length && !_isSaneISODate(f.mtEndDate)){ showToast('⚠ Bitiş tarihi girilmelidir — ziyaret programı ve yıllık testlerin hangi bakımda yapılacağı buna göre hesaplanır.','#dc2626'); return; } var next = sys.length ? mtRecordNextDue(sys) : ((item&&item.mtNextDue)||''); const _rec={...f,amount:Number(f.amount)||0,amountTRY:Number(f.amountTRY)||0,eurRate:Number(f.eurRate)||0,eurRateDate:f.eurRateDate||'',mtSystems:sys,mtNextDue:next}; delete _rec._eurManual; delete _rec._sysInit; saveMaint(sorumluTazele('maintenances',_rec,item),!!(item&&item.id)); },'linear-gradient(135deg,#10b981,#059669)','#fff','11px 16px',{flex:'1',fontSize:'14px'}),
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
@@ -13062,6 +13085,12 @@ async function _oppPatch(o, patch){
   const ek=sorumluEkleri('opportunities', cur, patch);
   if(!state.testMode) await db.collection('opportunities').doc(String(o.id)).set(ek.length ? Object.assign({}, patch, { sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }) : patch, { merge:true });
   if(ek.length) patch=Object.assign({}, patch, { sorumluGecmisi:(cur.sorumluGecmisi||[]).concat(ek) });
+  // Karşılaştırma kopyası da güncellenir (yoksa sonraki kayıt eski değeri geri yazar); planOwners sunucudaki gibi birleştirilir.
+  if(!state.testMode){
+    const k=(_kopyalar().opportunities||{})[String(o.id)];
+    kopyaYamala('opportunities', o.id, patch.planOwners ? Object.assign({}, patch, { planOwners:Object.assign({}, k&&k.planOwners, patch.planOwners) }) : patch);
+  }
+  if(patch.planOwners) patch=Object.assign({}, patch, { planOwners:Object.assign({}, cur.planOwners, patch.planOwners) });
   setState({ opportunities:(state.opportunities||[]).map(x=>x.id===o.id ? Object.assign({}, x, patch) : x) });
 }
 // Departmandaki açık görev sayısı en az olan personeli döndürür.
@@ -14281,9 +14310,12 @@ function _projTaskRole(t){
 async function projSetOwners(oppId, d){
   const o=(state.opportunities||[]).find(x=>x.id===oppId); if(!o) return;
   const eski=Object.assign({}, o.planOwners||{}, { saha:o.execSiteLead||'' });
-  const yeni=Object.assign({}, eski, d.owners||{}); if(d.saha) yeni.saha=d.saha;
-  const owners=Object.assign({}, o.planOwners||{}, d.owners||{});
-  await _oppPatch(o, { execSiteLead:yeni.saha, planOwners:owners, planOwnersOk:true, ...stamp() });
+  // Yalnız pencere açıldıktan sonra kullanıcının değiştirdiği roller yazılır.
+  const ac=d.acilis||{ saha:o.execSiteLead||'', owners:o.planOwners||{} }, degisen={};
+  Object.keys(d.owners||{}).forEach(r=>{ if((d.owners[r]||'')!==(ac.owners[r]||'')) degisen[r]=d.owners[r]; });
+  const saha=(d.saha && d.saha!==(ac.saha||'')) ? d.saha : '';
+  const yeni=Object.assign({}, eski, degisen); if(saha) yeni.saha=saha;
+  await _oppPatch(o, Object.assign({ planOwnersOk:true, ...stamp() }, saha?{ execSiteLead:saha }:{}, Object.keys(degisen).length?{ planOwners:degisen }:{}));
   const acik=(state.tasks||[]).map(normTask).filter(t=>t.linkType==='opportunity' && t.linkId===o.id && !taskIsClosed(t) && t.autoGenerated);
   for(const t of acik){
     const r=_projTaskRole(t); if(!r) continue;
@@ -14295,7 +14327,7 @@ async function projSetOwners(oppId, d){
 function projSorumluPenceresi(o, mode){
   const oneri={ saha:o.execSiteLead || leastBusyInDept('saha') || '' }, owners={};
   Object.keys(PLAN_ROLES).forEach(r=>{ owners[r]=planOwner(o,r) || ''; });
-  state._sorDraft={ id:o.id, mode:mode||'edit', saha:oneri.saha, owners:owners, ib:o.planIB||'', mb:o.planMB||'', hk:hkDay(o)?String(hkDay(o)):'' };
+  state._sorDraft={ id:o.id, mode:mode||'edit', saha:oneri.saha, owners:owners, acilis:{ saha:o.execSiteLead||'', owners:Object.assign({}, o.planOwners||{}) }, ib:o.planIB||'', mb:o.planMB||'', hk:hkDay(o)?String(hkDay(o)):'' };
   setState({ modal:{ type:'projSorumlu', oppId:o.id } });
 }
 function buildProjSorumluModal(oppId){
@@ -14325,7 +14357,7 @@ function buildProjSorumluModal(oppId){
       await projStart(o, sor);
       showToast('🏗 Proje icrası başlatıldı; görevler seçilen kişilere açıldı.','#16a34a');
     } else {
-      await projSetOwners(o.id, { saha:d.saha, owners:Object.assign({}, d.owners) });
+      await projSetOwners(o.id, { saha:d.saha, owners:Object.assign({}, d.owners), acilis:d.acilis });
       state._sorDraft=null; setState({modal:null});
       showToast('✅ Proje sorumluları kaydedildi.','#16a34a');
     }
