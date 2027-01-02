@@ -20886,13 +20886,15 @@ async function syncQuotationRefs(interactive) {
       }
       // Teklif talepleri: durum senkronu (buton/rapor durumları taze kalsın)
       for (const p of updatedProps.filter(x => x.quotationId === qid)) {
-        // Teklif talebinde tutar elle girilmez; yalnız BOŞSA teklif toplamı yazılır (panolardaki teklif tutarları dolu kalsın). Mevcut tutarlar korunur.
-        if (total != null && total > 0 && !Number(p.amount)) {
-          const pa = { ...p, amount: total };
+        // Teklif talebinde tutar elle girilmez; Teklif Programı'nı izler (revizyon dahil). Onaylanan / kazanılan işte sözleşme revizyonunun tutarı.
+        const kazanildi = p.status === 'Onaylandı' || d.status === 'APPROVED' || updatedOpps.some(x => x.id === p.opportunityId && x.stage === 'KAZANILDI');
+        const pTotal = (kazanildi && won.total != null) ? won.total : total;
+        if (!p.deletedAt && pTotal != null && pTotal > 0 && !(Math.abs(Number(p.amount) - pTotal) < 0.01)) {
+          const pa = { ...p, amount: pTotal };
           await yaz('proposals', p, pa);
           updatedProps = updatedProps.map(x => x.id === p.id ? pa : x);
           changed = true;
-          p.amount = total;
+          p.amount = pTotal;
         }
         // Teklif referansı talebe de yazılır: fırsat teklif GÖNDERİLİNCE doğar, hazırlanmış teklifin numarası o zamana kadar yalnız burada görünür.
         if (ref != null && ref !== p.quotationRef) {

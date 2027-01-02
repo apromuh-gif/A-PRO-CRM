@@ -216,6 +216,8 @@ Satış sürecindeki her iş için bir fırsat açılır.
 | `🔗 Teklif Programı` | Mavi | Teklif gönderilmiş | Gönderilmiş teklif görüntülenir |
 
 > 💡 Butonlara her tıklandığında CRM, teklif tutarını ve referansını Teklif Programı'ndan otomatik çekip fırsat kaydına yazar.
+>
+> Teklif Talepleri bölümündeki tutar da Teklif Programı'nı izler: teklif revize edilince kendiliğinden güncellenir; onaylanan işte sözleşme revizyonunun tutarı görünür.
 
 ---
 
