@@ -16036,7 +16036,7 @@ async function devirUygula(kol, kayit, girdiler){
         await personelSaveDoc('tasks', rec);
         if(rec.devirVade && rec.devirVade!==t.devirVade) sor.push({ gorev:rec, girdi:g, gecikmis:true });
       }
-      if(admin) elle.forEach(t=>sor.push({ gorev:t, girdi:g, gecikmis:!!(t.dueDate && taskDueLimit(t)<today()) }));
+      if(admin) elle.forEach(t=>sor.push({ gorev:t, girdi:g, elle:true, gecikmis:!!(t.dueDate && taskDueLimit(t)<today()) }));
     }
     // Vadesi geçmiş açık arıza: gecikme eski ilgiliye yazılır, yeni ilgiliye yeni hedef tarih verilir.
     const ilgili=kol==='services' && girdiler.find(g=>g.rol==='servis' && g.kimden && g.kime);
@@ -16050,6 +16050,56 @@ async function devirUygula(kol, kayit, girdiler){
   }catch(e){ console.warn('devirUygula', e); showToast('⚠ Görev devri tamamlanamadı; görevleri elle kontrol edin.','#dc2626'); }
   const onceki=window._devirSor||[];
   window._devirSor=onceki.concat(sor.filter(x=>!onceki.some(y=>y.gorev.id===x.gorev.id)));
+  devirSorAc();
+}
+// Sorulacak görev varsa pencereyi açar; başka bir pencere (kaydeden form) açıkken bekler.
+function devirSorAc(){
+  clearTimeout(window._devirSorT);
+  if(!(window._devirSor||[]).length) return;
+  window._devirSorT=setTimeout(()=>{
+    if(!(window._devirSor||[]).length) return;
+    if(state.modal) devirSorAc(); else setState({ modal:{ type:'devirSor' } });
+  }, 500);
+}
+// Sistem görevleri zaten devredildi: burada gecikenin yeni vadesi ve (yöneticiye) elle açılmış görev seçimi.
+function buildDevirSorModal(){
+  const liste=window._devirSor||[];
+  liste.forEach(x=>{
+    if(x.vade===undefined){ x.sec=!x.elle; x.vade=(x.elle && x.gecikmis) ? _bizOffsetDay(3) : (x.gorev.dueDate||''); }
+  });
+  const kapat=()=>{ window._devirSor=[]; setState({ modal:null }); };
+  const uygula=async()=>{
+    const secili=liste.filter(x=>x.sec);
+    if(secili.some(x=>x.vade!==(x.gorev.dueDate||'') && (!x.vade || x.vade<today()))){ showToast('⚠ Yeni vade bugünden önce olamaz.','#dc2626'); return; }
+    const who=(state.currentUser && state.currentUser.displayName)||'';
+    try{
+      for(const x of secili){
+        const t=(state.tasks||[]).map(normTask).find(y=>y.id===x.gorev.id);
+        if(!t || taskIsClosed(t)) continue;
+        if(x.elle){
+          const rec=devirKaydi(t, x.girdi.kime, { reason:'diger', note:'Sorumlu değişti', newDue:x.vade, who, at:today(), bizDue:_bizOffsetDay(3) });
+          await personelSaveDoc('tasks', Object.assign(rec, stamp()));
+        } else if(x.vade!==t.dueDate){
+          await personelSaveDoc('tasks', Object.assign({}, t, { dueDate:x.vade, devirVade:x.vade }, stamp()));
+        }
+      }
+    }catch(e){ console.warn('devirSor', e); showToast('⚠ Kaydedilemedi, tekrar deneyin.','#dc2626'); return; }
+    kapat();
+    showToast('✅ Görev devri tamamlandı.','#16a34a');
+  };
+  const satir=x=>h('div',{style:{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap',padding:'7px 0',borderBottom:'1px solid #e2e8f0',fontSize:'12.5px'}},
+    x.elle ? (()=>{ const k=h('input',{type:'checkbox'}); k.checked=!!x.sec; k.onchange=()=>{ x.sec=k.checked; }; return k; })() : h('span',{},'↪'),
+    h('div',{style:{flex:'1',minWidth:'180px'}},
+      h('div',{style:{fontWeight:'600'}}, x.gorev.title||'Görev'),
+      h('div',{style:{fontSize:'11px',color:'#64748b'}}, x.elle ? ('Şu an: '+(x.gorev.assignedTo||'—')+' → '+x.girdi.kime) : (x.girdi.kimden+' → '+x.girdi.kime+' (devredildi)'))),
+    x.gecikmis ? h('div',{}, h('div',{style:{fontSize:'10.5px',color:'#b91c1c'}},'Gecikmiş · yeni vade'), inp('', x.vade, v=>{ x.vade=v; }, 'date')) : h('span'));
+  return modal('↪ Görev devri', h('div',{},
+    h('div',{style:{fontSize:'12px',color:'#64748b',marginBottom:'8px'}},'Devre kadarki gecikme eski sorumluda kalır. Elle açılmış görevlerden işaretlediklerin yeni kişiye geçer.'),
+    ...liste.map(satir),
+    h('div',{style:{display:'flex',gap:'8px',marginTop:'12px'}},
+      btn('Uygula', uygula, '#1e3a6e','#fff','9px 16px',{fontSize:'13px',flex:'1'}),
+      btn('Kapat', kapat, '#e8eef7','#2a5080','9px 16px',{fontSize:'13px'}))
+  ), kapat, '600px');
 }
 async function taskReassign(t, toName, reason, note, newDue){
   const who = (state.currentUser && state.currentUser.displayName)||'';
@@ -19551,6 +19601,7 @@ function _renderInner() {
     else if(type==='serviceform') m=buildServiceFormModal(item);
     else if(type==='fieldreport') m=buildFieldReportModal(item);
     else if(type==='shipreq') m=buildShipReqModal(item);
+    else if(type==='devirSor') m=buildDevirSorModal();
     else if(type==='opportunity') m=buildOppModal(item);
     else if(type==='serviceopp') m=buildServiceOppModal(item);
     else if(type==='somigrate') m=buildSoMigrateModal();

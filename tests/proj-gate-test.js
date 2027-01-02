@@ -207,7 +207,7 @@ const stages=r=>r.log.saved.filter(x=>x.execStage && x.stage).map(x=>x.execStage
     const uyg=require('fs').readFileSync(__dirname+'/../index.html','utf8');
     const al=n=>{ const k=uyg.search(new RegExp('(async )?function '+n+'\\(')); return uyg.slice(k, uyg.indexOf('\n}\n',k)+3); };
     const sb=uyg.indexOf('const SORUMLU_ALANLARI =');
-    Object.assign(r.ctx,{ DEVIR_REASONS:[], taskPeople:()=>[], userInDept:()=>true, window:{}, taskPerfYear:()=>2027 }); r.ctx.state.testMode=false;
+    Object.assign(r.ctx,{ devirSorAc:()=>{}, DEVIR_REASONS:[], taskPeople:()=>[], userInDept:()=>true, window:{}, taskPerfYear:()=>2027 }); r.ctx.state.testMode=false;
     vm.runInContext(uyg.slice(sb, uyg.indexOf('\n};\n',sb)+4).replace('const ','var ')+['sorumluDegeri','sorumluFarki','devirKaydi','devirGorevleri','devirUygula'].map(al).join(''), r.ctx);
     const yalin=r.ctx._oppPatch;
     r.ctx._oppPatch=async(x,y)=>{ const ek=r.ctx.sorumluFarki('opportunities',r.o(),y,'E','2027-01-04T09:00:00.000Z'); await yalin(x,y); await r.ctx.devirUygula('opportunities',{id:x.id},ek); };
