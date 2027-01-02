@@ -1957,6 +1957,41 @@ function sorumlu(kol, rec, rol, tarih){
   return once.length ? once[once.length-1].kime : (girdiler[0].kimden || girdiler[0].kime);
 }
 
+// Geçmişi olan kayıtta alan son girdiden farklıysa (güncellenmemiş açık sekme yazdıysa) eksik girdi.
+// Saat sabit: iki yönetici aynı gün görürse arrayUnion ikinci kez eklemez.
+function sorumluTutarsizlikleri(kol, rec, gun){
+  const alanlar=SORUMLU_ALANLARI[kol]||{}, son={};
+  ((rec||{}).sorumluGecmisi||[]).forEach(e=>{ son[e.rol]=e; });
+  return Object.keys(son).reduce((liste,rol)=>{
+    if(!alanlar[rol]) return liste;
+    const simdi=sorumluDegeri(rec, alanlar[rol])||'';
+    if(simdi!==son[rol].kime) liste.push({rol, kimden:son[rol].kime, kime:simdi, zaman:gun+'T00:00:00.000Z', yapan:'kayıtsız değişiklik'});
+    return liste;
+  }, []);
+}
+// Yalnız yönetici oturumunda. Ekran kopyası eski olabilir: yazmadan önce kayıt sunucudan okunur.
+async function sorumluTutarsizlikSync(){
+  if(window._sorumluSync || window._archiveLock || state.testMode || state.sandbox || !(state.currentUser && state.currentUser.isAdmin)) return;
+  window._sorumluSync=true;
+  try{
+    let adet=0;
+    for(const kol of Object.keys(SORUMLU_ALANLARI)){
+      for(const r of (state[kol]||[]).filter(x=>!x.deletedAt && sorumluTutarsizlikleri(kol, x, today()).length)){
+        const ref=db.collection(kol).doc(String(r.id)), sn=await ref.get({ source:'server' });
+        if(!sn.exists) continue;
+        const sunucu=sn.data(), ek=sorumluTutarsizlikleri(kol, sunucu, today());
+        if(!ek.length) continue;
+        await ref.set({ sorumluGecmisi:firebase.firestore.FieldValue.arrayUnion(...ek) }, { merge:true });
+        const liste=(sunucu.sorumluGecmisi||[]).concat(ek);
+        kopyaYamala(kol, r.id, { sorumluGecmisi:liste });
+        setState({ [kol]:state[kol].map(x=>x.id===r.id ? Object.assign({}, x, { sorumluGecmisi:liste }) : x) });
+        adet++;
+      }
+    }
+    if(adet) showToast('ℹ️ '+adet+' kayıtta kayıtsız sorumlu değişikliği geçmişe eklendi.','#64748b');
+  }catch(e){ console.warn('sorumluTutarsizlikSync', e); }
+  finally{ window._sorumluSync=false; }
+}
 async function saveDoc(collection, id, data) {
   const cur = (state && state[collection] || []).find(x=>String(x.id)===String(id));
   const asil = data, base = (_kopyalar()[collection]||{})[String(id)];
@@ -13576,6 +13611,7 @@ async function _planCreate(o, it, due, owner, planDue, checklist){
 function planSync(){
   if(typeof window!=='undefined' && window._archiveLock) return Promise.resolve();   // kapatılmış yıl görünümü: arka plan işi çalışmaz
   if(!state.currentUser) return Promise.resolve();
+  sorumluTutarsizlikSync();
   window._planChain = (window._planChain||Promise.resolve()).then(async function(){
     for(const o of (state.opportunities||[]).filter(x=>projIsActive(x) && x.planV===2)){
       try{ await planOldIpClose(o.id); await planGecDueFix(o.id); await ipRowSync(o.id); await _planSyncProject(o.id); await projAutoAdvance(o.id); }

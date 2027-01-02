@@ -84,5 +84,26 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
   const tam=html.split('\n').filter(l=>/collection\('(opportunities|services|maintenances)'\)\.doc\(.*\)\.set\(/.test(l) && !/merge\s*:\s*true/.test(l));
   assert.deepStrictEqual(tam, [], 'merge\'siz tam yazım: '+tam.join('|'));
 
+  // ── 3) Kayıtsız değişiklik (eski açık sekme) ──
+  vm.runInContext(line('kopyaYamala')+fn('sorumluTutarsizlikleri')+fn('sorumluTutarsizlikSync'), ctx);
+  const h1=[{rol:'satis',kimden:'A',kime:'B',zaman:'2027-02-01T09:00:00.000Z',yapan:'E'}];
+  assert.deepStrictEqual(plain(ctx.sorumluTutarsizlikleri('opportunities',{assignedTo:'C', sorumluGecmisi:h1},'2027-03-01')),
+    [{rol:'satis',kimden:'B',kime:'C',zaman:'2027-03-01T00:00:00.000Z',yapan:'kayıtsız değişiklik'}]);
+  assert.deepStrictEqual(plain(ctx.sorumluTutarsizlikleri('opportunities',{assignedTo:'C'},'2027-03-01')), []);
+
+  let sunucuKaydi, toast=0;
+  ctx.today=()=>'2027-03-01'; ctx.showToast=()=>toast++;
+  ctx.db={ collection:k=>({ doc:id=>({ get:async()=>({exists:!!sunucuKaydi, data:()=>kopya(sunucuKaydi)}), set:async(d,o)=>yazilan.push({k,id,d,merge:!!(o&&o.merge)}) }) }) };
+  const hazirla=(ekran, sunucu, ek)=>{ yazilan.length=0; ctx.window={}; sunucuKaydi=sunucu; Object.assign(ctx.state,{ opportunities:[ekran], services:[], maintenances:[], testMode:false, sandbox:false, currentUser:{displayName:'Erkan',isAdmin:true} }, ek||{}); };
+  const bozuk={id:'o1', assignedTo:'C', sorumluGecmisi:h1};
+  hazirla(kopya(bozuk), bozuk); await ctx.sorumluTutarsizlikSync();
+  assert.deepStrictEqual(Object.keys(yazilan[0].d), ['sorumluGecmisi']); assert.strictEqual(yazilan[0].merge, true);
+  assert.strictEqual(ctx.state.opportunities[0].sorumluGecmisi.length, 2); assert.strictEqual(toast, 1);
+  hazirla(kopya(bozuk), {id:'o1', assignedTo:'C', sorumluGecmisi:h1.concat([{rol:'satis',kimden:'B',kime:'C',zaman:'2027-02-20T09:00:00.000Z',yapan:'E'}])});
+  await ctx.sorumluTutarsizlikSync(); assert.strictEqual(yazilan.length, 0, 'yalnız ekran eskiyse yazılmaz (sunucudan doğrulanır)');
+  for(const ek of [{currentUser:{displayName:'S',isAdmin:false}}, {testMode:true}, {sandbox:true}]){ hazirla(kopya(bozuk), bozuk, ek); await ctx.sorumluTutarsizlikSync(); assert.strictEqual(yazilan.length, 0, JSON.stringify(ek)); }
+  hazirla(kopya(bozuk), bozuk); ctx.window._archiveLock=true; await ctx.sorumluTutarsizlikSync(); assert.strictEqual(yazilan.length, 0, 'arşiv kilidi');
+  assert(/sorumluTutarsizlikSync\(\)/.test(fn('planSync')), 'planSync zincirinden çağrılır');
+
   console.log('sorumlu-gecmisi: OK');
 })().catch(e=>{ console.error(e); process.exit(1); });

@@ -17,7 +17,7 @@ function mk({tasks=[], opp={}, now='2026-12-17', reports=[]}={}){
   const log={notes:[], saved:[]};
   const o=Object.assign({id:'p', title:'Rivulis', stage:'KAZANILDI', execActive:true, planV:2, execStage:'montaj', execSiteLead:'Servet', hakedisGunu:5,
     execStartedAt:'2026-12-01', planIB:'2026-12-10', planMB:'2026-12-10'}, opp);
-  const ctx={ console, window:{}, today:()=>now, IP_MAX_HAFTA:104, IP_OZELLIK_TARIHI:'2026-11-18',
+  const ctx={ console, window:{}, today:()=>now, sorumluTutarsizlikSync:()=>{}, IP_MAX_HAFTA:104, IP_OZELLIK_TARIHI:'2026-11-18',
     state:{tasks, opportunities:[o], fieldReports:reports, users:[{displayName:'Erkan', isAdmin:true}], currentUser:{displayName:'Servet'}, testMode:true, trash:{tasks:[]}},
     projStage:x=>x.execStage||'teknik', _projStageIndex:s=>Math.max(0,['teknik','satinalma','saha','montaj','hakedis'].indexOf(s)), projIsActive:x=>x.execActive===true&&!x.execClosedAt,
     ipZorunlu:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='urun'&&x.salesType!=='sistem', ipApplies:x=>x.execActive===true&&!x.execClosedAt&&x.salesType!=='servis'&&x.salesType!=='bakim',
