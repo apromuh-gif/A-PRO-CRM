@@ -186,6 +186,13 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
       assert.strictEqual(cizim, 1);
     } finally { ctx.setState=asilSet; }
   });
+  await dene('C1b okuma hatasında tüm belge yazılmaz', async()=>{
+    const asilDb=ctx.db; ctx.db={ collection:k=>({ doc:id=>({ get:async()=>{ throw new Error('offline'); }, set:async d=>yazilan.push({yol:'set',d}), update:async d=>yazilan.push({yol:'update',d}) }) }) };
+    try{ ctx.state.opportunities=[{id:'o1', title:'P', assignedTo:'A'}];
+      await ctx.saveDoc('opportunities','o1',{id:'o1', title:'Q', assignedTo:'A'});
+      assert.deepStrictEqual(plain(yazilan.map(y=>[y.yol,y.d])), [['update',{title:'Q'}]]);
+    } finally { ctx.db=asilDb; }
+  });
   assert.deepStrictEqual(hatalar, [], '\n'+hatalar.join('\n'));
 
   console.log('sorumlu-gecmisi: OK');
