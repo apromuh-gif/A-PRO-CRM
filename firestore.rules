@@ -113,6 +113,26 @@ service cloud.firestore {
       let o = resource.data;
       return (o.get('amount', 0) == 0 || o.get('amount', 0) == '' || o.get('amount', 0) == null) && o.get('mtTerms', []).size() == 0;
     }
+    function sorumluListeOk() {
+      let o = resource.data.get('sorumluGecmisi', []);
+      let n = request.resource.data.get('sorumluGecmisi', []);
+      return o.size() == 0 || (n.size() >= o.size() && n[0:o.size()] == o);
+    }
+    // Dolu bir sorumlu alanı ancak listeye girdi eklenerek değişir (boş alanı doldurmak serbest).
+    function sorumluAlanOk(yol) {
+      let eski = resource.data.get(yol, '');
+      return eski == '' || eski == null || request.resource.data.get(yol, '') == eski
+        || request.resource.data.get('sorumluGecmisi', []).size() > resource.data.get('sorumluGecmisi', []).size();
+    }
+    function oppSorumluOk() {
+      return sorumluListeOk() && sorumluAlanOk('assignedTo') && sorumluAlanOk('execSiteLead')
+        && sorumluAlanOk(['planOwners', 'proje']) && sorumluAlanOk(['planOwners', 'satinalma']) && sorumluAlanOk(['planOwners', 'depo'])
+        && sorumluAlanOk(['planOwners', 'idari']) && sorumluAlanOk(['planOwners', 'yonetici']);
+    }
+    function svcSorumluOk() {
+      return sorumluListeOk() && sorumluAlanOk('assignedTo') && sorumluAlanOk('serviceContact');
+    }
+    // /sorumlu
     function oppWonLock() {
       let o = resource.data;
       let n = request.resource.data;
@@ -147,7 +167,7 @@ service cloud.firestore {
         && (request.resource.data.get('stage', '') != 'KAZANILDI'
             || resource.data.get('stage', '') == 'KAZANILDI'
             || request.resource.data.get('quotationId', '') != '')
-        && oppWonLock()
+        && oppWonLock() && oppSorumluOk()
       ));
       allow delete: if isAdmin();
       allow create: if isAdmin() || (
@@ -179,7 +199,7 @@ service cloud.firestore {
     match /services/{id} {
       allow read: if isMember();
       allow create: if isMember() && tahsilatYok();
-      allow update: if isMember() && tahsilatAyni() && (isAdmin() || svcWonLock());
+      allow update: if isMember() && tahsilatAyni() && (isAdmin() || (svcWonLock() && svcSorumluOk()));
       allow delete: if isAdmin();
     }
     match /serviceOpps/{id} {
@@ -190,7 +210,7 @@ service cloud.firestore {
     match /maintenances/{id} {
       allow read: if isMember();
       allow create: if isMember() && tahsilatYok();
-      allow update: if isMember() && tahsilatAyni() && (isAdmin() || maintLock());
+      allow update: if isMember() && tahsilatAyni() && (isAdmin() || (maintLock() && svcSorumluOk()));
       allow delete: if isMember() && (isAdmin() || maintNoRevenue());
     }
     match /visits/{id}        { allow read, write: if isMember(); }
