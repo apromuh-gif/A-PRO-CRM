@@ -46,8 +46,8 @@ await test('2027: vadesi geçmiş görevi kendisi devreden, devri puanında taş
   assert.strictEqual(c._selfDroppedCount('Ali','2026-03',()=>true), 0, '2026 değişmez');
   t.assignmentHistory[0].dueYear=2026; assert.strictEqual(c._selfDroppedCount('Ali','2027-03',()=>true), 0,'vadesi 2026 olan görev 2027ye yazılmaz');
   t.assignmentHistory[0].dueYear=2027; t.assignmentHistory[0].overdue=false; assert.strictEqual(c._selfDroppedCount('Ali','2027-03',()=>true), 0);
-  assert(/dueYear:/.test(fn('taskReassign')));
-  assert(/note:note\|\|'', overdue, dueYear:/.test(fn('taskReassign')), 'devirde işaretlenmiyor');
+  assert(/dueYear:/.test(fn('devirKaydi')));
+  assert(/overdue, dueYear:/.test(fn('devirKaydi')), 'devirde işaretlenmiyor'); assert(/devirKaydi/.test(fn('taskReassign')));
 });
 
 // ── Onay bekleyen, teklif katkısı, kârlılık ──

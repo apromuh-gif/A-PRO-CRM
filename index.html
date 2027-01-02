@@ -10689,12 +10689,14 @@ function _takenAwayCount(name, period, win, excl){
   return _perfTasks().map(normTask).filter(t=>!(excl && excl(t)) &&
     (t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans' && win(h.at))).length;
 }
-// 2027+: vadesi GEÇMİŞ görevi kendisi devreden, o görevi zamanında yapmamış sayılır.
+// 2027+: vadesi GEÇMİŞ görevi devredilen kişi, o görevi zamanında yapmamış sayılır (kim devrederse etsin).
+// Görev kişiye geri dönüp yine gecikmiş / geç bitmişse kendi satırında sayılır; ikinci kez eklenmez.
 function _selfDroppedCount(name, period, win, excl){
   if(_periodYear(period)<PUAN_DUZELTME_YIL) return 0;
-  return (state.tasks||[]).map(normTask).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal' && !(excl && excl(t)) && (!_PAY || payTaskOk(t)) && t.assignedTo!==name
+  const gec=t=>t.assignedTo===name && !!t.dueDate && String(t.completedAt||today()).slice(0,10)>taskDueLimit(t);
+  return (state.tasks||[]).map(normTask).filter(t=>!t.planMoved && !t.revOf && t.status!=='iptal' && !(excl && excl(t)) && (!_PAY || payTaskOk(t)) && !gec(t)
     && !(t.assignmentHistory||[]).some(h=>h.from===name && h.reason==='performans')
-    && (t.assignmentHistory||[]).some(h=>h.from===name && h.by===name && h.overdue && h.dueYear===_periodYear(period) && win(h.at))).length;   // görev vadesinin yılında sayılır
+    && (t.assignmentHistory||[]).some(h=>h.from===name && (h.by===name || h.gecikme==='eski') && h.overdue && h.dueYear===_periodYear(period) && win(h.at))).length;   // görev vadesinin yılında sayılır
 }
 function personelTaskStats(name, period, ytd, excl){
   const win = ytd ? _pYtdInPeriod : _pInPeriod;
@@ -15981,20 +15983,25 @@ function taskCanRevise(t){
   return !!at && at>=_addDays(today(),-30);
 }
 
+// Devredilen görevin yeni hali (elle "Devret" ve sorumlu değişimi aynı kuralı kullanır).
+// Eski vadesi geçmiş görevde gecikme eski kişide kalır (`gecikme:'eski'`), yeni kişiye yeni vade verilir.
+function devirKaydi(t, toName, o){
+  const base=normTask(t);
+  const overdue=!!(base.dueDate && taskDueLimit(base)<o.at && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);
+  const due=(o.newDue && (!overdue || o.newDue>=o.at)) ? o.newDue : (overdue ? o.bizDue : base.dueDate);
+  const giris=Object.assign({ from:base.assignedTo, to:toName, at:o.at, by:o.who, reason:o.reason||'diger', note:o.note||'', overdue, dueYear:taskPerfYear(base) }, overdue?{ gecikme:'eski' }:{});
+  const etiket=(DEVIR_REASONS.find(r=>r.v===o.reason)||{}).l;
+  const text='↪ Devredildi → '+toName+(etiket?(' ('+etiket+')'):'')+(o.note?': '+o.note:'');
+  return Object.assign({}, base, { assignedTo:toName, dueDate:due, assignmentHistory:base.assignmentHistory.concat([giris]),
+    comments:base.comments.concat([{ by:o.who, text, at:o.at }]) }, overdue?{ devirVade:due }:{});
+}
 async function taskReassign(t, toName, reason, note, newDue){
   const who = (state.currentUser && state.currentUser.displayName)||'';
   const person = taskPeople().find(u=>u.displayName===toName);
-  const base = normTask(t);
-  const overdue = !!(base.dueDate && taskDueLimit(base)<today() && !taskIsClosed(base) && base.status!=='tamamlandi' && !base.perfDisi);   // eski vadeye göre
-  const hist = base.assignmentHistory.concat([{ from:base.assignedTo, to:toName, at:today(), by:who, reason:reason||'diger', note:note||'', overdue, dueYear:taskPerfYear(base) }]);
-  const comments = base.comments.concat([{ by:who, text:'↪ Devredildi → '+toName+(reason?(' ('+(DEVIR_REASONS.find(r=>r.v===reason)||{}).l+')'):'' )+(note?': '+note:''), at:today() }]);
-  const rec = Object.assign({}, base, {
-    assignedTo: toName, department: person? (userInDept(person, base.department) ? base.department : (person.department||base.department)) : base.department,
-    assignmentHistory: hist, comments,
-    dueDate: newDue || base.dueDate, ...stamp(),
-    // Yönetici olmayan kişi görevi başkasına devrederse görev TALEP olur (performansa sayılmaz); onaylayıcı (assignedBy) değişmez.
-    ..._taskTalepFields(toName, who, !!(state.currentUser && state.currentUser.isAdmin))
-  });
+  const rec = devirKaydi(t, toName, { reason, note, newDue, who, at:today(), bizDue:_bizOffsetDay(3) });
+  if(person && !userInDept(person, rec.department)) rec.department = person.department||rec.department;
+  // Yönetici olmayan kişi görevi başkasına devrederse görev TALEP olur (performansa sayılmaz); onaylayıcı (assignedBy) değişmez.
+  Object.assign(rec, stamp(), _taskTalepFields(toName, who, !!(state.currentUser && state.currentUser.isAdmin)));
   await personelSaveDoc('tasks', rec);
   playBeep('info');
   showToast('↪ Devredildi: '+toName);
