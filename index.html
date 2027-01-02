@@ -1992,6 +1992,20 @@ async function sorumluTutarsizlikSync(){
   }catch(e){ console.warn('sorumluTutarsizlikSync', e); }
   finally{ window._sorumluSync=false; }
 }
+const SORUMLU_ROL_ADI = {
+  satis:'Satış temsilcisi', saha:'Saha sorumlusu', servis:'Servis ilgilisi', proje:'Proje', satinalma:'Satın alma', depo:'Depo', idari:'İdari', yonetici:'Yönetici'
+};
+function sorumluGecmisiSatirlari(rec){
+  return ((rec||{}).sorumluGecmisi||[]).slice().reverse().map(e=>
+    _sorumluGun(e.zaman).split('-').reverse().join('.')+' · '+(SORUMLU_ROL_ADI[e.rol]||e.rol)+': '+(e.kimden||'—')+' → '+(e.kime||'—')+(e.yapan?' ('+e.yapan+')':''));
+}
+// Düzenleme pencerelerinin altındaki blok; pencereye gelen kopya eski olabileceği için kayıt state'ten okunur.
+function sorumluGecmisiBlok(kol, item){
+  const satirlar=sorumluGecmisiSatirlari(item && item.id ? (state[kol]||[]).find(x=>x.id===item.id)||item : null);
+  return satirlar.length ? h('div',{style:{marginTop:'10px',fontSize:'11px',color:'#64748b'}},
+    h('div',{style:{fontWeight:'700',marginBottom:'4px',color:'#0f1f35'}},'👥 Sorumluluk geçmişi'),
+    ...satirlar.map(x=>h('div',{},x))) : h('span');
+}
 async function saveDoc(collection, id, data) {
   const cur = (state && state[collection] || []).find(x=>String(x.id)===String(id));
   const asil = data, base = (_kopyalar()[collection]||{})[String(id)];
@@ -2491,7 +2505,8 @@ function userRenameBlock(oldName, newName){
   const cols=['opportunities','proposals','tasks','services','serviceOpps','maintenances','visits','appointments','evaluations','fieldReports','customers'];
   const alanlar=['assignedTo','assignedBy','createdBy','preparedBy','salesRep','personName','technician','serviceContact','execSiteLead'];
   const var_ = cols.some(c=>(state[c]||[]).some(r=>r && alanlar.some(a=>r[a]===oldName)));
-  return var_ ? '“'+oldName+'” adına kayıtlar var; ad değiştirilirse performans ve primi sıfırlanır. Ad değiştirilmedi.' : '';
+  const gec = cols.some(c=>(state[c]||[]).some(r=>r && (r.sorumluGecmisi||[]).some(e=>e.kimden===oldName || e.kime===oldName)));
+  return var_ || gec ? '“'+oldName+'” adına kayıtlar var; ad değiştirilirse performans ve primi sıfırlanır. Ad değiştirilmedi.' : '';
 }
 // Alan sırasından bağımsız karşılaştırma (Firestore harita sırasını korumayabilir).
 function _stableJson(v){
@@ -4600,7 +4615,7 @@ function buildOppModal(item) {
       btn('İptal',()=>setState({modal:null}),'#f1f5f9','#4a6080','11px 20px',{fontSize:'14px',border:'1px solid #b0c8e0',borderRadius:'9px'})
     )
   );
-  return modal(item?'Fırsatı Düzenle':'Yeni Fırsat', content, ()=>setState({modal:null}), '640px');
+  return modal(item?'Fırsatı Düzenle':'Yeni Fırsat', h('div',{},content,sorumluGecmisiBlok('opportunities',item)), ()=>setState({modal:null}), '640px');
 }
 
 // T.Servis Fırsatları için basit modal
@@ -4932,7 +4947,7 @@ function buildServModal(item) {
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
-  return modal(item?'Teknik Servisi Düzenle':'Yeni Teknik Servis', content, ()=>setState({modal:null}), '660px');
+  return modal(item?'Teknik Servisi Düzenle':'Yeni Teknik Servis', h('div',{},content,sorumluGecmisiBlok('services',item)), ()=>setState({modal:null}), '660px');
 }
 
 function maintPkgOpts(m){
@@ -5027,7 +5042,7 @@ function buildMaintModal(item) {
       btn('İptal',()=>setState({modal:null}),'#21262d','#8b949e','11px 20px',{fontSize:'14px'})
     )
   );
-  return modal((item&&item.id)?'Bakım Sözleşmesini Düzenle':'Yeni Bakım Sözleşmesi', content, ()=>setState({modal:null}), '660px');
+  return modal((item&&item.id)?'Bakım Sözleşmesini Düzenle':'Yeni Bakım Sözleşmesi', h('div',{},content,sorumluGecmisiBlok('maintenances',item)), ()=>setState({modal:null}), '660px');
 }
 
 // Çok-sistemli periyodik bakım editörü (NFPA iç-içe zamanlama).

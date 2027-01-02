@@ -105,5 +105,18 @@ const ozet=e=>plain(e).map(x=>[x.rol,x.kimden,x.kime]);
   hazirla(kopya(bozuk), bozuk); ctx.window._archiveLock=true; await ctx.sorumluTutarsizlikSync(); assert.strictEqual(yazilan.length, 0, 'arşiv kilidi');
   assert(/sorumluTutarsizlikSync\(\)/.test(fn('planSync')), 'planSync zincirinden çağrılır');
 
+  // ── 4) Ekran satırları ve ad koruması ──
+  vm.runInContext(sabit('SORUMLU_ROL_ADI')+fn('sorumluGecmisiSatirlari')+fn('userRenameBlock'), ctx);
+  const kayit={sorumluGecmisi:[{rol:'saha',kimden:'Servet',kime:'Mehmet',zaman:'2027-02-15T09:00:00.000Z',yapan:'Erkan'},
+    {rol:'satis',kimden:'',kime:'Ahsen',zaman:'2027-03-02T09:00:00.000Z',yapan:'kayıtsız değişiklik'}]};
+  assert.deepStrictEqual(plain(ctx.sorumluGecmisiSatirlari(kayit)), [
+    '02.03.2027 · Satış temsilcisi: — → Ahsen (kayıtsız değişiklik)',
+    '15.02.2027 · Saha sorumlusu: Servet → Mehmet (Erkan)']);
+  assert.deepStrictEqual(plain(ctx.sorumluGecmisiSatirlari({})), []);
+  ctx.state={ services:[{assignedTo:'X', sorumluGecmisi:[{rol:'satis',kimden:'Eski',kime:'X',zaman:'2027-01-01T00:00:00.000Z'}]}] };
+  assert(ctx.userRenameBlock('Eski','Yeni'), 'yalnız geçmişte geçen ad da engellenir');
+  assert.strictEqual(ctx.userRenameBlock('Yok','Yeni'), '');
+  for(const m of ['buildOppModal','buildServModal','buildMaintModal']) assert(/sorumluGecmisiBlok\(/.test(fn(m)), m);
+
   console.log('sorumlu-gecmisi: OK');
 })().catch(e=>{ console.error(e); process.exit(1); });
