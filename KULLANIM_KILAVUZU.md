@@ -762,3 +762,4 @@ Saha sorumlusu programı hazırlayıp **📌 Onaya gönder** der. Yönetici, pro
 - Kapatılmış yıl 📅 kutusundan seçilince salt okunur açılır; sonraki yılda yapılan hiçbir değişiklik onu etkilemez.
 - Kapanıştan sonra o yıla ait hata bulunursa yeniden kapatılabilir: güncel veri yeni kopya olur, eskisi silinmez.
 - Geçen yıl sonradan düzeltilecekse: Araçlar → Mali Yıl → "↻ … yılını yeniden kapat". Kapatılmış yılın puan/prim kaydı değiştirilirken ayrıca onay sorulur.
+- **Satış temsilcisi (2 Ocak 2027):** fırsatta temsilcide CRM esastır. Temsilci değişince bağlı teklif talebi ve Teklif Programı’ndaki teklif de güncellenir; teklif eşitlemesi dolu temsilciyi değiştirmez.

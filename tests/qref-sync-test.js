@@ -13,7 +13,7 @@ function fn(name){
     state:{ opportunities:[], proposals:[{id:'p1',quotationId:'q1',status:'Gönderildi',quotationStatus:'DRAFT',quotationRef:'N',amount:1,salesType:'bakim'}] },
     _sbxQuoteOk:()=>true, _oppWonFrozen:()=>false, tpRefWithRev:()=>'N', tpValueEur:()=>1, tpWonOf:()=>({}), resolveEditorName:()=>null,
     editorStampIfNewer:()=>null, syncStamp:()=>({}), today:()=>'2026-12-13', showToast:()=>{},
-    saveDoc:async(c,id,d)=>saved.push(d), setState:p=>Object.assign(ctx.state,p),
+    saveDoc:async(c,id,d)=>saved.push(d), db:{collection:()=>({doc:()=>({set:async d=>saved.push(d)})})}, setState:p=>Object.assign(ctx.state,p),
     fetch:async url=>{ calls.push(url); const d={exists:true,id:'q1',status:'SENT',format:ctx.fmt};
       return {ok:true, json:async()=>({data: url.includes('?ids=') ? {items:[{...d,requestedId:'q1'}]} : d})}; },
   };

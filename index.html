@@ -865,7 +865,7 @@ async function openQuotationWithSSO(quotationId, existingWin) {
             ...(_oppWonFrozen(o) && tpReference !== null && { tpLatestRef: tpReference }),
             ...(_oppWonFrozen(o) && tpWonOf(chkBody.data).total !== null && { tpWonValue: tpWonOf(chkBody.data).total }),
             ...(_oppWonFrozen(o) && tpWonOf(chkBody.data).ref && { tpWonRef: tpWonOf(chkBody.data).ref }),
-            ...(tpSalesRep !== null && tpSalesRep !== '' && !(o.stage==='KAZANILDI' && o.assignedTo) && { assignedTo: tpSalesRep }),
+            ...(tpSalesRep !== null && tpSalesRep !== '' && !o.assignedTo && { assignedTo: tpSalesRep }),
             ...(tpFormat   !== null && { quotationFormat: tpFormat }),
             ...syncStamp(tpLastEditor, tpLastEditedAt)
           };
@@ -3226,6 +3226,23 @@ async function openStockWithSSO(quotationId) {
 }
 window.openStockWithSSO = openStockWithSSO;
 
+// Satış temsilcisi değişti: bağlı teklif talebi ve Teklif Programı'ndaki teklif de yeni temsilciyi taşır (kârlılık teklifteki ada göre hesaplanır).
+async function oppRepYay(o){
+  try{
+    for(const p of (state.proposals||[]).filter(p => p.opportunityId===o.id && p.salesRep!==o.assignedTo)){
+      await db.collection('proposals').doc(String(p.id)).set({ salesRep:o.assignedTo }, { merge:true });
+      setState({ proposals: state.proposals.map(x => x.id===p.id ? { ...x, salesRep:o.assignedTo } : x) });
+    }
+  }catch(e){ showToast('⚠ Teklif talebindeki temsilci güncellenemedi: '+((e&&e.message)||e),'#d97706'); }
+  if(!o.quotationId || o.quotationDeleted || state.testMode || state.sandbox) return;
+  try{
+    const res = await fetch(`${TEKLIF_APP_URL}/api/v1/crm/set-sales-rep`, {
+      method:'POST', headers:{ 'Content-Type':'application/json', 'x-crm-key':TEKLIF_API_KEY },
+      body: JSON.stringify({ quotationId:o.quotationId, salesRep:o.assignedTo }),
+    });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+  }catch(e){ showToast('⚠ Temsilci CRM\'de kaydedildi ama Teklif Programı\'ndaki teklife yazılamadı.','#d97706'); }
+}
 async function saveOpp(form, isEdit) {
   // Yeni fırsat yalnız yönetici tarafından elle açılabilir; diğerleri için fırsat, gönderilen tekliften otomatik doğar.
   if(!isEdit && !(state.currentUser && state.currentUser.isAdmin) && !form.proposalId){
@@ -3277,6 +3294,7 @@ async function saveOpp(form, isEdit) {
   const list = isEdit ? state.opportunities.map(o=>o.id===id?data:o) : [...state.opportunities, data];
   setState({opportunities:list, modal:null, saving:false});
   showToast('✅ Fırsat kaydedildi!');
+  if(prevOpp && data.assignedTo && (prevOpp.assignedTo||'') !== data.assignedTo) await oppRepYay(data);
   if(prevOpp) try{ await propagateProjectName('opportunities', data, prevOpp.title); }catch(e){ showToast('⚠ Ad bağlı kayıtlara yansıtılamadı: '+((e&&e.message)||e),'#d97706'); }
   // KAZANILDI'ya geçişte (ya da kazanılmış fırsatın Satış Türü değişince) türe göre süreç başlar: ürün → sipariş/sevkiyat/fatura-tahsilat;
   // sistem → ürün süreci + check list + devreye alma; anahtar teslim → proje icrası. Görevler dedupeKey'li: tekrar çağrılsa çift oluşmaz.
@@ -8123,7 +8141,7 @@ function renderOpportunities() {
     // Satış Türü: tek tür ya da grup. '_satis' ciro hesabıyla aynı kuralı kullanır (_isSalesOpp: türü boş eski kayıt satış sayılır).
     if(f.salesType){if(f.salesType===EMPTY){if(o.salesType)return false;}else if(f.salesType==='_servis'){if(_isSalesOpp(o))return false;}else if(f.salesType==='_satis'){if(!_isSalesOpp(o))return false;}else if(o.salesType!==f.salesType)return false;}
     if(f.sector){if(f.sector===EMPTY){if((o.sector||'').trim())return false;}else if(o.sector!==f.sector)return false;}
-    if(f.assigned){if(f.assigned===EMPTY){if((o.assignedTo||'').trim())return false;}else if(!(o.assignedTo||'').toLowerCase().includes(f.assigned.toLowerCase()))return false;}
+    if(f.assigned){if(f.assigned===EMPTY){if((o.assignedTo||'').trim())return false;}else if((o.assignedTo||'').trim()!==f.assigned.trim())return false;}
     if(f.admin&&o.adminId!==f.admin)return false;
     return true;
   });
@@ -20367,6 +20385,19 @@ async function syncQuotationRefs(interactive) {
     if (typeof TEKLIF_APP_URL === 'undefined' || typeof TEKLIF_API_KEY === 'undefined' || !TEKLIF_API_KEY) return;
     let updatedOpps = [...state.opportunities];
     let updatedProps = [...state.proposals];
+    // Eşitleme uzun sürer: kaydın tamamı değil YALNIZ değişen alanlar yazılır, yoksa bu sırada (ya da başka sekmede) yapılan
+    // temsilci vb. değişiklik eski kopyayla geri alınır.
+    const yamalar = { opportunities:{}, proposals:{} };
+    const yaz = async (kol, eski, yeni) => {
+      const patch = {};
+      Object.keys(yeni).forEach(k => { if(k!=='id' && yeni[k]!==undefined && JSON.stringify(yeni[k])!==JSON.stringify(eski[k])) patch[k]=yeni[k]; });
+      const guncel = (state[kol]||[]).find(x => x.id === eski.id);
+      if(!guncel || !Object.keys(patch).length) return;   // bu arada silinmiş kayıt geri diriltilmez
+      if(kol==='opportunities' && guncel.assignedTo) delete patch.assignedTo;
+      if(!Object.keys(patch).length) return;
+      await db.collection(kol).doc(String(eski.id)).set(patch, { merge:true });
+      yamalar[kol][eski.id] = Object.assign(yamalar[kol][eski.id]||{}, patch);
+    };
     let changed = false, clearedCount = 0, restoredCount = 0, relinkedCount = 0;
     const autoSent = [];   // Teklif Programı'nda gönderilen tekliflerin talepleri (aşağıda fırsata dönüştürülür)
     let legacyFixed = 0;   // eski akış kayıtlarının durumu Teklif Programı'na göre güncellenenler
@@ -20388,7 +20419,7 @@ async function syncQuotationRefs(interactive) {
       const upd = { ...o, quotationId: rd.id, quotationDeleted: false,
         ...(rd.status ? { quotationStatus: rd.status } : {}),
         ...(rd.format ? { quotationFormat: rd.format } : {}) };
-      await saveDoc('opportunities', o.id, upd);
+      await yaz('opportunities', o, upd);
       updatedOpps = updatedOpps.map(x => x.id === o.id ? upd : x);
       changed = true; relinkedCount++;
     }
@@ -20421,14 +20452,14 @@ async function syncQuotationRefs(interactive) {
       if (d.exists === false) {
         for (const o of updatedOpps.filter(x => x.quotationId === qid && !x.quotationDeleted)) {
           const upd = { ...o, quotationDeleted: true, quotationStatus: '' };
-          await saveDoc('opportunities', o.id, upd);
+          await yaz('opportunities', o, upd);
           updatedOpps = updatedOpps.map(x => x.id === o.id ? upd : x);
           changed = true;
           clearedCount++;
         }
         for (const p of updatedProps.filter(x => x.quotationId === qid && !x.quotationDeleted)) {
           const upd = { ...p, quotationDeleted: true, quotationStatus: '' };
-          await saveDoc('proposals', p.id, upd);
+          await yaz('proposals', p, upd);
           updatedProps = updatedProps.map(x => x.id === p.id ? upd : x);
           changed = true;
         }
@@ -20439,13 +20470,13 @@ async function syncQuotationRefs(interactive) {
       // Teklif (yeniden) mevcut → daha önce "silinmiş" işareti konduysa bağlantıyı onar.
       for (const o of updatedOpps.filter(x => x.quotationId === qid && x.quotationDeleted)) {
         const upd = { ...o, quotationDeleted: false };
-        await saveDoc('opportunities', o.id, upd);
+        await yaz('opportunities', o, upd);
         updatedOpps = updatedOpps.map(x => x.id === o.id ? upd : x);
         changed = true; restoredCount++;
       }
       for (const p of updatedProps.filter(x => x.quotationId === qid && x.quotationDeleted)) {
         const upd = { ...p, quotationDeleted: false };
-        await saveDoc('proposals', p.id, upd);
+        await yaz('proposals', p, upd);
         updatedProps = updatedProps.map(x => x.id === p.id ? upd : x);
         changed = true;
       }
@@ -20454,13 +20485,13 @@ async function syncQuotationRefs(interactive) {
       if (d.isService === true) {
         for (const p of updatedProps.filter(x => x.quotationId === qid && !x.salesType)) {
           const np = { ...p, salesType: 'servis' };
-          await saveDoc('proposals', p.id, np);
+          await yaz('proposals', p, np);
           updatedProps = updatedProps.map(x => x.id === p.id ? np : x);
           changed = true;
         }
         for (const o of updatedOpps.filter(x => x.quotationId === qid && !x.salesType && x.stage !== 'KAZANILDI')) {
           const no = { ...o, salesType: 'servis' };
-          await saveDoc('opportunities', o.id, no);
+          await yaz('opportunities', o, no);
           updatedOpps = updatedOpps.map(x => x.id === o.id ? no : x);
           changed = true;
         }
@@ -20470,14 +20501,14 @@ async function syncQuotationRefs(interactive) {
       for (const o of updatedOpps.filter(x => x.quotationId === qid && !wonIds.has(x.id))) {
         const cp = tpCustomerPatch(o, d);
         if (!cp) continue;
-        await db.collection('opportunities').doc(String(o.id)).set(cp, { merge: true });   // yalnız firma alanları yazılır
+        await db.collection('opportunities').doc(String(o.id)).set(cp, { merge: true }); yamalar.opportunities[o.id] = Object.assign(yamalar.opportunities[o.id]||{}, cp);   // yalnız firma alanları yazılır
         updatedOpps = updatedOpps.map(x => x.id === o.id ? { ...x, ...cp } : x);
         changed = true;
       }
       for (const p of updatedProps.filter(x => x.quotationId === qid && !wonIds.has(x.opportunityId))) {
         const cp = tpCustomerPatch(p, d);
         if (!cp) continue;
-        await db.collection('proposals').doc(String(p.id)).set(cp, { merge: true });
+        await db.collection('proposals').doc(String(p.id)).set(cp, { merge: true }); yamalar.proposals[p.id] = Object.assign(yamalar.proposals[p.id]||{}, cp);
         updatedProps = updatedProps.map(x => x.id === p.id ? { ...x, ...cp } : x);
         changed = true;
       }
@@ -20503,19 +20534,20 @@ async function syncQuotationRefs(interactive) {
           if (won.ref && won.ref !== o.tpWonRef) patch.tpWonRef = won.ref;
           if (won.total != null && won.total !== o.tpWonValue) patch.tpWonValue = won.total;
         }
-        if (d.salesRep && d.salesRep !== o.assignedTo && !(o.stage==='KAZANILDI' && o.assignedTo)) patch.assignedTo = d.salesRep;
+        // Satış temsilcisinde CRM esastır: Teklif Programı yalnız BOŞ alanı doldurur (değişiklik CRM'den teklife gider).
+        if (d.salesRep && !o.assignedTo) patch.assignedTo = d.salesRep;
         if (d.format && d.format !== o.quotationFormat) patch.quotationFormat = d.format;
         if (Object.keys(patch).length === 0) {
           const es = editorStampIfNewer(o, lastEditor, lastEditedAt);
           if (!es) continue;
           const upd0 = { ...o, ...es };
-          await saveDoc('opportunities', o.id, upd0);
+          await yaz('opportunities', o, upd0);
           updatedOpps = updatedOpps.map(x => x.id === o.id ? upd0 : x);
           changed = true;
           continue;
         }
         const upd = { ...o, ...patch, ...syncStamp(lastEditor, lastEditedAt) };
-        await saveDoc('opportunities', o.id, upd);
+        await yaz('opportunities', o, upd);
         updatedOpps = updatedOpps.map(x => x.id === o.id ? upd : x);
         changed = true;
       }
@@ -20524,7 +20556,7 @@ async function syncQuotationRefs(interactive) {
         // Teklif talebinde tutar elle girilmez; yalnız BOŞSA teklif toplamı yazılır (panolardaki teklif tutarları dolu kalsın). Mevcut tutarlar korunur.
         if (total != null && total > 0 && !Number(p.amount)) {
           const pa = { ...p, amount: total };
-          await saveDoc('proposals', p.id, pa);
+          await yaz('proposals', p, pa);
           updatedProps = updatedProps.map(x => x.id === p.id ? pa : x);
           changed = true;
           p.amount = total;
@@ -20533,7 +20565,7 @@ async function syncQuotationRefs(interactive) {
         if (ref != null && ref !== p.quotationRef) {
           const cur = updatedProps.find(x => x.id === p.id) || p;
           const pr = { ...cur, quotationRef: ref };
-          await saveDoc('proposals', p.id, pr);
+          await yaz('proposals', p, pr);
           updatedProps = updatedProps.map(x => x.id === p.id ? pr : x);
           changed = true;
           p.quotationRef = ref;
@@ -20547,7 +20579,7 @@ async function syncQuotationRefs(interactive) {
           const rank = { 'Hazırlanıyor':0, 'Gönderildi':2 }[p.status];
           if (target && target[1] > rank) {
             const lu = { ...p, status: target[0], sentDate: p.sentDate || String(lastEditedAt || p.createdAt || today()).slice(0,10), quotationStatus: d.status };
-            await saveDoc('proposals', p.id, lu);
+            await yaz('proposals', p, lu);
             updatedProps = updatedProps.map(x => x.id === p.id ? lu : x);
             changed = true; legacyFixed++;
             continue;
@@ -20557,7 +20589,7 @@ async function syncQuotationRefs(interactive) {
         // Gönderildi elle seçilemez; tek kaynak Teklif Programı'dır. Eski akış (fırsattan açılan) kayıtlara dokunulmaz.
         if (p.source !== 'opportunity' && p.status === 'Hazırlanıyor' && ['SENT','APPROVED','REJECTED'].indexOf(d.status) >= 0) {
           const sentUpd = { ...p, status: 'Gönderildi', sentDate: p.sentDate || today(), quotationStatus: d.status, ...syncStamp(lastEditor, lastEditedAt) };
-          await saveDoc('proposals', p.id, sentUpd);
+          await yaz('proposals', p, sentUpd);
           updatedProps = updatedProps.map(x => x.id === p.id ? sentUpd : x);
           changed = true; autoSent.push(sentUpd);
           continue;
@@ -20566,7 +20598,7 @@ async function syncQuotationRefs(interactive) {
         if (d.format && d.format !== p.quotationFormat) {
           const cur = updatedProps.find(x => x.id === p.id) || p;
           const pf = { ...cur, quotationFormat: d.format };
-          await saveDoc('proposals', p.id, pf);
+          await yaz('proposals', p, pf);
           updatedProps = updatedProps.map(x => x.id === p.id ? pf : x);
           changed = true;
           p.quotationFormat = d.format;
@@ -20575,13 +20607,13 @@ async function syncQuotationRefs(interactive) {
           const es = editorStampIfNewer(p, lastEditor, lastEditedAt);
           if (!es) continue;
           const pupd0 = { ...p, ...es };
-          await saveDoc('proposals', p.id, pupd0);
+          await yaz('proposals', p, pupd0);
           updatedProps = updatedProps.map(x => x.id === p.id ? pupd0 : x);
           changed = true;
           continue;
         }
         const pupd = { ...p, quotationStatus: d.status, quotationStatusAt: today(), ...syncStamp(lastEditor, lastEditedAt) };
-        await saveDoc('proposals', p.id, pupd);
+        await yaz('proposals', p, pupd);
         updatedProps = updatedProps.map(x => x.id === p.id ? pupd : x);
         changed = true;
       }
@@ -20589,7 +20621,8 @@ async function syncQuotationRefs(interactive) {
 
     if (changed) {
       const _scrollSave = [...document.querySelectorAll('.apro-no-sb')].map(el => el.scrollLeft);
-      setState({ opportunities: updatedOpps, proposals: updatedProps });
+      const uygula = kol => (state[kol]||[]).map(x => yamalar[kol][x.id] ? { ...x, ...yamalar[kol][x.id] } : x);
+      setState({ opportunities: uygula('opportunities'), proposals: uygula('proposals') });
       requestAnimationFrame(() => {
         [...document.querySelectorAll('.apro-no-sb')].forEach((el, i) => { if (_scrollSave[i]) el.scrollLeft = _scrollSave[i]; });
       });

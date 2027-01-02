@@ -112,8 +112,9 @@ await test('ekran: kazanılmış işin teklif talebinde temsilci/hazırlayan yö
   assert.strictEqual(c.proposalWonLockError(Object.assign({},p,{opportunityId:'a'}),{preparedBy:'Veli'},false), '');
   const sp=fn('saveProp'); assert(sp.indexOf('proposalWonLockError(')>0 && sp.indexOf('proposalWonLockError(')<sp.indexOf('saving:true'), 'formda yeniden çizimden önce denetlenmiyor');
 });
-await test('eşitleme: tutarı 0 olan kazanılmış işte de temsilci korunur (kuralla aynı koşul)', async()=>{
-  assert.strictEqual((html.match(/!\(o\.stage *=== *'KAZANILDI' && o\.assignedTo\)/g)||[]).length, 2);
+await test('eşitleme: dolu temsilci teklif eşitlemesiyle değişmez (CRM esas)', async()=>{
+  assert(/d\.salesRep && !o\.assignedTo\) patch\.assignedTo/.test(html));
+  assert(/!o\.assignedTo && \{ assignedTo: tpSalesRep \}/.test(html));
 });
 
 // ── Kurallar ──
